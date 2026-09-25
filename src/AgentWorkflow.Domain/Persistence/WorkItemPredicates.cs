@@ -8,12 +8,11 @@ public sealed class TagContains(string tag) : ISpecification<WorkItem>
 {
     public string Tag { get; } = !string.IsNullOrWhiteSpace(tag) ? tag : throw new ArgumentException("Tag must not be blank.", nameof(tag));
 
-    public IEnumerable<QueryTerm> Terms => [new(WorkItemFields.Tags, QueryFeature.TagContains)];
+    public IEnumerable<QueryTerm> Terms => [QueryTerm.OnField(WorkItemFields.Tags.Name, QueryFeature.TagContains)];
 
-    public bool IsSatisfiedBy(WorkItem candidate) => candidate.Tags.Contains(Tag, StringComparer.Ordinal);
+    public bool IsSatisfiedBy(WorkItem candidate) => WorkItemFields.Tags.Read(candidate).Contains(Tag, StringComparer.Ordinal);
 }
 
-// Field is the relation kind: the store keeps one list per kind.
 public sealed class RelationTo : ISpecification<WorkItem>
 {
     public RelationTo(RelationKind kind, WorkItemId target, int hops = 1)
@@ -31,8 +30,8 @@ public sealed class RelationTo : ISpecification<WorkItem>
 
     public IEnumerable<QueryTerm> Terms =>
         Hops == 1
-            ? [new(Kind.Value, QueryFeature.Relation)]
-            : [new(Kind.Value, QueryFeature.Relation), new(Kind.Value, QueryFeature.MultiHopRelation)];
+            ? [QueryTerm.OnRelation(Kind, QueryFeature.Relation)]
+            : [QueryTerm.OnRelation(Kind, QueryFeature.Relation), QueryTerm.OnRelation(Kind, QueryFeature.MultiHopRelation)];
 
     // One item holds only its own edges; answering multi-hop from them would be a silently partial result.
     public bool IsSatisfiedBy(WorkItem candidate) =>
@@ -43,23 +42,43 @@ public sealed class RelationTo : ISpecification<WorkItem>
 
 public sealed class SectionMatches : ISpecification<WorkItem>
 {
-    public static readonly TimeSpan DefaultMatchTimeout = TimeSpan.FromSeconds(1);
-
     private readonly Regex _regex;
 
-    // Patterns come from agents; the timeout bounds catastrophic backtracking.
-    public SectionMatches(SectionName section, string pattern, TimeSpan? matchTimeout = null)
+    private SectionMatches(SectionName section, string pattern, Regex regex)
     {
-        Section = section ?? throw new ArgumentNullException(nameof(section));
-        Pattern = pattern ?? throw new ArgumentNullException(nameof(pattern));
-        _regex = new Regex(pattern, RegexOptions.CultureInvariant, matchTimeout ?? DefaultMatchTimeout);
+        Section = section;
+        Pattern = pattern;
+        _regex = regex;
     }
 
     public SectionName Section { get; }
 
     public string Pattern { get; }
 
-    public IEnumerable<QueryTerm> Terms => [new(Section.Value, QueryFeature.SectionMatch)];
+    public IEnumerable<QueryTerm> Terms => [QueryTerm.OnSection(Section, QueryFeature.SectionMatch)];
+
+    // Patterns come from agents. NonBacktracking bounds matching to linear time, so no timeout;
+    // constructs it can't run (backreferences, lookarounds, atomic groups) are rejected here instead.
+    public static Outcome<SectionMatches> Create(SectionName section, string? pattern)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        if (pattern is null)
+        {
+            return Reject("Pattern must not be null.");
+        }
+
+        try
+        {
+            return Outcome.Ok(new SectionMatches(section, pattern, new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant)));
+        }
+        catch (Exception e) when (e is ArgumentException or NotSupportedException)
+        {
+            return Reject(e.Message);
+        }
+
+        Outcome<SectionMatches> Reject(string reason) =>
+            Outcome.Fail<SectionMatches>(new Violation(ViolationCode.Rejected, $"Invalid section pattern: {reason}", section.Value));
+    }
 
     public bool IsSatisfiedBy(WorkItem candidate) =>
         candidate.Sections.TryGetValue(Section, out var content) && _regex.IsMatch(content);
