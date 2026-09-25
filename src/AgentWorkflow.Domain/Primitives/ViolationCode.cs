@@ -20,8 +20,9 @@ public sealed record ViolationCode : NonBlankString
     public static readonly ViolationCode NoReadyTask = new("no-ready-task");
     public static readonly ViolationCode DependencyUnmet = new("dependency-unmet");
     public static readonly ViolationCode UntrackedHistory = new("untracked-history");
+    public static readonly ViolationCode MalformedLease = new("malformed-lease");
 
-    public static IReadOnlyList<ViolationCode> WellKnown { get; } = [NotFound, NotSupported, PreconditionFailed, Rejected, UndeclaredState, IllegalTransition, AmbiguousTransition, RoleDenied, LeaseHeld, GuardFailed, SchemaInvalid, UnreachableState, NoFileScope, OutOfScope, PathOutsideRoot, NoReadyTask, DependencyUnmet, UntrackedHistory];
+    public static IReadOnlyList<ViolationCode> WellKnown { get; } = [NotFound, NotSupported, PreconditionFailed, Rejected, UndeclaredState, IllegalTransition, AmbiguousTransition, RoleDenied, LeaseHeld, GuardFailed, SchemaInvalid, UnreachableState, NoFileScope, OutOfScope, PathOutsideRoot, NoReadyTask, DependencyUnmet, UntrackedHistory, MalformedLease];
 
     public ViolationCode(string value) : base(value) { }
 

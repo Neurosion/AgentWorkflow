@@ -68,7 +68,7 @@ public class KindTests
             "role-denied", "lease-held", "guard-failed", "schema-invalid",
             "unreachable-state", "no-file-scope", "out-of-scope",
             "path-outside-root", "no-ready-task", "dependency-unmet",
-            "untracked-history",
+            "untracked-history", "malformed-lease",
         ]);
     }
 }
