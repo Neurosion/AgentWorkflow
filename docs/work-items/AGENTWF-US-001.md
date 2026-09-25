@@ -1181,3 +1181,10 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   guard; JsonLogic translator owns injection safety. T7: `StateKind` has
   no parse factory. `ValueList<T>` equality duplicated 3× (FileScope,
   Outcome, ValueList) → move to Primitives; needs a task owner.
+- **F-28** (resolved, security-reviewer, security-concern): pin set →
+  only the pinned leaf (SHA-256) is accepted, even when a CA-trusted cert
+  is presented (blocks corp/local-root MITM); pin unset → normal
+  validation. User decision 2026-09-25. T8 reopened: flip the callback;
+  fitness test allows cert-validation callbacks only in
+  `PinnedCertificateHandlerFactory`; `NotesFolder` rejects control chars
+  and trailing-dot/space segments.
