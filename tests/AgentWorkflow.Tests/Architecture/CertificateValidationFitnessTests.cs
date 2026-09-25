@@ -12,6 +12,13 @@ public class CertificateValidationFitnessTests
         "ServerCertificateCustomValidationCallback",
         "RemoteCertificateValidationCallback",
         "ServerCertificateValidationCallback",
+        "userCertificateValidationCallback",
+        // Positional SslStream ctor args carry no banned name.
+        "SslStream",
+        // Chain policy widens trust without any callback.
+        "CertificateChainPolicy",
+        "CustomTrustStore",
+        "X509ChainTrustMode",
         Dangerous,
     ];
 
