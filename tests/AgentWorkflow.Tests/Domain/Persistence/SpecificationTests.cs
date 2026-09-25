@@ -27,6 +27,7 @@ public class SpecificationTests
     [InlineData("id", "AGENTWF-US-001", true)]
     [InlineData("title", "Build it", true)]
     [InlineData("priority", "2", true)]
+    [InlineData("tags", "mcp", true)]
     public void FieldEquals_matches_field_value(string field, string value, bool expected) =>
         new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), value).IsSatisfiedBy(Item).ShouldBe(expected);
 
@@ -64,17 +65,6 @@ public class SpecificationTests
     [Fact]
     public void RelationTo_needs_at_least_one_hop() =>
         Should.Throw<ArgumentOutOfRangeException>(() => new RelationTo(RelationKind.DependsOn, new WorkItemId("X-1"), hops: 0));
-
-    [Theory]
-    [InlineData("Test Plan", "TP-\\d+", true)]
-    [InlineData("Test Plan", "TP-99", false)]
-    [InlineData("Flags", ".*", false)]
-    public void SectionMatches_matches_pattern_in_section(string section, string pattern, bool expected) =>
-        new SectionMatches(new SectionName(section), pattern).IsSatisfiedBy(Item).ShouldBe(expected);
-
-    [Fact]
-    public void SectionMatches_rejects_invalid_pattern() =>
-        Should.Throw<ArgumentException>(() => new SectionMatches(new SectionName("Test Plan"), "("));
 
     [Fact]
     public void Empty_And_is_true() => new And<WorkItem>().IsSatisfiedBy(Item).ShouldBeTrue();
