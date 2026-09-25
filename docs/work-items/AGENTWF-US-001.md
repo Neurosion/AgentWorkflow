@@ -228,7 +228,8 @@ Delta on the fixed pipeline DoD only.
 ### Domain model
 
 Aggregates
-- `WorkItem`: id, title, state, lease, tags, relations, tasks, flags,
+- `WorkItem`: id, title, state, lease, `Priority` (`int?`, lower first,
+  read-only; F-22), tags, relations, tasks, flags,
   sections, activities, transitions, decisions. Commands record
   `PendingChanges` (see Writes).
 - `WorkflowDefinition` (read-only): states (flagged terminal / park),
@@ -289,7 +290,9 @@ expires)`, `Versioned<T>`.
 
 Entities: `Activity` (append-only; `Resolve` is the only mutation),
 `Relation`, `Flag`, `PipelineTask` (id, title, status, `Lease?`,
-`FileScope`, depends-on: task/item ids),
+`FileScope`, `DependsOn: TaskDependency[]`),
+`TaskDependency(WorkItemId Item, TaskId? Task)`: `Task` null = item dep;
+`Item` = own id = same-item task dep; else cross-item task dep (F-23),
 `Decision(question, options, askedBy, askedAt, answer?, answeredBy?,
 answeredAt?)`; pending = last decision without an answer.
 
@@ -370,7 +373,7 @@ Lease and claiming
   3. `TaskReadiness.Check(def, stage, item, task, deps, actor, now)`
      (pure) → `Violation[]`. It checks: task status is the task entry
      status; no live lease held by another actor; item `depends-on` items
-     are `done`; same-item task deps are at or past the threshold;
+     and `TaskDependency` item deps are `done`; same-item task deps are at or past the threshold;
      cross-item task deps are `done`. The use case pre-fetches dependency
      items (the policy stays sync).
   4. First ready → lease it in one token-checked save. None →
@@ -526,9 +529,14 @@ Application
 - Activities and transitions go in frontmatter because derived states must
   be JsonLogic-queryable. The cost is frontmatter size, offset by projected
   reads. Adapter-local and reversible.
+- `priority`: optional integer; missing or non-integer → `null` (sorted
+  last; pinned, no violation).
 - `tasks: [{id, title, status, lease, scope, depends-on}]` in frontmatter,
   so readiness and held claims are JsonLogic-queryable, and a claim
   replaces one field. Task prose stays in the body `## Tasks`, keyed by id.
+- Task `depends-on` `[[id]]` → `TaskDependency`: a task id in the same note
+  → same-item task; matches `TaskIdPattern` (reader option, default
+  `^(?<item>.+)-T\d+$`) → cross-item task, item = `item` group; else item.
 - Body: sections by heading. `## Flags` keeps the existing bullet format.
 - `references` relations are derived on read from prose id mentions and
   never persisted.
@@ -537,6 +545,10 @@ Application
 
 - Token: `GET /vault/{path}` with `Accept:
   application/vnd.olrapi.document-map+json` → `version`.
+- Content: `GET /vault/{path}` with `Accept: text/markdown` → raw note;
+  T9 parses frontmatter and headings. Always after the version GET: a write
+  in between leaves an older token, so the next save gets 412, never a lost
+  update (F-24).
 - Writes: `PATCH /vault/{path}` with a JSON instruction + `ifMatch`; 412 →
   `precondition-failed`. `PUT /vault/` is forbidden (fitness test).
 - Query: `POST /search/` JsonLogic. Supported: FieldEquals, FieldIn,
@@ -793,7 +805,7 @@ T7 — definition adapter
 
 T8 — transport (+ `T/Architecture`)
 - [x] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
-- [x] TP-61 [T8] PATCH has `targetType`/`target`/`operation` + `If-Match`; `Markdown-Patch-Version` never `1`.
+- [x] TP-61 [T8] PATCH JSON body has `targetType`/`target`/`operation` + `ifMatch` (no `If-Match` header); `Markdown-Patch-Version` never `1`.
 - [x] TP-62 [T8] 412 → `precondition-failed`; handler invoked once (no retry).
 - [x] TP-63 [T8] Heading target → markdown body; frontmatter target → JSON body.
 - [x] TP-64 [T8] Token taken from document-map `version`.
@@ -963,14 +975,17 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
     `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
     `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
-  - status: in-review. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
+  - status: in-review, reopened for: `WorkItem.Priority` (`int?`, ctor
+    only, no command; F-22); `TaskDependency` + `PipelineTask.DependsOn`
+    retyped (F-23).
+  - scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate. `D/Workflows/`:
   `WorkflowDefinition`, `StateDefinition`, `StageDefinition` (+
   `WorkUnit`, task settings), `TaskStates`,
   `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
   `DerivedStateRule`, `OutputMap`, `initial`. `Create` checks invariants,
-  including the park ask/answer rules, and synthesizes `ask` transitions. status: in-review.
+  including the park ask/answer rules, and synthesizes `ask` transitions. status: done.
   scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
@@ -997,14 +1012,20 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`: `ObsidianClient`
   (document-map GET, search POST, PATCH), `ObsidianOptions`,
   `PatchInstruction`. 412 → `precondition-failed`. Fitness test: no
-  `PUT /vault/` in `I/`. status: in-review.
+  `PUT /vault/` in `I/`. status: in-review, reopened for:
+  `GetNoteAsync(id) → Outcome<string>` (markdown GET; 404 → `not-found`;
+  same id validation as the other calls; F-24); options validation
+  (F-26: `ValidateOnStart`; reject `.`/`..` in `NotesFolder`; `http` only
+  to loopback; positive finite `Timeout`); `CertificateThumbprint` option
+  + pinned-cert handler factory (F-26).
   scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
   `T/Architecture/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T9**: Obsidian reader. `I/Obsidian/`:
   `ObsidianWorkItemReader`, `WorkItemNoteMapper` (layout above: prose →
-  `references`, frontmatter `tasks`), `JsonLogicTranslator`,
-  capabilities. status: backlog.
+  `references`, frontmatter `tasks`, `priority`, `TaskDependency`
+  classification), `ObsidianReadingOptions` (`TaskIdPattern`),
+  `JsonLogicTranslator`, capabilities. Reads version, then note. status: backlog.
   scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
   depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
 - **AGENTWF-US-001-T10**: Read path end to end. No write tools.
@@ -1143,13 +1164,20 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-21** (resolved, dev, design-gap): no human-role list for `answer`;
   T4 infers agent roles = roles owning a stage. User kept inference
   2026-09-25.
-- **F-22** (open, dev, design-gap): `WorkItem` has no `priority`, but
-  claim ordering (T12, TP-102) sorts by it. Needs field, type, owner.
-- **F-23** (open, dev, design-gap): `PipelineTask.DependsOn` is `string[]`
-  mixing task and item ids; T5/T12 readiness must tell them apart.
-- **F-24** (open, dev, design-gap): T9 needs a note-content GET (after the
-  version GET); T8 has none and T9 can't edit `Transport/**`. Widen T9
-  scope or reopen T8.
-- **F-25** (open, dev, data-discrepancy): TP-61 says `If-Match` header;
-  the plugin takes `ifMatch` in the JSON instruction body (header is
-  raw mode only). T8 uses the body field.
+- **F-22** (resolved, dev, design-gap): `WorkItem.Priority` `int?`, read-only, T3 reopened; T9 maps frontmatter `priority`.
+- **F-23** (resolved, dev, design-gap): typed `TaskDependency(Item, Task?)` in T3 (reopened); T9 classifies via same-note ids + `TaskIdPattern`.
+- **F-24** (resolved, dev, design-gap): T8 reopened for `GetNoteAsync` (markdown GET); T9 scope unchanged; version GET first.
+- **F-25** (resolved, dev, data-discrepancy): TP-61 now says `ifMatch` in the JSON body; Technical Direction already did.
+- **F-26** (resolved, security-reviewer, security-concern): plugin HTTPS
+  uses a self-signed cert. User decision 2026-09-25: pin
+  `ObsidianOptions.CertificateThumbprint`; never disable validation
+  (`DangerousAcceptAnyServerCertificateValidator` forbidden). Options
+  validation lows folded into T8 reopen. T10 composition sets
+  `HttpClient.Timeout = InfiniteTimeSpan` (client enforces its own).
+- **F-27** (open, code-reviewer, design-gap): review notes for later tasks.
+  T11: coalesce consecutive `TaskUpserted` per task id (last wins).
+  T12/Mcp: reject blank flag/decision text as values before domain
+  commands (they throw). T9: re-validate `SearchHit.Filename` via id
+  guard; JsonLogic translator owns injection safety. T7: `StateKind` has
+  no parse factory. `ValueList<T>` equality duplicated 3× (FileScope,
+  Outcome, ValueList) → move to Primitives; needs a task owner.
