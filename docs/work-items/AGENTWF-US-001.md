@@ -1,7 +1,7 @@
 ---
 id: AGENTWF-US-001
 title: Build C# stdio MCP workflow-enforcement server over normalized work-item stores
-status: test-planned
+status: defined
 owner: ""
 blocked: "no"
 tags:
@@ -12,8 +12,9 @@ supersedes: "[[WI-075]]"
 
 # AGENTWF-US-001 - Build C# stdio MCP workflow-enforcement server over normalized work-item stores
 
-Rev 5 (2026-09-25): architect pass (F-7), updated for F-11, F-12 and
-F-14.
+Rev 6 (2026-09-25): scope change (user): definition-declared item types,
+hierarchy, rollups, configurable finding modeling. Requirements updated;
+Technical Direction, Tasks, Test Plan pending redesign.
 
 ## Description
 
@@ -24,14 +25,25 @@ F-14.
   review outcome aren't structurally separate.
 - Workflow rules live in prompts. Agents drift from them, and every stage
   reads the whole note (WI-079 ≈ 45 KB ≈ 11k tokens per read).
+- A fixed two-level model (item + embedded tasks/flags/findings) can't give
+  children their own lifecycle: tasks had no path to done (F-31), review
+  findings resolve all-or-nothing, flags can't be routed as items. So item
+  types and their hierarchy come from the definition, not code.
 - Build: a stateless C# stdio MCP server that acts as policy enforcement point
   and anti-corruption layer:
-  - The workflow is a configured state machine. The server enforces it:
-    legal transitions, role gating, guards, schema-checked stage output.
+  - The workflow is configuration. It declares item types (e.g. story, task,
+    finding, flag), each with its own states and transitions, the allowed
+    parent→child types, and rollup rules that gate a parent on its
+    children. The server enforces it: legal transitions, role gating,
+    guards, rollups, schema-checked stage output.
+  - Children are first-class items: own state, lease, claim, submit, and
+    file scope where the type declares one.
+  - How review feedback is modeled (finding child items, or records on the
+    review activity) is chosen per workflow; child items are the default.
   - Humans answer parked decisions through the same server, so resume is
     a checked transition, not a hand edit.
   - Hooks extend enforcement to non-MCP actions: file edits are checked
-    against the claimed task's declared file scope.
+    against the claimed item's declared file scope.
   - Each stage gets only the context slice it needs.
   - Normalized read/write ports over work-item stores (Obsidian first;
     GitHub/Linear/Jira later).
@@ -42,11 +54,11 @@ F-14.
 
 ## Use Cases
 
-- As a pipeline agent, I want to query work items by status/owner/tags/
-  relations/sections through one abstraction, so that query logic doesn't
-  change when the backend changes.
-- As a pipeline agent, I want to claim the next item for my role, so that I
-  only ever see items in my role's entry state.
+- As a pipeline agent, I want to query work items by type/status/owner/tags/
+  relations/parent/sections through one abstraction, so that query logic
+  doesn't change when the backend changes.
+- As a pipeline agent, I want to claim the next item of any type for my
+  role, so that I only ever see items in a stage state my role owns.
 - As a pipeline agent, I want only the context my stage needs, so that
   tokens and drift go down.
 - As a pipeline agent, I want to submit stage output and have the server
@@ -72,22 +84,43 @@ F-14.
   semantics don't depend on scraping prose.
 - As the dashboard, I want transition timestamps written automatically, so
   that cycle time and throughput can be computed.
-- As a task-level agent (e.g. dev), I want to claim exactly one ready task
-  at a time, so that I never start work whose dependencies aren't met or
-  that another agent holds.
+- As an agent whose stage works a child type (e.g. dev on tasks), I want to
+  claim exactly one ready child item at a time, so that I never start work
+  whose dependencies aren't met or that another agent holds.
 - As a human, I want to answer a parked item's pending decision with
   `answer_decision`, so that the item resumes where it stopped.
 - As the maintainer, I want an agent's file edits checked against its
-  claimed task's declared file scope, so that agents can't change files
-  outside the task they own.
+  claimed item's declared file scope, so that agents can't change files
+  outside the unit they own.
+- As the maintainer, I want to declare item types, each bound to its own
+  states and transitions, so that stories, tasks, findings and flags each
+  follow their own lifecycle without code changes.
+- As the maintainer, I want to declare which child types each type allows,
+  so that the hierarchy's shape is configuration.
+- As the maintainer, I want rollup rules that gate a parent's transitions on
+  its children's states, so that a story can't finish with unfinished tasks
+  or open findings.
+- As the maintainer, I want a rollup rule to optionally advance the parent
+  when all its children of a type reach a state, so that no agent pushes the
+  parent by hand.
+- As a reviewer, I want each finding filed as its own child item of the
+  reviewed item, so that findings are fixed and verified one by one.
+- As the maintainer, I want to choose per review stage whether findings are
+  child items or records on the review activity, so that light workflows
+  don't pay for per-finding items.
+- As a pipeline agent, I want `raise_flag` to create the flag as its own
+  child item, so that each flag is routed and resolved on its own lifecycle.
+- As an agent working a child item, I want the parent sections my stage
+  declares in my context, so that I see direction and plan without reading
+  the whole parent.
 
 ## Acceptance Criteria
 
 Query / read
-- Given a query predicate over status/owner/tags/relations/sections, when a
-  field is outside the adapter's declared capabilities, then the result is
-  an explicit `NotSupported(field)`, never a silently empty or partial
-  result.
+- Given a query predicate over type/status/owner/tags/relations/parent/
+  sections, when a field is outside the adapter's declared capabilities,
+  then the result is an explicit `NotSupported(field)`, never a silently
+  empty or partial result.
 - Given `get_context(item, stage)`, when called, then it returns only the
   sections the stage's projection declares, not the whole note.
 - Given an untyped prose mention of a work-item id, when parsed, then it
@@ -95,88 +128,185 @@ Query / read
 - Given a typed relation written to an Obsidian item, when read back, then
   it round-trips to the same canonical kind and is stored as a frontmatter
   wikilink.
+- Given a query by parent, when run, then it returns that item's direct
+  children, each with its type.
+- Given a child-type stage whose projection declares parent sections (e.g.
+  task ← story Technical Direction, Test Plan), when `get_context` is
+  called, then those parent sections are included and no others.
 
 Enforcement
 - Given a role and a workflow definition, when `claim_next(role)` is called,
-  then it returns only items in that role's entry state with no live lease,
-  and atomically (token-checked) sets owner + lease expiry.
+  then it returns only items (any type) in a stage state that role owns,
+  with no live lease held by another actor, and atomically (token-checked)
+  sets owner + lease expiry.
 - Given `submit(item, output)`, when the output fails the stage schema or
-  any guard (DoR, DoD, lease, role), then it is rejected with every failing
-  reason, and nothing is written.
+  any guard (DoR, DoD, lease, role, rollup), then it is rejected with every
+  failing reason, and nothing is written.
 - Given a valid `submit`, when accepted, then the item moves to the single
-  legal next state and a transition record `{from, to, role, at}` is
-  written in the same token-checked write.
+  legal next state of its type and a transition record
+  `{from, to, role, at}` is written in the same token-checked write.
 - Given a role session, when tools are listed, then only tools legal for
   that role are exposed.
 - Given `raise_flag` or `ask_decision`, when called in any stage, then it is
-  always permitted. `ask_decision` parks the item as `awaiting-human` and
-  appends to the decisions queue.
+  always permitted. `ask_decision` parks the item in its type's park state
+  and appends to the decisions queue.
 - Given an item whose persisted state couldn't have been reached by a legal
   transition (e.g. a human edit), when read, then it is returned with a
   reconcile flag, not trusted silently.
-- Given a status value not declared in the workflow definition (e.g.
-  `reviewed`), when written, then it is rejected by definition lookup, not
-  by a string check in the tool layer.
+- Given a status value not declared for the item's type (e.g. `reviewed`,
+  or a task-only status on a story), when written, then it is rejected by
+  definition lookup, not by a string check in the tool layer.
 
-Task claiming (stages whose unit of work is a task)
-- A task is ready when: it is `backlog` with no live lease held by another
-  actor; its item is in the role's entry state; every item-level
-  `depends-on` item is `done`; every same-item task dependency is
-  `in-review` or later; every cross-item task dependency is `done`.
-- Given an agent with no live task claim, when it claims, then it is
-  assigned exactly one ready task (lowest item `priority` first, then task
-  order), with owner + lease expiry set in one token-checked write.
-- Given a successful claim, then the result carries item id, task id, the
-  task's declared file scope, and lease expiry.
-- Given an agent already holding a live task claim, when it claims again,
-  then it gets that same task back and no second task is assigned.
+Types and hierarchy
+- Given a definition, when loaded, then every item type declares its own
+  states, initial state and transitions; every type with a stage has
+  exactly one park state; a reference to an undeclared type or to another
+  type's state fails load.
+- Given an item, then it has exactly one declared type; an item with no or
+  an undeclared type is read with a blocking reconcile violation.
+- Given allowed parent→child type pairs, when a child is created under a
+  parent whose type doesn't allow the child's type, then it is rejected and
+  nothing is written.
+- Given any item, then it has at most one parent and is never its own
+  ancestor; a write that would break this is rejected, and a persisted
+  break is read with a blocking reconcile violation.
+- Given a child item, then its state, lease, transitions, activities,
+  flags and decisions are its own; a write to it changes neither its parent
+  nor its siblings except through a declared rollup.
+- Given two agents claiming or submitting two different children of one
+  parent concurrently, then both succeed.
+- Given a stage output, when it creates children, then only child types that
+  stage declares are accepted; it may change a child it created only while
+  that child is in its type's initial state, else `rejected`.
+- Given a child whose parent is missing, or whose type isn't allowed under
+  its parent's type (e.g. hand edit), when read, then it carries a blocking
+  reconcile violation.
+
+Rollups
+- Given a gate rule (parent type, parent target state, child type, child
+  states all children must be in or none may be in), when a parent
+  transition to that target would violate it, then it is rejected naming
+  each offending child id + state, and nothing is written.
+- Given the sample definition, when a story transitions to `done` while a
+  child task isn't in a dependency-satisfying state or a child finding is
+  non-terminal, then it is rejected.
+- Given rollup rules, then they count direct children only; a type with no
+  rule is never gated by its children.
+- Given an advance rule (child type, child state, parent trigger), when an
+  accepted child write leaves every child of that type in that state, then
+  the parent fires that trigger with a transition record in the same
+  operation.
+- Given an advance rule whose parent move fails or is illegal, then the
+  child write stands, and reading the parent reports a reconcile violation
+  naming the unfired rule.
+- Given a persisted parent state that violates a gate rule (hand edit or
+  torn write), when read, then it carries a reconcile violation naming the
+  rule and the offending child.
+- Given a rule referencing an undeclared type, state, trigger, or a
+  parent→child pair not allowed, when loaded, then load fails.
+
+Claiming (any type)
+- An item is ready when: it is in its stage's entry state with no live
+  lease held by another actor; its parent (if any) is in a state the stage
+  declares (sample: task only while story `in-progress`); every
+  `depends-on` item of it and of its ancestors is in a state its own type
+  declares dependency-satisfying (F-29); every sibling dependency is in a
+  state its type declares sibling-satisfying (sample task: `in-review`,
+  `done`).
+- Given an agent with no live claim, when it claims, then it is assigned
+  exactly one ready item (lowest parent `priority` first, unset last, then
+  child order; top-level items by own `priority`), with owner + lease
+  expiry set in one token-checked write.
+- Given a successful claim, then the result carries item id, type, parent
+  id, the item's declared file scope (if its type has one), and lease
+  expiry.
+- Given an agent already holding a live claim, when it claims again, then
+  it gets that same item back and no second item is assigned.
 - Given two agents claiming concurrently, then at most one is assigned a
-  given task; the loser's write fails on the token and it is not assigned
-  that task.
-- Given a task leased by another actor whose lease has expired, then it is
+  given item; the loser's write fails on the token and it is not assigned
+  that item.
+- Given an item leased by another actor whose lease has expired, then it is
   ready (stealable); given the agent's own expired lease, then it still
-  holds the task until another actor steals it.
-- Given no ready task, when claiming, then the result is `no-ready-task`
+  holds the item until another actor steals it.
+- Given no ready item, when claiming, then the result is `no-ready-task`
   listing each blocked candidate with its unmet reason (dep id + status,
-  or lease holder), and nothing is written.
-- Given an agent's accepted task submission, then its task claim is
+  parent state, or lease holder), and nothing is written.
+- Given an agent's accepted submission, then its claim on that item is
   released in the same write.
-- The task an agent holds a live claim on is the "claimed task" for file
+- The item an agent holds a live claim on is the "claimed item" for file
   scope checks.
+- Given the sample definition, then a task moves `in-review → done` through
+  its own review stage, so cross-item task dependencies on `done` can be
+  met (supersedes F-31).
+
+Review feedback
+- Given a review stage, then it declares its feedback mode: `child-items`
+  (naming the finding type) or `activity-records`; undeclared means
+  `child-items`. `child-items` whose finding type isn't an allowed child of
+  the reviewed type fails load.
+- Given a review submit, when outcome is `findings` with no finding, or
+  `clean` with any finding, then it is rejected as `schema-invalid`.
+- Given `child-items` mode and an accepted review submit with N findings,
+  then N child items of the finding type are created under the reviewed
+  item, each in its initial state, with the review activity, in the same
+  operation.
+- Given `child-items` mode, when one finding moves through its type's
+  transitions (e.g. fixed, verified), then its siblings and the review
+  activity are unchanged.
+- Given `activity-records` mode and an accepted review submit with
+  findings, then findings are stored as records on the review activity, no
+  child item is created, and the activity stays unresolved until a stage
+  that declares it resolves that activity kind is accepted.
+
+Flags
+- Given `raise_flag(item, category, text)` on an item of any type in any
+  state, then a child item of the definition's flag type is created under
+  it in the flag type's initial state; the item's state and lease are
+  unchanged.
+- Given a definition, when loaded, then the flag type must be an allowed
+  child of every type, else load fails.
+- Given a flag item, then it moves only through its own type's transitions,
+  by the roles those transitions declare.
 
 Decisions
-- Given an item in `awaiting-human` with a pending decision, when a human
-  calls `answer_decision(item, answer)`, then the answer, answerer, and time
-  are written onto the item's decision entry, and the item returns to the
-  state it was in before `ask_decision`, with a transition record, in one
-  token-checked write.
+- Given an item in its type's park state with a pending decision, when a
+  human calls `answer_decision(item, answer)`, then the answer, answerer,
+  and time are written onto the item's decision entry, and the item returns
+  to the state it was in before `ask_decision`, with a transition record,
+  in one token-checked write.
 - Given an agent role session, when tools are listed, then
   `answer_decision` is absent; when it is called anyway, then it is
   rejected as `role-denied` and nothing is written.
-- Given an item not in `awaiting-human`, when `answer_decision` is called,
-  then it is rejected and nothing is written.
+- Given an item not in its type's park state, when `answer_decision` is
+  called, then it is rejected and nothing is written.
+- Given `ask_decision` on a child item, then only that child is parked; its
+  parent and siblings are unchanged.
 
 File scope
-- Given a claimed task, its declared file scope is a list of glob patterns
-  relative to the repo root.
+- Given a type that declares file scope, its items carry a list of glob
+  patterns relative to the repo root.
 - Given a PreToolUse hook on a file-editing tool, when it calls
-  `check_file_scope(item, task, path)` with a path matching the task's
+  `check_file_scope(item, path)` with a path matching the claimed item's
   scope, then the edit is allowed.
-- Given a path outside the task's scope, when checked, then the edit is
+- Given a path outside the item's scope, when checked, then the edit is
   blocked with a reason naming the path and the declared scope.
 - Given a path that normalizes outside the repo root (e.g. `..`, absolute
   path elsewhere), when checked, then it is blocked, never matched against
   globs un-normalized.
-- Given a task (or item) with no declared file scope, or no claimed task,
-  when checked, then the edit is blocked with reason `no-file-scope`
-  (fail closed).
+- Given an item whose type declares no file scope, an empty scope, or no
+  claimed item, when checked, then the edit is blocked with reason
+  `no-file-scope` (fail closed).
 - Given the server is unreachable or errors, when the hook runs, then the
   edit is blocked (fail closed).
 
 Derived state
-- Given status `in-review` and an activity `{review-pass, clean}`, then
-  derived `reviewed` is true. Given an unresolved `{review-pass, findings}`,
-  then derived `needs-revision` is true. Neither is persisted or settable.
+- Given status `in-review`, a `{review-pass, clean}` activity and no open
+  finding, then derived `reviewed` is true. Given an open finding (a
+  non-terminal finding child in `child-items` mode, or an unresolved
+  `{review-pass, findings}` in `activity-records` mode), then derived
+  `needs-revision` is true. Neither is persisted or settable.
+- Given a definition, then derived-state rules are declared per type and may
+  test the item's activities or its direct children's types and states.
 
 Persistence / concurrency
 - Given any write, when it reaches Obsidian, then it is a `PATCH` with
@@ -193,6 +323,9 @@ Structure
   Infrastructure as composition root only. A fitness test enforces this.
 - Given rollout order, when tools ship, then read-only tools ship before any
   write/enforcement tool.
+- Given the sample definition, then it declares story, task, finding and
+  flag types with parent→child pairs story→task, story→finding,
+  task→finding, any→flag, and one review stage in each feedback mode.
 
 ## Definition of Done (item-specific)
 
@@ -957,6 +1090,8 @@ Reconcile of human edits (annotated on read, never auto-fixed, never persisted b
 
 ## Tasks
 
+- ⏸ T4 reopen and T5 revision paused pending typed-item redesign (Rev 6).
+
 Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 `src/AgentWorkflow.Application`, `I` = `src/AgentWorkflow.Infrastructure`,
 `M` = `src/AgentWorkflow.Mcp`, `T` = `tests/AgentWorkflow.Tests`.
@@ -1242,9 +1377,15 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-30** (resolved, dev, design-gap): task settings declare legal
   `TaskMove(from, to, roles)`; submit and reconcile enforce them. User
   decision 2026-09-25. T4 reopened, T5 revision, T7 schema, T12 submit.
-- **F-31** (open, architect, design-gap): no tool path moves a task
-  `in-review → done` (task output upserts can't change a task past entry;
-  item reaching `done` leaves tasks `in-review`). With F-29, cross-item
-  task deps on `done` never satisfy. Needs a decision: review-stage task
-  move via output map, cascade on item terminal, or flag `in-review`.
-  Gates T12; T4/T5 unaffected.
+- **F-31** (superseded, architect, design-gap): no tool path moved a task
+  `in-review → done`. Superseded 2026-09-25 by Rev 6: tasks are typed items
+  with their own workflow.
+- **F-32** (open, business-analyst, scope-question): existing vault items
+  (incl. this one) embed tasks and flags. Options: (a) one-off migration to
+  child notes; (b) adapter reads embedded entries as child items; (c) legacy
+  items read-only, write tools reject them.
+- **F-33** (open, business-analyst, scope-question): parent enters a
+  terminal non-satisfying state (obsolete/cancelled) with open children.
+  Options: (a) gate only: parent can't go terminal until children are
+  (expressible with gate rules, no new mechanism); (b) declared cascade moves
+  open children in the same operation; (c) allow, reconcile flags orphans.
