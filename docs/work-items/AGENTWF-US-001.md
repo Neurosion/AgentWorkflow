@@ -27,6 +27,10 @@ Rev 3 (2026-09-25): architect pass over rev 2 (F-7).
   and anti-corruption layer:
   - The workflow is a configured state machine. The server enforces it:
     legal transitions, role gating, guards, schema-checked stage output.
+  - Humans answer parked decisions through the same server, so resume is
+    a checked transition, not a hand edit.
+  - Hooks extend enforcement to non-MCP actions: file edits are checked
+    against the claimed task's declared file scope.
   - Each stage gets only the context slice it needs.
   - Normalized read/write ports over work-item stores (Obsidian first;
     GitHub/Linear/Jira later).
@@ -67,9 +71,11 @@ Rev 3 (2026-09-25): architect pass over rev 2 (F-7).
   semantics don't depend on scraping prose.
 - As the dashboard, I want transition timestamps written automatically, so
   that cycle time and throughput can be computed.
-- As the ArchitectureDSL maintainer, I want every deviation from the DSL
-  recorded as a flag (local builds only; see F-3), so that the DSL gap list
-  is grounded in a real app.
+- As a human, I want to answer a parked item's pending decision with
+  `answer_decision`, so that the item resumes where it stopped.
+- As the maintainer, I want an agent's file edits checked against its
+  claimed task's declared file scope, so that agents can't change files
+  outside the task they own.
 
 ## Acceptance Criteria
 
@@ -108,6 +114,35 @@ Enforcement
   `reviewed`), when written, then it is rejected by definition lookup, not
   by a string check in the tool layer.
 
+Decisions
+- Given an item in `awaiting-human` with a pending decision, when a human
+  calls `answer_decision(item, answer)`, then the answer, answerer, and time
+  are written onto the item's decision entry, and the item returns to the
+  state it was in before `ask_decision`, with a transition record, in one
+  token-checked write.
+- Given an agent role session, when tools are listed, then
+  `answer_decision` is absent; when it is called anyway, then it is
+  rejected as `role-denied` and nothing is written.
+- Given an item not in `awaiting-human`, when `answer_decision` is called,
+  then it is rejected and nothing is written.
+
+File scope
+- Given a claimed task, its declared file scope is a list of glob patterns
+  relative to the repo root.
+- Given a PreToolUse hook on a file-editing tool, when it calls
+  `check_file_scope(item, task, path)` with a path matching the task's
+  scope, then the edit is allowed.
+- Given a path outside the task's scope, when checked, then the edit is
+  blocked with a reason naming the path and the declared scope.
+- Given a path that normalizes outside the repo root (e.g. `..`, absolute
+  path elsewhere), when checked, then it is blocked, never matched against
+  globs un-normalized.
+- Given a task (or item) with no declared file scope, or no claimed task,
+  when checked, then the edit is blocked with reason `no-file-scope`
+  (fail closed).
+- Given the server is unreachable or errors, when the hook runs, then the
+  edit is blocked (fail closed).
+
 Derived state
 - Given status `in-review` and an activity `{review-pass, clean}`, then
   derived `reviewed` is true. Given an unresolved `{review-pass, findings}`,
@@ -128,6 +163,13 @@ Structure
   Infrastructure as composition root only. A fitness test enforces this.
 - Given rollout order, when tools ship, then read-only tools ship before any
   write/enforcement tool.
+
+## Definition of Done (item-specific)
+
+Delta on the fixed pipeline DoD only.
+- Local builds only (waived in cloud, F-3): every deviation from the
+  ArchitectureDSL-generated structure is recorded as a flag, so the DSL gap
+  list is grounded in a real app.
 
 ## Technical Direction
 
@@ -544,15 +586,11 @@ Paths: `D` = `src/AgentWorkflow.Domain`, `A` = `.Application`,
     unaffected either way.
 - **F-10** (open, dev, design-gap): unverified whether Claude Code subagents
   can each be scoped to a different MCP server entry. Gate before T14.
-- **F-11** (open, architect, scope-question): no UC or AC covers leaving
-  `awaiting-human`.
-  - Open: who resumes (a human editing the vault, or a tool), how the answer
-    is recorded, and whether resume always returns to the pre-park state.
-  - Architect default until answered: a transition back to the park
-    transition's `from`, human role only.
-- **F-12** (open, architect, scope-question): `check_file_scope` has no UC or
-  AC. It also needs a per-task file-scope field that isn't specified. Add a
-  UC/AC or cut T13.
-- **F-13** (open, architect, scope-question): the ArchitectureDSL-maintainer
-  UC describes the dev process, not server behavior, so it isn't testable
-  here (INVEST). Move it to an item-specific DoD delta or drop it.
+- **F-11** (resolved, business-analyst, scope-question): human-only
+  `answer_decision` writes the answer onto the decision entry and returns
+  the item to its pre-ask state (user 2026-09-25); UC + ACs added.
+- **F-12** (resolved, business-analyst, scope-question): kept; UC + ACs
+  added. No declared scope/no claimed task/server error → block (fail
+  closed; safer-option product call, user may relax to allow).
+- **F-13** (resolved, business-analyst, scope-question): DSL-deviation UC
+  moved to item-specific DoD delta (local builds only, F-3).
