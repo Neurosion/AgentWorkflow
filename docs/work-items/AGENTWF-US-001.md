@@ -1012,7 +1012,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`: `ObsidianClient`
   (document-map GET, search POST, PATCH), `ObsidianOptions`,
   `PatchInstruction`. 412 → `precondition-failed`. Fitness test: no
-  `PUT /vault/` in `I/`. status: in-review, reopened for:
+  `PUT /vault/` in `I/`. status: done (reopens reviewed clean incl. security). Reopened for:
   `GetNoteAsync(id) → Outcome<string>` (markdown GET; 404 → `not-found`;
   same id validation as the other calls; F-24); options validation
   (F-26: `ValidateOnStart`; reject `.`/`..` in `NotesFolder`; `http` only
