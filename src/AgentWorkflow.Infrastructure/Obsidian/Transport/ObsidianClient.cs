@@ -14,48 +14,35 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
     private const string DocumentMapMediaType = "application/vnd.olrapi.document-map+json";
     private const string JsonLogicMediaType = "application/vnd.olrapi.jsonlogic+json";
     private const string JsonMediaType = "application/json";
+    private const string MarkdownMediaType = "text/markdown";
 
-    public async Task<Outcome<ConcurrencyToken>> GetVersionAsync(WorkItemId id, CancellationToken ct)
-    {
-        var current = options.CurrentValue;
-        if (NoteUri(id, current) is not { } uri)
+    public Task<Outcome<ConcurrencyToken>> GetVersionAsync(WorkItemId id, CancellationToken ct) =>
+        SendToNoteAsync(id, uri => Get(uri, DocumentMapMediaType), async response =>
         {
-            return Outcome.Fail<ConcurrencyToken>(Unsafe(id));
-        }
+            var map = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+            var version = (string?)map?["version"];
+            return string.IsNullOrWhiteSpace(version)
+                ? throw new InvalidOperationException($"Document map for '{id}' has no version; the plugin must serve markdown-patch v2.")
+                : new ConcurrencyToken(version);
+        }, ct);
 
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(DocumentMapMediaType));
-        using var response = await SendAsync(request, current, ct);
-        if (StoreRefusal<ConcurrencyToken>(response, id) is { } refused)
-        {
-            return refused;
-        }
-
-        var map = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
-        var version = (string?)map?["version"];
-        return string.IsNullOrWhiteSpace(version)
-            ? throw new InvalidOperationException($"Document map for '{id}' has no version; the plugin must serve markdown-patch v2.")
-            : Outcome.Ok(new ConcurrencyToken(version));
-    }
+    // Read after GetVersionAsync: an edit in between leaves the token older than the content, so the next PATCH gets 412 rather than losing it.
+    public Task<Outcome<string>> GetNoteAsync(WorkItemId id, CancellationToken ct) =>
+        SendToNoteAsync(id, uri => Get(uri, MarkdownMediaType), response => response.Content.ReadAsStringAsync(ct), ct);
 
     // Returns the patched document. No retry on 412: the caller must re-read and re-decide.
-    public async Task<Outcome<string>> PatchAsync(WorkItemId id, PatchInstruction instruction, ConcurrencyToken ifMatch, CancellationToken ct)
+    public Task<Outcome<string>> PatchAsync(WorkItemId id, PatchInstruction instruction, ConcurrencyToken ifMatch, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(instruction);
         ArgumentNullException.ThrowIfNull(ifMatch);
-        var current = options.CurrentValue;
-        if (NoteUri(id, current) is not { } uri)
-        {
-            return Outcome.Fail<string>(Unsafe(id));
-        }
-
-        using var request = new HttpRequestMessage(HttpMethod.Patch, uri)
-        {
-            Content = new StringContent(instruction.ToJson(ifMatch).ToJsonString(), Encoding.UTF8, JsonMediaType),
-        };
-        using var response = await SendAsync(request, current, ct);
-        return StoreRefusal<string>(response, id)
-            ?? Outcome.Ok(await response.Content.ReadAsStringAsync(ct));
+        return SendToNoteAsync(
+            id,
+            uri => new HttpRequestMessage(HttpMethod.Patch, uri)
+            {
+                Content = new StringContent(instruction.ToJson(ifMatch).ToJsonString(), Encoding.UTF8, JsonMediaType),
+            },
+            response => response.Content.ReadAsStringAsync(ct),
+            ct);
     }
 
     public async Task<IReadOnlyList<SearchHit>> SearchAsync(JsonNode jsonLogic, CancellationToken ct)
@@ -71,6 +58,26 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         return await JsonSerializer.DeserializeAsync<List<SearchHit>>(stream, JsonSerializerOptions.Web, ct)
             ?? throw new InvalidOperationException("Search returned null.");
+    }
+
+    private async Task<Outcome<T>> SendToNoteAsync<T>(WorkItemId id, Func<Uri, HttpRequestMessage> build, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
+    {
+        var current = options.CurrentValue;
+        if (NoteUri(id, current) is not { } uri)
+        {
+            return Outcome.Fail<T>(Unsafe(id));
+        }
+
+        using var request = build(uri);
+        using var response = await SendAsync(request, current, ct);
+        return StoreRefusal<T>(response, id) ?? Outcome.Ok(await read(response));
+    }
+
+    private static HttpRequestMessage Get(Uri uri, string mediaType)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, uri);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(mediaType));
+        return request;
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, ObsidianOptions current, CancellationToken ct)

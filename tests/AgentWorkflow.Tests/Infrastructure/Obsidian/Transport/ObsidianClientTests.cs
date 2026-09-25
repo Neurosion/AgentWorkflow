@@ -72,6 +72,33 @@ public class ObsidianClientTests
     }
 
     [Fact]
+    public async Task Note_is_fetched_as_markdown()
+    {
+        var handler = new FakeObsidianHandler(HttpStatusCode.OK, "---\nstatus: backlog\n---\n# Title\n", "text/markdown");
+
+        var outcome = await Client(handler).GetNoteAsync(Item, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(Outcome.Ok("---\nstatus: backlog\n---\n# Title\n"));
+        var request = handler.Requests.ShouldHaveSingleItem();
+        request.Method.ShouldBe(HttpMethod.Get);
+        request.Uri.AbsoluteUri.ShouldBe("https://obsidian.test:27124/vault/work%20items/AGENTWF-US-001.md");
+        request.Headers["Accept"].ShouldBe("text/markdown");
+        request.Headers["Authorization"].ShouldBe("Bearer secret");
+    }
+
+    [Fact]
+    public async Task Missing_note_is_not_found()
+    {
+        var handler = new FakeObsidianHandler(HttpStatusCode.NotFound, """{"errorCode":40400,"message":"Not found"}""");
+
+        var outcome = await Client(handler).GetNoteAsync(Item, TestContext.Current.CancellationToken);
+
+        var violation = outcome.ShouldBeOfType<Outcome<string>.Failed>().Violations.ShouldHaveSingleItem();
+        violation.Code.ShouldBe(ViolationCode.NotFound);
+        violation.Target.ShouldBe(Item.Value);
+    }
+
+    [Fact]
     public async Task Patch_sends_json_instruction_with_if_match()
     {
         var handler = new FakeObsidianHandler(HttpStatusCode.OK, "patched", "text/markdown");
@@ -175,11 +202,12 @@ public class ObsidianClientTests
         JsonNode.DeepEquals(JsonNode.Parse(request.Body), query).ShouldBeTrue();
     }
 
-    public static TheoryData<string> Operations => ["get", "patch", "search"];
+    public static TheoryData<string> Operations => ["get", "note", "patch", "search"];
 
     private Task Invoke(ObsidianClient client, string operation) => operation switch
     {
         "get" => client.GetVersionAsync(Item, TestContext.Current.CancellationToken),
+        "note" => client.GetNoteAsync(Item, TestContext.Current.CancellationToken),
         "patch" => client.PatchAsync(Item, StatusReplace(), Token, TestContext.Current.CancellationToken),
         _ => client.SearchAsync(new JsonObject(), TestContext.Current.CancellationToken),
     };
@@ -242,8 +270,10 @@ public class ObsidianClientTests
         var client = Client(handler);
 
         var get = await client.GetVersionAsync(new WorkItemId(id), TestContext.Current.CancellationToken);
+        var note = await client.GetNoteAsync(new WorkItemId(id), TestContext.Current.CancellationToken);
         var patch = await client.PatchAsync(new WorkItemId(id), StatusReplace(), Token, TestContext.Current.CancellationToken);
 
+        note.ShouldBeOfType<Outcome<string>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
         get.ShouldBeOfType<Outcome<ConcurrencyToken>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
         patch.ShouldBeOfType<Outcome<string>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
         handler.Requests.ShouldBeEmpty();
