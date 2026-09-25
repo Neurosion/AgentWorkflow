@@ -739,26 +739,26 @@ T2 — primitives
 - [x] TP-05 [T2] `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`: well-known strings round-trip; unknown → `Custom`, no throw.
 
 T3 — `WorkItem`
-- [ ] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; no change carries the whole note.
-- [ ] TP-11 [T3] `ApplyTransition` sets state + appends `{from,to,role,actor,at=now}` in one `PendingChanges`; `ApplyTaskTransition` sets task status + appends a record with `task` set.
-- [ ] TP-12 [T3] `AnswerDecision` fills answer/by/at on the last unanswered decision only; earlier decisions unchanged.
-- [ ] TP-13 [T3] `AnswerDecision` with no pending decision → `Failed`, zero changes.
-- [ ] TP-14 [T3] `RaiseFlag` appends flag with next free `F-N`; no state/lease change recorded.
-- [ ] TP-15 [T3] `Activity` append-only; `ResolveActivity` on unknown/already-resolved → `Failed`.
-- [ ] TP-16 [T3] `ClaimTask`/`ReleaseTask` → exactly one `TaskUpserted`; item lease untouched.
-- [ ] TP-17 [T3] No command/setter for derived states; `PendingChanges` never holds one.
-- [ ] TP-18 [T3] `SetRelations(kind)` replaces only that kind; `references` not settable.
+- [x] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; no change carries the whole note.
+- [x] TP-11 [T3] `ApplyTransition` sets state + appends `{from,to,role,actor,at=now}` in one `PendingChanges`; `ApplyTaskTransition` sets task status + appends a record with `task` set.
+- [x] TP-12 [T3] `AnswerDecision` fills answer/by/at on the last unanswered decision only; earlier decisions unchanged.
+- [x] TP-13 [T3] `AnswerDecision` with no pending decision → `Failed`, zero changes.
+- [x] TP-14 [T3] `RaiseFlag` appends flag with next free `F-N`; no state/lease change recorded.
+- [x] TP-15 [T3] `Activity` append-only; `ResolveActivity` on unknown/already-resolved → `Failed`.
+- [x] TP-16 [T3] `ClaimTask`/`ReleaseTask` → exactly one `TaskUpserted`; item lease untouched.
+- [x] TP-17 [T3] No command/setter for derived states; `PendingChanges` never holds one.
+- [x] TP-18 [T3] `SetRelations(kind)` replaces only that kind; `references` not settable.
 
 T4 — `WorkflowDefinition`
-- [ ] TP-20 [T4] `Create` returns every invariant violation at once, not the first.
-- [ ] TP-21 [T4] Transition/stage/rule referencing an undeclared state (e.g. `reviewed`) → `undeclared-state`.
-- [ ] TP-22 [T4] Same (from, trigger, role) without distinguishing `when` → load fails.
-- [ ] TP-23 [T4] Park: 0 or 2 park states; exit not `answer`; target not `ReturnToOrigin`; agent role on `answer` → each fails.
-- [ ] TP-24 [T4] `TaskStates` "at or past" by position; unknown task status → not at/past.
-- [ ] TP-25 [T4] Boundaries: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one stage + park) loads.
-- [ ] TP-26 [T4] Derived rule on undeclared state/activity → load fails.
-- [ ] TP-27 [T4] Declared `ask` transition → load fails; `Create` synthesizes exactly one `ask` per stage state → park, role = that stage's role; none from park, terminal or non-stage states.
-- [ ] TP-28 [T4] Output map: `relations` listing `references` → load fails; task-stage entry/submit/threshold not in `TaskStates` → load fails.
+- [x] TP-20 [T4] `Create` returns every invariant violation at once, not the first.
+- [x] TP-21 [T4] Transition/stage/rule referencing an undeclared state (e.g. `reviewed`) → `undeclared-state`.
+- [x] TP-22 [T4] Same (from, trigger, role) without distinguishing `when` → load fails.
+- [x] TP-23 [T4] Park: 0 or 2 park states; exit not `answer`; target not `ReturnToOrigin`; agent role on `answer` → each fails.
+- [x] TP-24 [T4] `TaskStates` "at or past" by position; unknown task status → not at/past.
+- [x] TP-25 [T4] Boundaries: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one stage + park) loads.
+- [x] TP-26 [T4] Derived rule on undeclared state/activity → load fails.
+- [x] TP-27 [T4] Declared `ask` transition → load fails; `Create` synthesizes exactly one `ask` per stage state → park, role = that stage's role; none from park, terminal or non-stage states.
+- [x] TP-28 [T4] Output map: `relations` listing `references` → load fails; task-stage entry/submit/threshold not in `TaskStates` → load fails.
 
 T5 — policy
 - [ ] TP-30 [T5] `Evaluate` with wrong role + foreign live lease + 2 failing guards → all 4 violations.
@@ -792,14 +792,14 @@ T7 — definition adapter
 - [ ] TP-56 [T7] YAML with `reviewed` as a target state not declared → rejected by definition lookup.
 
 T8 — transport (+ `T/Architecture`)
-- [ ] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
-- [ ] TP-61 [T8] PATCH has `targetType`/`target`/`operation` + `If-Match`; `Markdown-Patch-Version` never `1`.
-- [ ] TP-62 [T8] 412 → `precondition-failed`; handler invoked once (no retry).
-- [ ] TP-63 [T8] Heading target → markdown body; frontmatter target → JSON body.
-- [ ] TP-64 [T8] Token taken from document-map `version`.
-- [ ] TP-65 [T8] 5xx/timeout → exception (fault), not `Outcome`; item id with `..`, `/`, `\` or rooted → rejected before any HTTP call; spaces/unicode URL-encoded.
-- [ ] TP-66 [T8] `AgentWorkflow.slnx` lists exactly the five projects.
-- [ ] TP-67 [T8] Mcp references Infrastructure types only in the composition root (not enforced by `LayerDependencyTests` today).
+- [x] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
+- [x] TP-61 [T8] PATCH has `targetType`/`target`/`operation` + `If-Match`; `Markdown-Patch-Version` never `1`.
+- [x] TP-62 [T8] 412 → `precondition-failed`; handler invoked once (no retry).
+- [x] TP-63 [T8] Heading target → markdown body; frontmatter target → JSON body.
+- [x] TP-64 [T8] Token taken from document-map `version`.
+- [x] TP-65 [T8] 5xx/timeout → exception (fault), not `Outcome`; item id with `..`, `/`, `\` or rooted → rejected before any HTTP call; spaces/unicode URL-encoded.
+- [x] TP-66 [T8] `AgentWorkflow.slnx` lists exactly the five projects.
+- [x] TP-67 [T8] Mcp references Infrastructure types only in the composition root (not enforced by `LayerDependencyTests` today).
 
 T9 — reader
 - [ ] TP-70 [T9] Note → `WorkItem`: frontmatter fields, sections by heading, tasks, activities, transitions, decisions, `## Flags` bullets.
@@ -963,14 +963,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
     `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
     `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
-  - status: backlog. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
+  - status: in-review. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate. `D/Workflows/`:
   `WorkflowDefinition`, `StateDefinition`, `StageDefinition` (+
   `WorkUnit`, task settings), `TaskStates`,
   `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
   `DerivedStateRule`, `OutputMap`, `initial`. `Create` checks invariants,
-  including the park ask/answer rules, and synthesizes `ask` transitions. status: backlog.
+  including the park ask/answer rules, and synthesizes `ask` transitions. status: in-review.
   scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
@@ -997,7 +997,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`: `ObsidianClient`
   (document-map GET, search POST, PATCH), `ObsidianOptions`,
   `PatchInstruction`. 412 → `precondition-failed`. Fitness test: no
-  `PUT /vault/` in `I/`. status: backlog.
+  `PUT /vault/` in `I/`. status: in-review.
   scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
   `T/Architecture/**`.
   depends-on: [[AGENTWF-US-001-T2]]
@@ -1140,3 +1140,16 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-20** (resolved, dev, design-gap): no severity on `Violation`;
   `Reconcile` → `ReconcileReport(Blocking, Warnings)`; code `malformed-lease`
   added in T5 (T2 not reopened); raw value via `MalformedLease` (T3, T9).
+- **F-21** (resolved, dev, design-gap): no human-role list for `answer`;
+  T4 infers agent roles = roles owning a stage. User kept inference
+  2026-09-25.
+- **F-22** (open, dev, design-gap): `WorkItem` has no `priority`, but
+  claim ordering (T12, TP-102) sorts by it. Needs field, type, owner.
+- **F-23** (open, dev, design-gap): `PipelineTask.DependsOn` is `string[]`
+  mixing task and item ids; T5/T12 readiness must tell them apart.
+- **F-24** (open, dev, design-gap): T9 needs a note-content GET (after the
+  version GET); T8 has none and T9 can't edit `Transport/**`. Widen T9
+  scope or reopen T8.
+- **F-25** (open, dev, data-discrepancy): TP-61 says `If-Match` header;
+  the plugin takes `ifMatch` in the JSON instruction body (header is
+  raw mode only). T8 uses the body field.
