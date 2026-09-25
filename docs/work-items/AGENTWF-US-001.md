@@ -12,8 +12,8 @@ supersedes: "[[WI-075]]"
 
 # AGENTWF-US-001 - Build C# stdio MCP workflow-enforcement server over normalized work-item stores
 
-Rev 4 (2026-09-25): architect pass (F-7), updated for the F-11/F-12
-answers.
+Rev 5 (2026-09-25): architect pass (F-7), updated for F-11, F-12 and
+F-14.
 
 ## Description
 
@@ -238,8 +238,14 @@ Aggregates
   out only if the dashboard needs cross-item history the store can't query.
 
 `WorkflowDefinition` parts
-- `StageDefinition`: state, role, lease duration, projection
-  (`SectionName[]`), output `SchemaRef?`, output-field → section mapping.
+- `StageDefinition`: state, role, `unit` (`item` | `task`), lease
+  duration, projection (`SectionName[]`), output `SchemaRef?`,
+  output-field → section mapping. Task stages add: task entry status (dev:
+  `backlog`), task submit target (dev: `in-review`), same-item dependency
+  threshold (dev: `in-review`).
+- `TaskStates`: ordered list (sample: `backlog`, `in-review`, `done`).
+  "In-review or later" means by position in this list. Task in-progress is
+  derived (entry status + live lease), not stored.
 - `TransitionDefinition`: from, target, trigger, roles, `when` (optional
   output-field match), `GuardRef[]`. `TransitionTarget` = `State(name)` |
   `ReturnToOrigin` (the `from` of the transition that entered the current
@@ -265,7 +271,8 @@ expires)`, `Versioned<T>`.
   well-known statics + `Custom`.
 
 Entities: `Activity` (append-only; `Resolve` is the only mutation),
-`Relation`, `Flag`, `PipelineTask` (+ assignee, `FileScope`),
+`Relation`, `Flag`, `PipelineTask` (id, title, status, `Lease?`,
+`FileScope`, depends-on: task/item ids),
 `Decision(question, options, askedBy, askedAt, answer?, answeredBy?,
 answeredAt?)`; pending = last decision without an answer.
 
@@ -277,7 +284,7 @@ Results
   `undeclared-state`, `illegal-transition`, `ambiguous-transition`,
   `role-denied`, `lease-held`, `guard-failed`, `schema-invalid`,
   `unreachable-state`, `no-file-scope`, `out-of-scope`,
-  `path-outside-root`.
+  `path-outside-root`, `no-ready-task`, `dependency-unmet`.
 - Exceptions only for faults (I/O, 5xx, bugs). Mcp maps both to tool errors
   in one place.
 
@@ -306,12 +313,41 @@ Guards
 - `output-schema` guard (Infrastructure): compiles every `SchemaRef` at
   definition load (fail fast) and validates `StageOutput`.
 
-Lease
-- `claim_next` sets `Lease(actor, now + stage.leaseDuration)`. No state
+Lease and claiming
+- One tool, `claim_next(role)`: role must equal the session role, else
+  `role-denied`. The role's stage `unit` picks the mode. A role owning
+  several stages tries them in definition order.
+- Item stage: sets the item `Lease(actor, now + leaseDuration)`; no state
   change.
-- Expiry only makes the item claimable by others. The holder passes the
+- Task stage: sets the lease on one task; the item lease is unused, so
+  several agents can work tasks of one item in parallel.
+  1. The actor already holds a task lease (own, not stolen, expired or
+     not) → return that task and refresh its expiry. This is the renew
+     path; no second task.
+  2. Otherwise, collect candidates: items in the stage state, sorted by
+     item `priority` ascending (unset last, then id), then task order.
+  3. `TaskReadiness.Check(def, stage, item, task, deps, actor, now)`
+     (pure) → `Violation[]`. It checks: task status is the task entry
+     status; no live lease held by another actor; item `depends-on` items
+     are `done`; same-item task deps are at or past the threshold;
+     cross-item task deps are `done`. The use case pre-fetches dependency
+     items (the policy stays sync).
+  4. First ready → lease it in one token-checked save. None →
+     `no-ready-task`, carrying every candidate's violations (dep id +
+     status, or lease holder); nothing written.
+  5. The loser of a race gets `precondition-failed`; no auto-retry. The
+     token is per note, so claims of different tasks in one item also
+     collide.
+  - Result: `{item, task, fileScope, leaseExpires}` (task null for item
+    stages).
+- Expiry only makes the unit claimable by others. The holder passes the
   lease check while `lease.owner == actor`, even after expiry. A steal
-  changes owner and token, so nothing is lost and no renew tool is needed.
+  changes the owner and the token, so nothing is lost.
+- Task-stage `submit(item, output)` targets the actor's held task: it moves
+  the task to the submit target and clears its lease in the same save. When
+  every task has reached that target, the same save also fires the item
+  transition with trigger `tasks-complete` (guard `all-tasks-at`). Item
+  stages are unchanged.
 
 Decisions and flags
 - `ask_decision` fires trigger `ask`: appends a `Decision` and moves to the
@@ -337,8 +373,9 @@ File scope
   1. Normalize: `\` → `/`, collapse `.`/`..`. Rooted, drive-qualified or
      escaping the root → `path-outside-root`. Globs never see an
      unnormalized path.
-  2. `no-file-scope` if: item lease isn't held by actor, task isn't
-     assigned to actor, or scope is empty (fail closed).
+  2. `no-file-scope` if: the task's lease isn't held by the actor, the
+     lease isn't live, or the scope is empty (fail closed; the agent renews
+     via `claim_next`).
   3. No glob match → `out-of-scope`, message names path + scope.
 - Glob matching via `IGlobMatcher` (Domain port; Infrastructure uses
   `Microsoft.Extensions.FileSystemGlobbing`, in-memory match). Ordinal,
@@ -347,7 +384,7 @@ File scope
   relative to `git rev-parse --show-toplevel` of its cwd, so worktrees work.
 - Entry points: MCP tool `check_file_scope(item, task, path)`, and CLI verb
   `check-file-scope --actor <id> --path <p>` for hooks, which resolves the
-  claimed item (lease owner) and task (assignee) itself. Exit 0 allow,
+  claimed task (live task lease owner) itself. Exit 0 allow,
   exit 2 block with the reason on stderr.
 - Fail closed in the hook: non-zero exit, timeout or missing binary →
   block (T14 sample).
@@ -397,8 +434,8 @@ Application
   carries the whole note.
 - The Obsidian adapter sends one PATCH per change, in this order: sections,
   activities, flags, tasks, relations, decisions, transitions, and `status`
-  last as the commit marker. `lease` is one object field, so a claim is one
-  PATCH.
+  last as the commit marker. `lease` is one object field, and `tasks` is
+  replaced whole, so an item claim or a task claim is one PATCH.
 - The first PATCH carries `expected`. 412 → `precondition-failed`, nothing
   written.
 - A failure mid-sequence leaves `last transition.to ≠ status`, which
@@ -420,8 +457,10 @@ Application
 - Activities and transitions go in frontmatter because derived states must
   be JsonLogic-queryable. The cost is frontmatter size, offset by projected
   reads. Adapter-local and reversible.
-- Body: sections by heading. `## Flags` and `## Tasks` keep the existing
-  bullet format; tasks gain `assignee` and `scope: <glob>, ...` fields.
+- `tasks: [{id, title, status, lease, scope, depends-on}]` in frontmatter,
+  so readiness and held claims are JsonLogic-queryable, and a claim
+  replaces one field. Task prose stays in the body `## Tasks`, keyed by id.
+- Body: sections by heading. `## Flags` keeps the existing bullet format.
 - `references` relations are derived on read from prose id mentions and
   never persisted.
 
@@ -457,8 +496,7 @@ all of these:
    2.1.0: register all tools once, then add
    `WithRequestFilters(b => b.AddListToolsFilter(..).AddCallToolFilter(..))`.
    - ListTools drops tools the role can never use. The role → tools map is
-     computed from the definition: `claim_next` if the role owns an entry
-     stage, `submit` if the role is on any transition; read tools,
+     computed from the definition: `claim_next` if the role owns a stage, `submit` if the role is on any transition; read tools,
      `raise_flag` and `ask_decision` for agent roles; `answer_decision`
      only for roles on an `answer` transition; `check_file_scope` for
      roles that own a task-claiming stage.
@@ -533,8 +571,11 @@ all of these:
   and at transition; `answer` returns to the pre-ask state (incl. from
   `in-review`), agent role → `role-denied`, non-parked → rejected; file
   scope: `../x`, `/etc/x`, `C:\x`, `a/../../x` → `path-outside-root`,
-  empty scope / unclaimed / other assignee → `no-file-scope`, case mismatch
-  → `out-of-scope`.
+  empty scope / unclaimed / other lease holder → `no-file-scope`, case mismatch
+  → `out-of-scope`; expired own lease → `no-file-scope`. Task claim:
+  readiness per dep kind; held claim returned + renewed; steal only after
+  expiry; `no-ready-task` lists reasons; priority then task order; submit
+  releases the lease; the last task fires `tasks-complete`.
 - Definition: the sample loads; the schema rejects an unknown key; an unknown
   guard name or schema ref fails load; Mermaid output is stable.
 - Obsidian (fake `HttpMessageHandler`): no `PUT`; change order puts `status`
@@ -573,15 +614,18 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   scope: `D/Primitives/**`, `T/Domain/Primitives/**`.
   depends-on: [[AGENTWF-US-001-T1]]
 - **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
-  `Activity`, `Relation`, `Flag`, `PipelineTask` (assignee, `FileScope`),
+  `Activity`, `Relation`, `Flag`, `PipelineTask` (status, `Lease`,
+  `FileScope`, deps),
   `TransitionRecord`, `Decision`, `WorkItemChange` + subtypes.
-  - Commands: `Claim`, `ApplyTransition`, `AppendActivity`,
+  - Commands: `Claim`, `ClaimTask`, `ReleaseTask`, `ApplyTaskTransition`,
+    `ApplyTransition`, `AppendActivity`,
     `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
     `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
   - status: backlog. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate. `D/Workflows/`:
-  `WorkflowDefinition`, `StateDefinition`, `StageDefinition`,
+  `WorkflowDefinition`, `StateDefinition`, `StageDefinition` (+
+  `WorkUnit`, task settings), `TaskStates`,
   `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
   `DerivedStateRule`. `Create` checks invariants, including the park
   ask/answer rules. status: backlog.
@@ -589,7 +633,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
   (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile`,
-  `Derive`), `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
+  `Derive`), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
   `SectionsPresentGuard`, `FieldsPresentGuard`. status: backlog.
   scope: `D/Policy/**`, `T/Domain/Policy/**`.
   depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
@@ -615,7 +659,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T9**: Obsidian reader. `I/Obsidian/`:
   `ObsidianWorkItemReader`, `WorkItemNoteMapper` (layout above: prose →
-  `references`, task `assignee`/`scope`), `JsonLogicTranslator`,
+  `references`, frontmatter `tasks`), `JsonLogicTranslator`,
   capabilities. status: backlog.
   scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
   depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
@@ -634,7 +678,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
   depends-on: [[AGENTWF-US-001-T9]]
 - **AGENTWF-US-001-T12**: Enforcement. status: backlog.
-  - `A/Enforcement/`: `ClaimNext`, `Submit`, `RaiseFlag`, `AskDecision`,
+  - `A/Enforcement/`: `ClaimNext` (item + task modes), `Submit` (+ task
+    submit, `tasks-complete`), `RaiseFlag`, `AskDecision`,
     `AnswerDecision` use cases (inject `TimeProvider`).
   - `M/Tools/Enforcement/`: the matching tools.
   - scope: `A/Enforcement/**`, `M/Tools/Enforcement/**`,
@@ -662,6 +707,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - Role filter hides and rejects `answer_decision` for agents.
   - Ask → answer returns to the pre-ask state.
   - The CLI verb blocks out-of-scope and unclaimed edits.
+  - Two concurrent task claims → one lease, loser `precondition-failed`.
   - scope: `T/Integration/**`.
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
 
@@ -698,7 +744,11 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   plugin.
   - Does a PATCH response carry the new `version`?
   - Does frontmatter `append` work on a list field?
-  - Does frontmatter `replace` work with an object value?
+  - Does frontmatter `replace` work with an object value, and with an
+    object list (`tasks`)?
+  - Does `/search/` JsonLogic support `some` over object lists (held task
+    claim)? If not, narrow the query by state and filter in memory, inside
+    the use case only.
   - If there's no version, the writer re-GETs between PATCHes. Domain is
     unaffected either way.
 - **F-10** (open, dev, design-gap): unverified whether Claude Code subagents
