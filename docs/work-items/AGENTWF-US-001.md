@@ -157,7 +157,7 @@ Structure
 ### Domain model
 
 Aggregates
-- `WorkItem` (was `PipelineWorkItem`; see F-8): id, title, state, owner,
+- `WorkItem` (renamed from `PipelineWorkItem`; F-8): id, title, state, owner,
   lease, tags, relations, tasks, flags, sections, activities, transitions.
 - `WorkflowDefinition`: states; transitions `{from, to, trigger, roles,
   guards}`; per-role entry state; per-stage context projection (section
@@ -316,9 +316,8 @@ transition record, token) → decision queue / events`.
 - Activity log + transition records persistence. Recommendation:
   frontmatter lists, because derived states must be JsonLogic-queryable.
   The cost is read bloat. Confirm before T10.
-- Aspire: add an AppHost when a second service lands, or switch Mcp to HTTP
-  transport now to get the dashboard/OTel. Recommendation: stay stdio and
-  add Aspire with the first non-stdio service.
+- Aspire: decided (user, 2026-09-25): defer. Stay stdio; add an AppHost
+  with the first non-stdio service.
 - Flags as their own item type (`FLAG-NNN`, `parent` link): deferred until
   `Flag` is modeled (T3). Pipeline-wide doc changes happen outside this
   repo.
@@ -412,9 +411,8 @@ T9 (T6, T8) → T10 (T8) → T11 (T9, T10) → {T12, T13}.
   design chat, not an architect pass. The architect should confirm or amend,
   especially the generic `IWriter` + change-set replacing rev 1's
   per-command port.
-- **F-8** (open, dev, design-gap): rename `PipelineWorkItem` → `WorkItem`.
-  Rev 1 said keep the old name. The chat's design uses `WorkItem`, and no
-  code exists yet. Confirm.
+- **F-8** (resolved, user, design-gap): rename `PipelineWorkItem` → `WorkItem`.
+  Accepted 2026-09-25.
 - **F-9** (open, dev, design-gap): multi-change `SaveAsync` → several
   PATCHes. Unverified: whether PATCH returns the new `version`
   (token chaining) and whether a partial failure mid-sequence leaves a
