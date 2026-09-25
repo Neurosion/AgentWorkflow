@@ -1,0 +1,36 @@
+using AgentWorkflow.Domain.Primitives;
+
+namespace AgentWorkflow.Domain.WorkItems;
+
+// Targeted edits a writer applies in place; none carries the whole note.
+public abstract record WorkItemChange
+{
+    private WorkItemChange() { }
+
+    public sealed record LeaseSet(Lease? Lease) : WorkItemChange;
+
+    public sealed record StateSet(StateName State) : WorkItemChange;
+
+    public sealed record TransitionAppended(TransitionRecord Transition) : WorkItemChange;
+
+    public sealed record ActivityAppended(Activity Activity) : WorkItemChange;
+
+    public sealed record ActivityResolved(int Index, Activity Activity) : WorkItemChange;
+
+    public sealed record SectionReplaced(SectionName Section, string Content) : WorkItemChange;
+
+    public sealed record RelationsReplaced(RelationKind Kind, IReadOnlyList<WorkItemId> Targets) : WorkItemChange
+    {
+        public IReadOnlyList<WorkItemId> Targets { get; init => field = ValueList<WorkItemId>.From(value); } = ValueList<WorkItemId>.From(Targets);
+    }
+
+    public sealed record FlagAppended(Flag Flag) : WorkItemChange;
+
+    public sealed record TaskUpserted(PipelineTask Task) : WorkItemChange;
+
+    // Whole list: the store can't update one list element in place.
+    public sealed record DecisionsReplaced(IReadOnlyList<Decision> Decisions) : WorkItemChange
+    {
+        public IReadOnlyList<Decision> Decisions { get; init => field = ValueList<Decision>.From(value); } = ValueList<Decision>.From(Decisions);
+    }
+}
