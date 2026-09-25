@@ -14,16 +14,16 @@ public sealed class PinnedCertificateHandlerFactory(IOptionsMonitor<ObsidianOpti
     };
 
     // Pin read per handshake so a rotated cert applies to the next new connection.
+    // A set pin replaces CA trust entirely: a corp/local root must not be able to MITM the pinned host.
     private bool Validate(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
     {
-        if (errors == SslPolicyErrors.None)
+        var pin = options.CurrentValue.CertificateThumbprint;
+        if (string.IsNullOrEmpty(pin))
         {
-            return true;
+            return errors == SslPolicyErrors.None;
         }
 
-        var pin = options.CurrentValue.CertificateThumbprint;
-        return !string.IsNullOrEmpty(pin)
-            && certificate is not null
+        return certificate is not null
             && string.Equals(certificate.GetCertHashString(HashAlgorithmName.SHA256), pin, StringComparison.OrdinalIgnoreCase);
     }
 }

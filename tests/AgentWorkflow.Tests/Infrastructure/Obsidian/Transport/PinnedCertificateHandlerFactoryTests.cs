@@ -83,14 +83,33 @@ public sealed class PinnedCertificateHandlerFactoryTests : IDisposable
         Accepts(null, SslPolicyErrors.RemoteCertificateNotAvailable).ShouldBeFalse();
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("pinned")]
-    public void Normally_valid_certificate_is_accepted(string? pin)
-    {
-        _options.CertificateThumbprint = pin is null ? null : Sha256(_pluginCert);
-
+    [Fact]
+    public void Without_pin_normally_valid_certificate_is_accepted() =>
         Accepts(_otherCert, SslPolicyErrors.None).ShouldBeTrue();
+
+    [Fact]
+    public void With_pin_normally_valid_other_certificate_is_rejected()
+    {
+        _options.CertificateThumbprint = Sha256(_pluginCert);
+
+        Accepts(_otherCert, SslPolicyErrors.None).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void With_pin_normally_valid_pinned_certificate_is_accepted()
+    {
+        _options.CertificateThumbprint = Sha256(_pluginCert);
+
+        Accepts(_pluginCert, SslPolicyErrors.None).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Pinned_leaf_is_accepted_despite_name_mismatch()
+    {
+        _options.CertificateThumbprint = Sha256(_pluginCert);
+
+        Accepts(_pluginCert, SslPolicyErrors.RemoteCertificateNameMismatch | SslPolicyErrors.RemoteCertificateChainErrors)
+            .ShouldBeTrue();
     }
 
     [Fact]

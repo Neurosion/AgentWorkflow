@@ -46,11 +46,18 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
         {
             yield return "NotesFolder must not be null.";
         }
-        else if (folder.Split('/', '\\').Any(s => s is "." or ".."))
+        else if (folder.Any(char.IsControl))
         {
-            yield return "NotesFolder must not contain '.' or '..' segments.";
+            yield return "NotesFolder must not contain control characters.";
+        }
+        else if (folder.Split('/', '\\').Any(IsUnsafeSegment))
+        {
+            yield return "NotesFolder must not contain '.' or '..' segments, or segments ending in '.' or space.";
         }
     }
+
+    // Windows trims trailing dots/spaces, so ".. " or "a." can resolve to a different (or parent) path.
+    private static bool IsUnsafeSegment(string segment) => segment.EndsWith('.') || segment.EndsWith(' ');
 
     private static IEnumerable<string> TimeoutFailures(TimeSpan timeout)
     {

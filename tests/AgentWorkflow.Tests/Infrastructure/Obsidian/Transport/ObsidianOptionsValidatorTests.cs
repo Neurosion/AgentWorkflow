@@ -56,6 +56,15 @@ public class ObsidianOptionsValidatorTests
     [InlineData("a/./b")]
     [InlineData("a/..")]
     [InlineData("a\\..\\b")]
+    [InlineData(".. ")]
+    [InlineData("a/.. /b")]
+    [InlineData("a./b")]
+    [InlineData("a /b")]
+    [InlineData("a/...")]
+    [InlineData("a\tb")]
+    [InlineData("a\nb")]
+    [InlineData("a\u0000b")]
+    [InlineData("a\u007fb")]
     public void Rejected_notes_folder(string folder) =>
         Validate(o => o.NotesFolder = folder).Failed.ShouldBeTrue();
 
