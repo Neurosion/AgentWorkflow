@@ -1,7 +1,7 @@
 ---
 id: AGENTWF-US-001
 title: Build C# stdio MCP workflow-enforcement server over normalized work-item stores
-status: needs-revision
+status: architected
 owner: ""
 blocked: "no"
 tags:
@@ -234,15 +234,32 @@ Aggregates
 - `WorkflowDefinition` (read-only): states (flagged terminal / park),
   stages, transitions, derived-state rules. `Create(...)` checks invariants
   and returns `Outcome<WorkflowDefinition>`.
-- `TransitionRecord {from, to, role, actor, at}` lives on the item. Split it
+- `TransitionRecord {from, to, role, actor, at, task?}` lives on the item;
+  task status changes are recorded too (`task` set). Split it
   out only if the dashboard needs cross-item history the store can't query.
 
 `WorkflowDefinition` parts
 - `StageDefinition`: state, role, `unit` (`item` | `task`), lease
-  duration, projection (`SectionName[]`), output `SchemaRef?`,
-  output-field → section mapping. Task stages add: task entry status (dev:
+  duration, projection (`SectionName[]`), output `SchemaRef?`, and an
+  output map. Task stages add: task entry status (dev:
   `backlog`), task submit target (dev: `in-review`), same-item dependency
   threshold (dev: `in-review`).
+- Output map: the only way stage output reaches the item, applied on an
+  accepted `submit` in the same save (F-15). Each part is declared per
+  stage; undeclared parts in the output → `schema-invalid`.
+  - `sections`: output field → `SectionName`.
+  - `activities`: allowed `ActivityKind`s. Output `activities: [{kind,
+    outcome, note}]` → `AppendActivity` (task-scoped on task stages).
+  - `resolves`: `ActivityKind`s whose unresolved activities on the same
+    item (task) are resolved when this stage's submit is accepted. For
+    example, dev resolves `review-pass` findings; no agent discretion.
+  - `relations`: allowed `RelationKind`s (never `references`). Output
+    `relations: {kind: [ids]}` → `SetRelations(kind)`, replacing that
+    kind.
+  - `tasks`: bool. Output `tasks: [..]` → `UpsertTask` by id. A task past
+    its entry status can't be changed → `rejected`.
+- `initial`: the state new items start in. It anchors reconcile for items
+  with no history.
 - `TaskStates`: ordered list (sample: `backlog`, `in-review`, `done`).
   "In-review or later" means by position in this list. Task in-progress is
   derived (entry status + live lease), not stored.
@@ -284,7 +301,8 @@ Results
   `undeclared-state`, `illegal-transition`, `ambiguous-transition`,
   `role-denied`, `lease-held`, `guard-failed`, `schema-invalid`,
   `unreachable-state`, `no-file-scope`, `out-of-scope`,
-  `path-outside-root`, `no-ready-task`, `dependency-unmet`.
+  `path-outside-root`, `no-ready-task`, `dependency-unmet`,
+  `untracked-history` (warning).
 - Exceptions only for faults (I/O, 5xx, bugs). Mcp maps both to tool errors
   in one place.
 
@@ -293,9 +311,24 @@ Results
 - `Evaluate(def, item, actor, trigger, output, now) →
   Outcome<TransitionDefinition>`: role, lease, `when`, then every guard.
   Accumulates all violations; no short-circuit.
-- `Reconcile(def, item) → Violation[]`: undeclared state; last transition
-  `to` ≠ state (torn write or human edit); illegal `from → to` in history.
-  Returned as a read-time annotation, never persisted by a read.
+- `Reconcile(def, item) → Violation[]` (F-17). Returned as a read-time
+  annotation, never persisted by a read.
+  - Blocking (`undeclared-state`, `unreachable-state`): undeclared item or
+    task status; last `to` ≠ status (item, or per task); illegal
+    `from → to` in history; parked with the last decision answered; not
+    parked with an unanswered decision.
+  - Blocking violations reject every write except `raise_flag` and
+    `answer_decision`, so a human can fix the item or the agent can flag
+    it. The fix is a hand edit that makes the item consistent; the server
+    never auto-repairs.
+  - Warning (`untracked-history`): empty history with a non-`initial`
+    state. This covers every pre-existing vault item; the first
+    transition starts the chain. Non-blocking.
+  - Malformed `lease` shape (missing owner or expiry, bad timestamp):
+    warning; treated as no lease (claimable).
+  - Out of scope: a well-formed hand-edited `lease` owner or expiry is
+    indistinguishable from a real claim, since leases carry no history.
+    The token still protects concurrent writes.
 - `Derive(def, item) → StateName[]`: derived states; never stored.
 
 Guards
@@ -317,8 +350,11 @@ Lease and claiming
 - One tool, `claim_next(role)`: role must equal the session role, else
   `role-denied`. The role's stage `unit` picks the mode. A role owning
   several stages tries them in definition order.
-- Item stage: sets the item `Lease(actor, now + leaseDuration)`; no state
-  change.
+- Item stage: if the actor already holds an item lease (own, not stolen)
+  on an item in a stage state for its role, return that item and refresh
+  its expiry. Otherwise lease the next claimable item:
+  `Lease(actor, now + leaseDuration)`, no state change. Parked items aren't
+  in a stage state, so they aren't returned.
 - Task stage: sets the lease on one task; the item lease is unused, so
   several agents can work tasks of one item in parallel.
   1. The actor already holds a task lease (own, not stolen, expired or
@@ -349,9 +385,21 @@ Lease and claiming
   transition with trigger `tasks-complete` (guard `all-tasks-at`). Item
   stages are unchanged.
 
-Decisions and flags
-- `ask_decision` fires trigger `ask`: appends a `Decision` and moves to the
-  park state (`awaiting-human`) in one save.
+Decisions and flags (F-16)
+- `ask` transitions aren't declared in YAML; declaring one fails load.
+  `Create` synthesizes `ask` from every stage state to the park state, for
+  that stage's role. So E5 holds by construction.
+- `ask_decision`: appends a `Decision` and moves to the park state in one
+  save.
+  - The actor must hold the item lease (item stage) or a task lease on the
+    item (task stage). Own expired, unstolen leases count. Otherwise
+    `lease-held`.
+  - Parked or terminal items have no stage, so `ask` → `illegal-transition`
+    (use `raise_flag`). No nested park, so `ReturnToOrigin` never loops.
+- Leases are untouched by ask and answer. While parked, the holder's lease
+  may expire. After the answer, the holder resumes via `claim_next`
+  (re-entry below), or another actor steals the item once the lease has
+  expired.
 - `answer_decision` fires trigger `answer`: records answer, answerer and
   time on the pending `Decision` and moves to `ReturnToOrigin`, with a
   transition record, in one save. Not in park state → `illegal-transition`;
@@ -382,13 +430,28 @@ File scope
   case-sensitive: a case mismatch blocks, never allows.
 - The server holds no repo root: the hook converts the edited path to be
   relative to `git rev-parse --show-toplevel` of its cwd, so worktrees work.
-- Entry points: MCP tool `check_file_scope(item, task, path)`, and CLI verb
-  `check-file-scope --actor <id> --path <p>` for hooks, which resolves the
-  claimed task (live task lease owner) itself. Exit 0 allow,
-  exit 2 block with the reason on stderr.
-- Fail closed in the hook: non-zero exit, timeout or missing binary →
-  block (T14 sample).
-- How a task becomes assigned is not specified: F-14.
+- Entry points:
+  - MCP tool `check_file_scope(item, task, path)`.
+  - CLI verb `hook pre-tool-use --actor <id>` (the Claude Code hook
+    command). It reads the hook's stdin JSON (`tool_input.file_path`,
+    `cwd`), resolves the claimed task (live task lease owner; more than one
+    → block), and prints the reason to stderr.
+- Client-side path handling, in the hook verb (F-18; only the client sees
+  the filesystem):
+  1. Repo root = nearest ancestor of `cwd` containing `.git` (a dir, or a
+     file for worktrees), then realpath.
+  2. Realpath the target: resolve links on every existing segment; for a
+     new file, resolve the parent.
+  3. Real path outside the real root → `path-outside-root`. Otherwise
+     relativize, then run the server-side `FileScopePolicy` checks above.
+     A symlink inside the repo pointing outside is blocked here.
+- Fail closed:
+  - The verb exits 2 on every non-allow outcome, including any exception
+    and its own store timeout (`HookOptions.Timeout`, shorter than the
+    client's hook timeout). Claude Code only blocks on exit 2, so no other
+    non-zero code is ever returned.
+  - Residual risk: if the client can't spawn the binary at all, that's the
+    harness's failure mode, outside the server. T14's sample documents it.
 
 ### Ports
 
@@ -506,8 +569,8 @@ all of these:
      argument); `list_permitted_actions` + `Evaluate` handle it. No
      `list_changed` needed.
    - Per-subagent server scoping in Claude Code: F-10.
-4. Hooks cover non-MCP actions: a PreToolUse hook on edit tools calls the
-   `check-file-scope` CLI verb, fail closed.
+4. Hooks cover non-MCP actions: a PreToolUse hook on edit tools runs the
+   `hook pre-tool-use` verb, fail closed.
 5. Reconcile on read: an unreachable state is annotated, not trusted.
 
 ### MCP tool surface
@@ -859,8 +922,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `Activity`, `Relation`, `Flag`, `PipelineTask` (status, `Lease`,
   `FileScope`, deps),
   `TransitionRecord`, `Decision`, `WorkItemChange` + subtypes.
-  - Commands: `Claim`, `ClaimTask`, `ReleaseTask`, `ApplyTaskTransition`,
-    `ApplyTransition`, `AppendActivity`,
+  - Commands: `Claim`, `ClaimTask`, `ReleaseTask`, `ApplyTaskTransition`
+    (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
     `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
     `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
   - status: backlog. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
@@ -869,13 +932,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `WorkflowDefinition`, `StateDefinition`, `StageDefinition` (+
   `WorkUnit`, task settings), `TaskStates`,
   `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
-  `DerivedStateRule`. `Create` checks invariants, including the park
-  ask/answer rules. status: backlog.
+  `DerivedStateRule`, `OutputMap`, `initial`. `Create` checks invariants,
+  including the park ask/answer rules, and synthesizes `ask` transitions. status: backlog.
   scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
-  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile`,
-  `Derive`), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
+  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile`
+  with blocking and warning severity, `Derive`), `OutputApplier` (output
+  map → commands), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
   `SectionsPresentGuard`, `FieldsPresentGuard`. status: backlog.
   scope: `D/Policy/**`, `T/Domain/Policy/**`.
   depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
@@ -920,8 +984,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
   depends-on: [[AGENTWF-US-001-T9]]
 - **AGENTWF-US-001-T12**: Enforcement. status: backlog.
-  - `A/Enforcement/`: `ClaimNext` (item + task modes), `Submit` (+ task
-    submit, `tasks-complete`), `RaiseFlag`, `AskDecision`,
+  - `A/Enforcement/`: `ClaimNext` (item + task modes, re-entry), `Submit`
+    (+ task submit, `tasks-complete`, output map; blocking reconcile →
+    reject), `RaiseFlag`, `AskDecision`,
     `AnswerDecision` use cases (inject `TimeProvider`).
   - `M/Tools/Enforcement/`: the matching tools.
   - scope: `A/Enforcement/**`, `M/Tools/Enforcement/**`,
@@ -931,15 +996,23 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`.
   - `I/FileScope/GlobMatcher` (FileSystemGlobbing).
   - `A/FileScope/CheckFileScope`.
-  - `M/`: `check_file_scope` tool + `check-file-scope` CLI verb (exit 0/2).
+  - `M/`: `check_file_scope` tool; `hook pre-tool-use` verb (stdin JSON,
+    repo root, realpath, timeout, exit 0/2 only), `HookOptions`.
+  - Tests (`T/Mcp/Cli/`): hook-verb exits for allow, block, exception and
+    timeout; symlink (file and dir) out of repo → block; worktree `.git`
+    file; new file resolves via its parent. Symlink tests create links in
+    a temp dir and skip only when the OS denies link creation.
   - scope: `D/FileScope/**`, `I/FileScope/**`, `A/FileScope/**`,
     `M/Tools/FileScope/**`, `M/Cli/**`, `M/Program.cs`,
-    `T/**/FileScope/**`.
+    `T/**/FileScope/**`, `T/Mcp/Cli/**`.
   - depends-on: [[AGENTWF-US-001-T10]]
 - **AGENTWF-US-001-T14**: Client samples under `samples/claude-code/`:
   per-role `.mcp.json` entries (agent roles + `human`), vault Write/Edit
-  deny, fail-closed PreToolUse file-scope hook. Gate: F-10 verified.
-  status: backlog. scope: `samples/claude-code/**`.
+  deny, and a PreToolUse entry invoking `hook pre-tool-use`. README notes
+  the spawn-failure residual. Test: `T/Samples/` parses the sample JSON
+  (every role has `--role`/`--actor`; the hook matcher covers the edit
+  tools; the deny covers the vault). Gate: F-10 verified. status: backlog.
+  scope: `samples/claude-code/**`, `T/Samples/**`.
   depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
 - **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
   status: backlog.
@@ -1007,24 +1080,18 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   "Task claiming" ACs added (readiness per dev.md dependency-claim rule, one
   task per agent, lease/steal, claim result, `no-ready-task`); tool shape
   left to architect.
-- **F-15** (open, raised-by: qa, category: goal-deviation, task: AGENTWF-US-001-T12):
-  UC-7/V1 and UC-10 have no write path. No task or tool records activities
-  (`review-pass`, `test-run`, `merge`, `build`) or resolves them; stage
-  output maps to sections only. `SetRelations` is reachable from no tool.
-  TP-117 blocked.
-- **F-16** (open, raised-by: qa, category: goal-deviation, task: AGENTWF-US-001-T4):
-  E5 "ask_decision always permitted" isn't guaranteed: `ask` is a definition
-  transition, but no load invariant requires it from every non-terminal
-  state. Unspecified: `ask` while parked (`ReturnToOrigin` loops to park),
-  `ask` without a held lease (`Evaluate` lease check), lease handling across
-  park/answer, item-stage `claim_next` re-entry when the actor already holds
-  an item lease.
-- **F-17** (open, raised-by: qa, category: goal-deviation, task: AGENTWF-US-001-T5):
-  E6 reconcile covers status/history only. Unspecified: items with empty
-  transition history (every existing vault item) and no declared initial
-  state; hand edits to `lease`, task `status`, or a decision answered
-  without a transition.
-- **F-18** (open, raised-by: qa, category: goal-deviation, task: AGENTWF-US-001-T14):
-  S6 hook fail-closed and S4 symlink escape have no tested owner. T14 scope
-  has no test path, so TP-130/TP-131 have no home. The server normalizes
-  strings only; no task resolves a symlink that points outside the repo.
+- **F-15** (resolved, qa, goal-deviation): the stage output map
+  (`activities`, `resolves`, `relations`, `tasks`) is applied on accepted
+  submits (T4, T5, T12).
+- **F-16** (resolved, qa, goal-deviation): `ask` is synthesized from
+  every stage state, needs the lease, and isn't allowed when parked or
+  terminal. Leases persist across park; item re-claim returns the held
+  item. Lease-holder-only confirmed by user 2026-09-25.
+- **F-17** (resolved, qa, goal-deviation): reconcile covers task
+  status, decisions and malformed leases, with blocking/warning severity.
+  `untracked-history` is a non-blocking warning. Well-formed lease edits
+  are out of scope.
+- **F-18** (resolved, qa, goal-deviation): the hook is the
+  `hook pre-tool-use` verb: realpath + root check client-side, exit 2 on
+  any failure, tested in T13. T14 tests the sample config; the
+  spawn-failure residual is documented.
