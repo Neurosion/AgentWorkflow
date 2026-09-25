@@ -1,7 +1,7 @@
 ---
 id: AGENTWF-US-001
 title: Build C# stdio MCP workflow-enforcement server over normalized work-item stores
-status: defined
+status: architected
 owner: ""
 blocked: "no"
 tags:
@@ -13,8 +13,8 @@ supersedes: "[[WI-075]]"
 # AGENTWF-US-001 - Build C# stdio MCP workflow-enforcement server over normalized work-item stores
 
 Rev 6 (2026-09-25): scope change (user): definition-declared item types,
-hierarchy, rollups, configurable finding modeling. Requirements updated;
-Technical Direction, Tasks, Test Plan pending redesign.
+hierarchy, rollups, configurable finding modeling. Architected: Technical
+Direction and Tasks redone; Test Plan pending qa redo.
 
 ## Description
 
@@ -336,6 +336,19 @@ Delta on the fixed pipeline DoD only.
 
 ## Technical Direction
 
+Rev 6 (typed items). Unchanged from Rev 5: stack, `Outcome`/`Violation`,
+generic `IReader`/`IWriter`, change set → PATCH, leases, reconcile,
+ask/answer, per-role tools, fail-closed file scope, pinned TLS, no
+server-held state.
+
+### Goal
+
+- One aggregate for every item. The definition declares types, per-type
+  state machines, parent→child pairs and rollups. Code names no "task",
+  "finding" or "flag".
+- One item = one note = one token, children included. Operations spanning
+  notes are ordered so a partial failure shows on read and never loses data.
+
 ### Stack
 
 - `net10.0`, `TreatWarningsAsErrors`, shared props in `Directory.Build.props`;
@@ -344,495 +357,464 @@ Delta on the fixed pipeline DoD only.
 - Tests: xUnit v3 (Microsoft.Testing.Platform), Shouldly, NSubstitute,
   AutoFixture + `AutoFixture.Xunit3`. No `AutoFixture.AutoNSubstitute`: 4.18.1
   caps NSubstitute < 6 (NU1608).
-- `global.json`: SDK `10.0.100`, `rollForward: latestFeature`, so local
-  10.0.3xx and cloud apt 10.0.1xx both resolve.
-- Mcp is self-contained on publish only: tests reference it, and NETSDK1151
-  forbids referencing a self-contained exe.
-- Infrastructure packages, added by the task that needs them via
-  `dotnet add` (no hand pins): YamlDotNet, JsonSchema.Net (System.Text.Json
-  native, draft 2020-12; medium confidence it's the best-maintained option,
-  swap is adapter-local).
-- Clock: `TimeProvider` injected in Application. Domain takes
-  `DateTimeOffset now` as an argument, so policy stays deterministic.
-- Aspire deferred (user, 2026-09-25): the MCP client spawns stdio servers, so
-  an AppHost can't launch them usefully. Add one with the first non-stdio
-  service.
+- `global.json`: SDK `10.0.100`, `rollForward: latestFeature`.
+- Mcp is self-contained on publish only (NETSDK1151).
+- Infrastructure packages via `dotnet add` by the task needing them:
+  YamlDotNet, JsonSchema.Net (medium confidence best-maintained; swap is
+  adapter-local), `Microsoft.Extensions.FileSystemGlobbing`.
+- Clock: `TimeProvider` in Application; Domain takes `DateTimeOffset now`.
+- Aspire deferred (user, 2026-09-25) until the first non-stdio service.
 
-### Domain model
+### Definition model (`D/Workflows/`)
 
-Aggregates
-- `WorkItem`: id, title, state, lease, `Priority` (`int?`, lower first,
-  read-only; F-22), tags, relations, tasks, flags,
-  sections, activities, transitions, decisions. Commands record
-  `PendingChanges` (see Writes).
-- `WorkflowDefinition` (read-only): states (flagged terminal / park;
-  terminal ones may carry `satisfies-dependencies`, F-29), stages, transitions, derived-state rules. `Create(...)` checks invariants
-  and returns `Outcome<WorkflowDefinition>`.
-- `TransitionRecord {from, to, role, actor, at, task?}` lives on the item;
-  task status changes are recorded too (`task` set). Split it
-  out only if the dashboard needs cross-item history the store can't query.
+```yaml
+flag-type: flag
+finding-type: finding            # default for review stages
+types:
+  story:
+    initial: backlog
+    states: [backlog, defined, ..., in-progress, in-review,
+             {name: done, kind: terminal, satisfies-dependencies: true},
+             {name: obsolete, kind: terminal}, {name: cancelled, kind: terminal},
+             {name: awaiting-human, kind: park}]
+    transitions: [...]           # from, to, trigger, roles, when, guards
+    stages:
+      - {state: in-review, role: code-reviewer, review: {feedback: child-items}}
+  task:
+    id-suffix: T
+    file-scope: true
+    initial: backlog
+    states: [backlog, {name: in-review, satisfies-siblings: true},
+             {name: done, kind: terminal, satisfies-dependencies: true,
+              satisfies-siblings: true}, ...]
+    stages:
+      - {state: backlog, role: dev, parent-states: in-progress,
+         parent-projection: [Technical Direction, Test Plan]}
+      - {state: in-review, role: code-reviewer,
+         review: {feedback: activity-records}}
+  finding: {id-suffix: R, ...}
+  flag: {id-suffix: F, ...}
+children:
+  - {parent: story, child: [task, finding]}
+  - {parent: task, child: finding}
+  - {parent: "*", child: flag}
+rollups:
+  gates:
+    - {parent: story, to: done, child: task, all-in: done}
+    - {parent: story, to: done, child: finding, none-in: [open, fixed]}
+    - {parent: story, to: [obsolete, cancelled], child: [task, finding],
+       all-in: [done, obsolete, cancelled, verified, wont-fix]}   # F-33
+    - {parent: story, to: test-planned, child: task, all-in: backlog, min: 1}
+  advances:
+    - {child: task, states: done, parent: story, trigger: tasks-complete}
+```
 
-`WorkflowDefinition` parts
-- `StageDefinition`: state, role, `unit` (`item` | `task`), lease
-  duration, projection (`SectionName[]`), output `SchemaRef?`, and an
-  output map. Task stages add: task entry status (dev:
-  `backlog`), task submit target (dev: `in-review`), same-item dependency
-  threshold (dev: `in-review`).
-- Output map: the only way stage output reaches the item, applied on an
-  accepted `submit` in the same save (F-15). Each part is declared per
-  stage; undeclared parts in the output → `schema-invalid`.
-  - `sections`: output field → `SectionName`.
-  - `activities`: allowed `ActivityKind`s. Output `activities: [{kind,
-    outcome, note}]` → `AppendActivity` (task-scoped on task stages).
-  - `resolves`: `ActivityKind`s whose unresolved activities on the same
-    item (task) are resolved when this stage's submit is accepted. For
-    example, dev resolves `review-pass` findings; no agent discretion.
-  - `relations`: allowed `RelationKind`s (never `references`). Output
-    `relations: {kind: [ids]}` → `SetRelations(kind)`, replacing that
-    kind.
-  - `tasks`: bool. Output `tasks: [..]` → `UpsertTask` by id. A task past
-    its entry status can't be changed → `rejected`.
-- `initial`: the state new items start in. It anchors reconcile for items
-  with no history.
-- Task settings (definition-level YAML `tasks:` block):
-  - `TaskStates`: ordered list (sample: `backlog`, `in-review`, `done`).
-    "In-review or later" means by position in this list. Task in-progress
-    is derived (entry status + live lease), not stored. Each status may
-    carry `satisfies-dependencies` (sample: `done`); that is what "done"
-    means for a cross-item task dependency (F-29), replacing "last status".
-  - `TaskMoves`: `TaskMove(from, to, roles)`, the only legal task status
-    changes (F-30). Sample: `backlog → in-review` (dev),
-    `in-review → done` (code-reviewer).
-- `TransitionDefinition`: from, target, trigger, roles, `when` (optional
-  output-field match), `GuardRef[]`. `TransitionTarget` = `State(name)` |
-  `ReturnToOrigin` (the `from` of the transition that entered the current
-  state; used by the park exit). Submit targets differ by output (e.g.
-  review clean vs findings) via `when`, and exactly one must match.
-- `GuardRef(name, args)`; `SchemaRef` is an opaque string the definition
-  source resolves. Domain never sees a JSON Schema type.
-- `DerivedStateRule(name, state, activityKind, outcome, unresolvedOnly)`.
-  `reviewed`/`needs-revision` are rules in the sample definition, not
-  hardcoded properties, because `in-review` is configuration.
-- Load-time invariants: every referenced state declared; transitions sharing
-  (from, trigger, role) are distinguished by `when`; guard names known
-  (resolver check in T7); exactly one park state, entered by trigger
-  `ask`, left only by trigger `answer` with `ReturnToOrigin` and a
-  human-only role set.
-- F-29/F-30 invariants: `satisfies-dependencies` only on terminal states;
-  at least one item state and one task status carry it. Moves: both
-  statuses declared, `from ≠ to`, non-empty roles, no duplicate
-  (from, to). Every task stage's `entry → submit target` is a declared
-  move whose roles include the stage role.
+Parts
+- `ItemTypeDefinition(Name, IdSuffix?, Initial, States, Transitions, Stages,
+  DerivedRules, HasFileScope)`. `Park` = its single park state.
+- `StateDefinition(Name, Kind, SatisfiesDependencies, SatisfiesSiblings)`.
+  `Kind` stays the closed `StateKind`.
+- `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
+  `OutputMatch`: unchanged, scoped to one type. `ask` is synthesized per
+  stage state → that type's park.
+- `StageDefinition(State, Role, LeaseDuration, Projection, ParentProjection,
+  ParentStates, OutputSchema, Output, Review?)`. The stage state is the
+  claim entry state for its type. `WorkUnit`, `TaskSettings`, `TaskStates`
+  deleted: every type's stage is claimable the same way.
+- `OutputMap(Sections, Activities, Resolves, Relations, Children)`;
+  `Children: ItemTypeName[]` replaces the `tasks` bool.
+- `ReviewSettings(ActivityKind, FeedbackMode)`. `FeedbackMode` (closed VO):
+  `ChildItems(findingType)` | `ActivityRecords`. `review:` without
+  `feedback` → `ChildItems(def.FindingType)`. Activity kind default
+  `review-pass`.
+- `ChildRule(Parent, Child)`. `parent: "*"` expands to every type at load,
+  so flags may sit under flags and findings too.
+- `GateRule(ParentType, To, ChildType, Quantifier, States, Min = 0)`.
+  `Quantifier` (closed VO): `all-in` | `any-in` | `none-in`. Gates count
+  direct committed children only; `Min` blocks the vacuous pass (sample: a
+  story can't leave `architected` without tasks).
+- `AdvanceRule(ChildType, States, ParentType, Trigger)`. Fires only when
+  ≥ 1 child of the type exists and all are in `States`.
+- `DerivedStateRule(Name, State, Conditions)`: holds iff every condition
+  holds; several rules sharing a name are OR'd. `DerivedCondition` =
+  `Activity(kind, outcome, unresolvedOnly)` (latest of that kind) |
+  `Children(type, Quantifier, states)`. Sample: `reviewed` = in-review ∧
+  latest review-pass clean ∧ findings none-in open; `needs-revision` =
+  findings any-in open, or latest review-pass `findings` unresolved.
+- Reserved names: triggers `ask`, `answer`; role `rollup` (fires advance
+  rules).
+- Schema shape (schema-design specialty): scalar-or-list union for `child`,
+  `to`, `states`, `all-in`/`any-in`/`none-in`, `parent-states`; review
+  fields nested under `review:`; an invalid definition fails load (no
+  clamp).
 
-Value objects: `WorkItemId`, `TaskId`, `WorkflowId`, `StateName`,
-`RoleName`, `ActorId`, `SectionName`, `FileScope` (repo-relative globs), `TriggerName`, `ActivityKind`,
-`ActivityOutcome`, `RelationKind`, `ConcurrencyToken`, `Lease(owner,
-expires)`, `Versioned<T>`.
-- `StateName` values come from the definition, never a fixed set.
-- `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`:
-  well-known statics + `Custom`.
+Load invariants (`Create` returns all at once)
+- ≥ 1 type; names unique. Per type: states unique, `initial` declared;
+  every transition/stage/derived reference is one of its own states
+  (another type's state → `undeclared-state`, message names the type).
+- A type with a stage has exactly one park; park ask/answer rules as Rev 5,
+  per type; no agent role on `answer` (F-21 inference: agent roles = stage
+  owners).
+- `satisfies-dependencies` only on terminal states, ≥ 1 in the definition.
+  `satisfies-siblings` on any non-park state.
+- Child rules name declared types. The flag type is an allowed child of
+  every type. `ChildItems(t)` and every `Output.Children` type are allowed
+  under the stage's type. Every type that can be a child has a unique
+  `id-suffix`. `ParentStates` are states of a type allowed as parent.
+- Rollups: types and states declared in the right type; the pair is
+  allowed; each advance trigger has ≥ 1 transition on the parent type
+  whose roles include `rollup`; no stage role is `rollup`; `Min ≥ 0`.
+- Derived rules: states/types declared; activity kinds emitted by some
+  stage (Rev 5 rule).
+- Output relations never `references`, `parent` or `child`.
 
-Entities: `Activity` (append-only; `Resolve` is the only mutation),
-`Relation`, `Flag`, `PipelineTask` (id, title, status, `Lease?`,
-`FileScope`, `DependsOn: TaskDependency[]`),
-`TaskDependency(WorkItemId Item, TaskId? Task)`: `Task` null = item dep;
-`Item` = own id = same-item task dep; else cross-item task dep (F-23),
-`Decision(question, options, askedBy, askedAt, answer?, answeredBy?,
-answeredAt?)`; pending = last decision without an answer.
+### Work item model (`D/WorkItems/`)
 
-Results
-- Expected failures are values, not exceptions: `Outcome<T>` =
-  `Ok(T)` | `Failed(IReadOnlyList<Violation>)`;
-  `Violation(ViolationCode code, string message, string? target)`.
-- Codes: `not-found`, `not-supported`, `precondition-failed`, `rejected`,
-  `undeclared-state`, `illegal-transition`, `ambiguous-transition`,
-  `role-denied`, `lease-held`, `guard-failed`, `schema-invalid`,
-  `unreachable-state`, `no-file-scope`, `out-of-scope`,
-  `path-outside-root`, `no-ready-task`, `dependency-unmet`,
-  `untracked-history`, `malformed-lease`.
-- Severity is not on `Violation` or the code. `Outcome.Failed` is always
-  blocking; only `Reconcile` has warnings, via `ReconcileReport` (F-20).
-- Exceptions only for faults (I/O, 5xx, bugs). Mcp maps both to tool errors
-  in one place.
+- `WorkItem`: id, title, `Type` (`ItemTypeName`), `Parent` (`WorkItemId?`,
+  set at creation, no command), state, lease, `MalformedLease`, `Priority`
+  (F-22), tags, relations, `Scope` (`FileScope`), `Origin?`, sections,
+  activities, transitions, decisions, `PendingChanges`.
+- `Origin(OperationId Op, StateName Stage)`: child created by a stage
+  submit. The creating submit's transition record on the parent carries
+  the same `Op`; that record is the commit marker.
+- `TransitionRecord {from, to, role, actor, at, op?}`.
+- `Activity {kind, outcome, note, actor, at, resolvedAt, findings}`;
+  `FindingRecord(Title, Text)` for `activity-records` mode.
+- Commands: `Claim`, `Release`, `ApplyTransition(.., op?)`,
+  `AppendActivity`, `ResolveActivity`, `AskDecision`, `AnswerDecision`,
+  `ReplaceSection`, `SetRelations` (rejects `references`, `parent`,
+  `child`), `Retitle`, `SetScope`.
+- `WorkItem.Create(id, type, title, initial, parent, origin?, scope,
+  relations, sections)` records one `Created` change: the only change that
+  carries a whole note, because the note doesn't exist yet.
+- Dependencies are plain `depends-on` item ids. A target sharing the
+  item's parent is a sibling dependency; any other is an item dependency.
+- Deleted: `PipelineTask`, `Flag`, `TaskDependency`, `TaskId`, task/flag
+  commands and changes, `TransitionRecord.Task`, `Activity.Task`.
 
-`WorkflowPolicy` (pure domain service)
-- `PermittedTriggers(def, item, actor, now)`: feeds `list_permitted_actions`.
-- `Evaluate(def, item, actor, trigger, output, now) →
-  Outcome<TransitionDefinition>`: role, lease, `when`, then every guard.
-  Accumulates all violations; no short-circuit.
-- `Reconcile(def, item) → ReconcileReport(Blocking, Warnings)` (F-17,
-  F-20); both `IReadOnlyList<Violation>`, `IsBlocking` = any blocking.
-  Returned as a read-time annotation, never persisted by a read.
-  - Blocking (`undeclared-state`, `unreachable-state`): undeclared item or
-    task status; last `to` ≠ status (item, or per task); illegal
-    `from → to` in history; a task history step that isn't a declared
-    `TaskMove` or whose record role isn't on it (F-30); parked with the
-    last decision answered; not parked with an unanswered decision.
-  - Blocking violations reject every write except `raise_flag` and
-    `answer_decision`, so a human can fix the item or the agent can flag
-    it. The fix is a hand edit that makes the item consistent; the server
-    never auto-repairs.
-  - Warning (`untracked-history`): empty history with a non-`initial`
-    state. This covers every pre-existing vault item; the first
-    transition starts the chain. Non-blocking. Per task: no task records
-    and status ≠ first task status → same warning, target = task id.
-  - Malformed `lease` shape (missing owner or expiry, bad timestamp):
-    `malformed-lease` warning, target = item or task id; treated as no
-    lease (claimable). The mapper sets `Lease` null and keeps the raw value
-    in `MalformedLease` (item and task), which `Reconcile` reads.
-  - Out of scope: a well-formed hand-edited `lease` owner or expiry is
-    indistinguishable from a real claim, since leases carry no history.
-    The token still protects concurrent writes.
-- `Derive(def, item) → StateName[]`: derived states; never stored.
+### Policy (`D/Policy/`)
 
-Guards
-- `IGuard { string Name; IReadOnlyList<Violation> Check(GuardContext ctx); }`
-  (empty = pass). Sync: all inputs are loaded before policy runs. A future
-  guard needing I/O gets its data pre-fetched into the context by the use
-  case.
-- `GuardContext`: definition, item, actor, transition, `StageOutput`, now.
-- `StageOutput` wraps a `JsonElement` (BCL).
-- `IGuardResolver.Resolve(GuardRef) → IGuard`: Domain port, keyed-DI
-  implementation in Infrastructure.
-- Domain guards: `sections-present`, `fields-present` (DoR/DoD are
-  configured combinations). Role and lease checks are built into `Evaluate`
-  (always on, not configurable).
-- `output-schema` guard (Infrastructure): compiles every `SchemaRef` at
-  definition load (fail fast) and validates `StageOutput`.
+- Every lookup goes through `def.TypeOf(item.Type)`; missing or undeclared
+  type → `undeclared-type`.
+- `ItemContext(Item, Parent?, Ancestors, Children)`: pre-fetched by the use
+  case, so policy stays sync and pure. `GuardContext` carries it.
+- `Evaluate(def, ctx, actor, trigger, output, now)`: role, lease, `when`,
+  gate rules for the target, then guards; accumulates. A gate miss is
+  `rollup-blocked`, one per offending child (target = child id, message =
+  child state + rule), or one naming `Min`.
+- `EvaluateAdvance(def, parentCtx, now) → TriggerName?`: role `rollup`,
+  lease skipped; gates and guards still apply.
+- `PermittedTriggers`: unchanged semantics, type-scoped.
+- `Readiness.Check(def, stage, ctx, deps, actor, now) → Violation[]`
+  (replaces `TaskReadiness`): state = stage state; no foreign live lease;
+  parent state ∈ `ParentStates` when declared; each non-sibling
+  `depends-on` of the item and its ancestors is at a
+  `satisfies-dependencies` state of its own type; each sibling dependency
+  is at a `satisfies-siblings` state (F-34); a missing dep is unmet; an
+  unflagged terminal dep → `dependency-unmet` naming the state; a blocking
+  reconcile makes it not ready.
+- `Reconcile(def, ctx) → ReconcileReport`:
+  - Blocking: `undeclared-type`; `undeclared-state` (not in its type);
+    `unreachable-state` (last `to` ≠ state; undeclared step; chain break
+    `records[i].From ≠ records[i-1].To`; park/decision mismatch);
+    `illegal-child` (parent missing, pair not allowed, >1 parent value);
+    `hierarchy-cycle` (ancestor walk revisits, or exceeds
+    `HierarchyOptions.MaxDepth`); `rollup-blocked` (persisted state
+    violates a gate on its type/state); `uncommitted-child` (stage origin
+    whose `Op` is on no parent record).
+  - Warnings: `untracked-history`, `malformed-lease`, `unfired-rollup`
+    (advance condition holds and the parent is in a state its trigger
+    leaves), plus store warnings (`legacy-format`, `migration-incomplete`).
+  - Blocking rejects every write except `raise_flag` and
+    `answer_decision`. Never persisted by a read; never auto-repaired.
+- `OutputApplier.Apply(...) → Outcome<SubmitPlan>`: `SubmitPlan(Item,
+  NewChildren, UpdatedChildren)`; validates everything first, zero effects
+  on failure.
+  - `children: {<type>: [{id?, title, scope?, depends-on?, sections?}]}`:
+    no/unknown id → new child (id from `ChildIds`); known id → update only
+    if its `Origin.Stage` is this stage and it's in its type's initial
+    state, else `rejected`. Type not in `Output.Children` →
+    `schema-invalid`.
+  - Review stages: `outcome` + `findings`. `findings` with none, or `clean`
+    with some → `schema-invalid`. Appends the review activity;
+    `ChildItems` → finding children; `ActivityRecords` →
+    `Activity.Findings`.
+  - Wire keys (`activities`, `relations`, `children`, `outcome`,
+    `findings`, `kind`, `note`, `id`, `title`, `scope`, `depends-on`,
+    `sections`) are consts in one `OutputKeys` (T5 review).
+- `Derive(def, ctx)`: evaluates rule conditions incl. children.
+- `ChildIds.Next(parent, suffix, existing) → <parent>-<suffix><n>`, n =
+  max existing + 1 (committed, uncommitted and legacy); never reused.
+- Guards: `sections-present`, `fields-present` kept; `all-tasks-at`
+  deleted (gates + advances replace it).
 
-Lease and claiming
-- One tool, `claim_next(role)`: role must equal the session role, else
-  `role-denied`. The role's stage `unit` picks the mode. A role owning
-  several stages tries them in definition order.
-- Item stage: if the actor already holds an item lease (own, not stolen)
-  on an item in a stage state for its role, return that item and refresh
-  its expiry. Otherwise lease the next claimable item:
-  `Lease(actor, now + leaseDuration)`, no state change. Parked items aren't
-  in a stage state, so they aren't returned.
-- Task stage: sets the lease on one task; the item lease is unused, so
-  several agents can work tasks of one item in parallel.
-  1. The actor already holds a task lease (own, not stolen, expired or
-     not) → return that task and refresh its expiry. This is the renew
-     path; no second task.
-  2. Otherwise, collect candidates: items in the stage state, sorted by
-     item `priority` ascending (unset last, then id), then task order.
-  3. `TaskReadiness.Check(def, stage, item, task, deps, actor, now)`
-     (pure) → `Violation[]`. It checks: task status is the task entry
-     status; no live lease held by another actor; item `depends-on` items
-     and `TaskDependency` item deps are in a `satisfies-dependencies`
-     state; same-item task deps are at or past the threshold; cross-item
-     task deps are at a `satisfies-dependencies` task status (F-29). The
-     use case pre-fetches dependency items (the policy stays sync).
-     - A dep in a terminal state without the flag (sample: `obsolete`,
-       `cancelled`) never satisfies: `dependency-unmet`, message names
-       the state and that it is terminal. The dependent stays blocked
-       until a human edits the dependency list; no auto-unblock.
-  4. First ready → lease it in one token-checked save. None →
-     `no-ready-task`, carrying every candidate's violations (dep id +
-     status, or lease holder); nothing written.
-  5. The loser of a race gets `precondition-failed`; no auto-retry. The
-     token is per note, so claims of different tasks in one item also
-     collide.
-  - Result: `{item, task, fileScope, leaseExpires}` (task null for item
-    stages).
-- Expiry only makes the unit claimable by others. The holder passes the
-  lease check while `lease.owner == actor`, even after expiry. A steal
-  changes the owner and the token, so nothing is lost.
-- Task-stage `submit(item, output)` targets the actor's held task: it moves
-  the task to the submit target and clears its lease in the same save.
-  The move (current status → submit target) must be a declared `TaskMove`
-  for the actor's role, else `illegal-transition`, nothing written (F-30).
-  Same check for an output-map `tasks` upsert that changes an existing
-  task's status. When
-  every task has reached that target, the same save also fires the item
-  transition with trigger `tasks-complete` (guard `all-tasks-at`). Item
-  stages are unchanged.
+### Operations (Application)
 
-Decisions and flags (F-16)
-- `ask` transitions aren't declared in YAML; declaring one fails load.
-  `Create` synthesizes `ask` from every stage state to the park state, for
-  that stage's role. So E5 holds by construction.
-- `ask_decision`: appends a `Decision` and moves to the park state in one
-  save.
-  - The actor must hold the item lease (item stage) or a task lease on the
-    item (task stage). Own expired, unstolen leases count. Otherwise
-    `lease-held`.
-  - Parked or terminal items have no stage, so `ask` → `illegal-transition`
-    (use `raise_flag`). No nested park, so `ReturnToOrigin` never loops.
-- Leases are untouched by ask and answer. While parked, the holder's lease
-  may expire. After the answer, the holder resumes via `claim_next`
-  (re-entry below), or another actor steals the item once the lease has
-  expired.
-- `answer_decision` fires trigger `answer`: records answer, answerer and
-  time on the pending `Decision` and moves to `ReturnToOrigin`, with a
-  transition record, in one save. Not in park state → `illegal-transition`;
-  agent role → `role-denied`; nothing written either way.
-- Human sessions connect as `--role human` (role name from the definition,
-  not hardcoded). No agent role may appear on an `answer` transition (load
-  invariant).
-- The decisions queue is a query (`status == park state`), not a separate
-  store: one note, one change set, no cross-note atomicity, no
-  `IDecisionQueue` port.
-- `raise_flag` appends a `Flag`. No state or lease change. Always permitted;
-  not a definition transition.
+Single note (claim, ask, answer, raise_flag, submit without children): one
+read → policy → one save, as Rev 5.
 
-File scope
-- `PipelineTask.FileScope`: globs relative to the repo root, declared by the
-  architect per task.
-- `FileScopePolicy.Check(item, task, actor, relativePath) → Outcome`
-  (Domain, pure):
-  1. Normalize: `\` → `/`, collapse `.`/`..`. Rooted, drive-qualified or
-     escaping the root → `path-outside-root`. Globs never see an
-     unnormalized path.
-  2. `no-file-scope` if: the task's lease isn't held by the actor, the
-     lease isn't live, or the scope is empty (fail closed; the agent renews
-     via `claim_next`).
-  3. No glob match → `out-of-scope`, message names path + scope.
-- Glob matching via `IGlobMatcher` (Domain port; Infrastructure uses
-  `Microsoft.Extensions.FileSystemGlobbing`, in-memory match). Ordinal,
-  case-sensitive: a case mismatch blocks, never allows.
-- The server holds no repo root: the hook converts the edited path to be
-  relative to the nearest `.git` ancestor of its realpath'd cwd, so worktrees
-  work (F-18).
-- Entry points:
-  - MCP tool `check_file_scope(item, task, path)`.
-  - CLI verb `hook pre-tool-use --actor <id>` (the Claude Code hook
-    command). It reads the hook's stdin JSON (`tool_input.file_path`,
-    `cwd`), resolves the claimed task (live task lease owner; more than one
-    → block), and prints the reason to stderr.
-- Client-side path handling, in the hook verb (F-18; only the client sees
-  the filesystem):
-  1. Repo root = nearest ancestor of `cwd` containing `.git` (a dir, or a
-     file for worktrees), then realpath.
-  2. Realpath the target: resolve links on every existing segment; for a
-     new file, resolve the parent.
-  3. Real path outside the real root → `path-outside-root`. Otherwise
-     relativize, then run the server-side `FileScopePolicy` checks above.
-     A symlink inside the repo pointing outside is blocked here.
-- Fail closed:
-  - The verb exits 2 on every non-allow outcome, including any exception
-    and its own store timeout (`HookOptions.Timeout`, shorter than the
-    client's hook timeout). Claude Code only blocks on exit 2, so no other
-    non-zero code is ever returned.
-  - Residual risk: if the client can't spawn the binary at all, that's the
-    harness's failure mode, outside the server. T14's sample documents it.
+Several notes (submit creating/updating children; rollups):
+1. Read item + `ItemContext` (item token t0); policy + applier → plan;
+   `OperationId` from `IOperationIdSource` (injected; deterministic in
+   tests).
+2. Save new children (`expected: null` = create-if-absent) and updated
+   children (their own tokens), each carrying `Origin(op, stage)`.
+3. Save the item with t0: state, sections, activities and the record with
+   `op` = commit. 412 → new children stay uncommitted: blocking on
+   themselves, ignored by gates, ids never reused; the result lists them.
+4. After commit: re-read the item's parent and siblings, `EvaluateAdvance`,
+   save the parent with its fresh token. 412 or rejection → the child write
+   stands; the parent's reconcile shows `unfired-rollup`.
+- Re-reading after commit means the later of two concurrent sibling
+  commits sees both, so a race can't lose the fire; a double fire loses on
+  the parent token.
+- Not atomic across notes (BA constraint); no auto-retry anywhere.
 
-### Ports
+`raise_flag(item, category, text)`: read children ids → `ChildIds` →
+create the flag child (no `Origin`; self-committed). The item isn't
+written. Id collision → `precondition-failed`.
 
-Domain (persistence):
+`claim_next(role)` (role = session role, else `role-denied`):
+1. Held: query `owner == actor` → an item in a stage state of the role →
+   return it and renew (own expired, unstolen counts).
+2. Candidates per stage, definition order: query `type == T ∧ status ==
+   stage.State`; load context + deps; `Readiness.Check`.
+3. Order: top-level items by own `priority`; children by parent `priority`
+   (unset last), then natural child-id order.
+4. Lease the first ready one in one token-checked save; loser →
+   `precondition-failed`. Sibling claims don't collide (own notes).
+5. None → `no-ready-task` with every candidate's violations; nothing
+   written.
+- Result `{item, type, parent, fileScope?, leaseExpires}`.
+- Accepted submit releases the lease in the commit save.
+
+`ask_decision` / `answer_decision`: Rev 5 rules, on the item's own type
+park; only that item is parked.
+
+### Persistence ports (`D/Persistence/`)
 
 ```csharp
-public interface IReader<TId, TAggregate>
-{
-    ProviderCapabilities Capabilities { get; }
-    Task<Versioned<TAggregate>?> GetAsync(TId id, CancellationToken ct);
-    IAsyncEnumerable<Versioned<TAggregate>> QueryAsync(ISpecification<TAggregate> spec, CancellationToken ct);
-}
-
 public interface IWriter<TId, TAggregate>
 {
-    Task<Outcome<ConcurrencyToken>> SaveAsync(TAggregate aggregate, ConcurrencyToken expected, CancellationToken ct);
+    // expected null = create; the id exists → precondition-failed.
+    Task<Outcome<ConcurrencyToken>> SaveAsync(TAggregate aggregate, ConcurrencyToken? expected, CancellationToken ct);
 }
 ```
 
-- `IWorkItemReader : IReader<WorkItemId, WorkItem>` adds
-  `GetSectionsAsync(id, sections, ct)` for projections.
-- `IReader<WorkflowId, WorkflowDefinition>`; no writer (YAGNI).
-- `ISpecification<T>` predicate tree: And/Or/Not/FieldEquals/FieldIn/
-  TagContains/RelationTo/SectionMatches, plus in-memory `IsSatisfiedBy`.
-- `ProviderCapabilities.Check(spec) → Violation[]`. Use cases call it before
-  `QueryAsync`; unsupported → `not-supported`, never a partial result.
-- `SaveAsync` writes only `PendingChanges`. A stale `expected` →
-  `precondition-failed` with nothing written, and no retry.
-
-Application
-- `IActorContext`: role + actor id from `--role`/`--actor`.
-- Context projection is `StageDefinition.Projection`; no separate port.
-- Each use case does one read → policy → one `SaveAsync`.
-
-### Writes: change set → PATCH (resolves the F-7 IWriter question)
-
-- The generic `IWriter` + recorded `WorkItemChange`s stays. Rev 1's
-  per-command port gave no more atomicity: each command was still several
-  PATCHes.
-- Changes: `LeaseSet`, `StateSet`, `TransitionAppended`, `ActivityAppended`,
-  `ActivityResolved`, `SectionReplaced`, `RelationsReplaced(kind)`,
-  `FlagAppended`, `TaskUpserted`, `DecisionsReplaced`. None
-  carries the whole note.
-- The Obsidian adapter sends one PATCH per change, in this order: sections,
-  activities, flags, tasks, relations, decisions, transitions, and `status`
-  last as the commit marker. `lease` is one object field, and `tasks` is
-  replaced whole, so an item claim or a task claim is one PATCH.
-- The first PATCH carries `expected`. 412 → `precondition-failed`, nothing
-  written.
-- A failure mid-sequence leaves `last transition.to ≠ status`, which
-  `Reconcile` flags on the next read. So Domain and Application don't change
-  whether or not the store applies a change set atomically.
-- Token chaining: use the version PATCH returns if it returns one (F-9).
-  Otherwise re-GET the document-map between PATCHes. The remaining risk is a
-  concurrent edit to the same target inside that gap; a targeted PATCH never
-  touches other targets.
+- `IReader`, `IWorkItemReader.GetSectionsAsync`, `ISpecification<T>`,
+  `ProviderCapabilities.Check`: unchanged.
+- `WorkItemFields` + `Type`, `Parent`. `ChildOf(id)` = `FieldEquals(Parent,
+  id)`. `RelationTo` covers stored kinds only; `parent`/`child` →
+  `not-supported`.
+- `Versioned<T>(Value, Token, StoreReport)`: adapter read annotations
+  (legacy). `ReconcileReport` moves to Primitives.
+- Multi-hop (ancestors, descendants) and aggregation stay
+  `not-supported`. Use cases walk parents by `GetAsync` up to `MaxDepth`
+  and count children in memory.
 
 ### Obsidian layout
 
-- Frontmatter: `status`, `lease: {owner, expires}`, `tags`, one list of
-  `"[[id]]"` per relation kind, `activities: [..]`,
-  `transitions: [{from, to, role, actor, at}]`,
-  `decisions: [{question, options, asked-by, asked-at, answer,
-  answered-by, answered-at}]` (whole-list `replace` on answer: frontmatter
-  has no item update).
-- Activities and transitions go in frontmatter because derived states must
-  be JsonLogic-queryable. The cost is frontmatter size, offset by projected
-  reads. Adapter-local and reversible.
-- `priority`: optional integer; missing or non-integer → `null` (sorted
-  last; pinned, no violation).
-- `tasks: [{id, title, status, lease, scope, depends-on}]` in frontmatter,
-  so readiness and held claims are JsonLogic-queryable, and a claim
-  replaces one field. Task prose stays in the body `## Tasks`, keyed by id.
-- Task `depends-on` `[[id]]` → `TaskDependency`: a task id in the same note
-  → same-item task; matches `TaskIdPattern` (reader option, default
-  `^(?<item>.+)-T\d+$`) → cross-item task, item = `item` group; else item.
-- Body: sections by heading. `## Flags` keeps the existing bullet format.
-- `references` relations are derived on read from prose id mentions and
-  never persisted.
+- One note per item, flat in `NotesFolder`, `<id>.md`. Id → path mapping
+  and id validation unchanged.
+- Child id `<parent-id>-<suffix><n>` (sample `T`, `R`, `F`), e.g.
+  `AGENTWF-US-001-T16`. Legacy task and flag ids already follow this, so
+  existing links survive migration.
+- Frontmatter: `type`, `parent: "[[id]]"`, `status`, `title`, `lease:
+  {owner, expires}`, `priority`, `scope: [globs]`, `origin: {op, stage}`,
+  one `"[[id]]"` list per stored relation kind, `activities: [{kind,
+  outcome, note, actor, at, resolved-at, findings}]`, `transitions:
+  [{from, to, role, actor, at, op}]`, `decisions: [..]`, `tags`.
+- Body: sections by heading. The typed format has no `## Tasks` or
+  `## Flags`; Obsidian backlinks list children.
+- `references` (prose) and `child` (children's `parent`) are derived on
+  read, never persisted.
+- `priority` missing or non-integer → `null` (sorted last; no violation).
+- Update: one PATCH per change; order sections, activities, relations,
+  decisions, lease, transitions, `status` last (commit marker within a
+  note). First PATCH carries `expected`; 412 → nothing written. Token
+  chaining per F-9.
+- Create: `GET` → 404, then `POST /vault/<id>.md` with the rendered note,
+  then a verify-read (content equals what was sent, else
+  `precondition-failed` + `malformed-note`). Gated: F-35.
+- Query: `type`, `parent`, `status`, `owner` are frontmatter scalars →
+  JsonLogic `==`/`in`. Supported set otherwise unchanged (FieldEquals,
+  FieldIn, TagContains, And/Or/Not, SectionMatches, single-hop RelationTo).
 
-### Obsidian adapter
+### Legacy format (F-32)
 
-- Token: `GET /vault/{path}` with `Accept:
-  application/vnd.olrapi.document-map+json` → `version`.
-- Content: `GET /vault/{path}` with `Accept: text/markdown` → raw note;
-  T9 parses frontmatter and headings. Always after the version GET: a write
-  in between leaves an older token, so the next save gets 412, never a lost
-  update (F-24).
-- Writes: `PATCH /vault/{path}` with a JSON instruction + `ifMatch`; 412 →
-  `precondition-failed`. `PUT /vault/` is forbidden (fitness test).
-- Query: `POST /search/` JsonLogic. Supported: FieldEquals, FieldIn,
-  TagContains, And/Or/Not, SectionMatches (regexp), single-hop RelationTo.
-  Multi-hop traversal and cross-item aggregation → `not-supported`.
-- `IOptionsMonitor<ObsidianOptions>`, never `IConfiguration`.
+Read (T9)
+- Legacy note = no `type` frontmatter.
+- Item type from `LegacyReadingOptions.TypeByIdPattern` (id regex → type,
+  e.g. `-US-` → story). No match → `undeclared-type` blocking.
+- `## Tasks` bullets `- **<id>**: <title> … status: <s> … depends-on:
+  [[..]] … scope: `..`` → children of `LegacyReadingOptions.TaskType`;
+  `## Flags` bullets `- **F-N** (status, raised-by, category[, task]):
+  summary` → children of the flag type, id `<parent>-F<N>`. The whole
+  bullet is kept verbatim as the child's `## Description`. No history →
+  `untracked-history`.
+- Embedded children carry the parent note's token.
+- Unparseable bullet → blocking `legacy-unparseable` on the parent (reads
+  work; writes are rejected until a human fixes the bullet). Never guessed.
+- Store warning `legacy-format` on the parent.
+- Children of a legacy note = embedded ∪ notes whose `parent` is it. Same
+  id in both → embedded wins + `migration-incomplete` warning.
+- Query: search hits ∪ embedded children of legacy notes (found by a
+  `type`-missing search), filtered in memory with `IsSatisfiedBy`. Cost
+  shrinks as items convert.
 
-Verified constraints (Obsidian plugin, from the WI-075 pass)
-- `PATCH` JSON instruction + `ifMatch`; a stale token → 412, file untouched.
-- `version` comes from the document-map accept header.
-- `Markdown-Patch-Version` defaults to 2; never send 1.
-- Frontmatter has no remove-item: read, filter, then `replace` the whole
-  field.
-- A JSON body against a heading target → 400 InvalidPatchInstruction; use a
-  markdown body for heading targets.
+Micro-migration on write (T16): `MigratingWorkItemWriter` decorates the
+writer. Any save to a legacy note or one of its embedded children:
+1. GET version; ≠ expected → `precondition-failed`, nothing written.
+2. Each embedded child: create its note. Exists and equal → skip. Exists
+   and differs → token-checked PATCH to match the embedded entry (the
+   embedded entry is truth until step 4 commits).
+3. Verify-read every child note against its embedded entry.
+4. Parent (ifMatch = expected): replace `## Tasks`/`## Flags` with
+   `- [[<child-id>]]` link lists, then set `type` last = commit marker.
+5. Apply the original change set to the parent (fresh token) or to the
+   child's new note.
+- Embedded data is removed only after every child note is verified. A
+  failure before step 4 leaves the parent legacy and intact; between the
+  two step-4 PATCHes the child notes are already readable via the union.
+  Re-running is idempotent.
+- Only the touched item and its embedded children convert; no vault
+  sweep. Undecorated, the T11 writer rejects legacy saves with
+  `legacy-format`.
 
 ### Enforcement layers
 
-The MCP server can't force a client to use it. Enforcement holds only with
-all of these:
+1. No other write paths: pipeline agents get no obsidian MCP and a
+   Write/Edit deny on the vault path (T14 sample).
+2. Every mutation passes `WorkflowPolicy`; rejections carry every reason.
+3. Role-scoped tools, one server entry per role (`--role dev`), via
+   `WithRequestFilters(b => b.AddListToolsFilter(..).AddCallToolFilter(..))`
+   (ModelContextProtocol 2.1.0). Role → tools from the definition:
+   `claim_next` if the role owns a stage of any type; `submit` if it is on
+   any declared transition (`rollup` excluded); `check_file_scope` if it
+   owns a stage on a file-scoped type; read tools, `raise_flag`,
+   `ask_decision` for agent roles; `answer_decision` for `answer` roles.
+   CallTool rejects the same set. Per-subagent scoping: F-10.
+4. Hooks: PreToolUse on edit tools runs `hook pre-tool-use`, fail closed.
+5. Reconcile on read: annotated, never trusted silently.
 
-1. No other write paths. Pipeline agents get no obsidian MCP and a
-   Write/Edit deny on the vault path (sample config in T14).
-2. Every mutation passes `WorkflowPolicy`, and rejections carry every reason.
-3. Role-scoped tools, one server entry per role (`--role dev`). ModelContextProtocol
-   2.1.0: register all tools once, then add
-   `WithRequestFilters(b => b.AddListToolsFilter(..).AddCallToolFilter(..))`.
-   - ListTools drops tools the role can never use. The role → tools map is
-     computed from the definition: `claim_next` if the role owns a stage, `submit` if the role is on any transition; read tools,
-     `raise_flag` and `ask_decision` for agent roles; `answer_decision`
-     only for roles on an `answer` transition; `check_file_scope` for
-     roles that own a task-claiming stage.
-   - The CallTool filter rejects the same set, because clients can call
-     unlisted tools.
-   - Per-item legality isn't expressed in the list (tools take an item
-     argument); `list_permitted_actions` + `Evaluate` handle it. No
-     `list_changed` needed.
-   - Per-subagent server scoping in Claude Code: F-10.
-4. Hooks cover non-MCP actions: a PreToolUse hook on edit tools runs the
-   `hook pre-tool-use` verb, fail closed.
-5. Reconcile on read: an unreachable state is annotated, not trusted.
+### File scope
+
+- Types with `file-scope: true` carry `scope` globs (repo-relative).
+- `FileScopePolicy.Check(def, item, actor, now, relativePath)` (Domain,
+  pure): normalize (`\` → `/`, collapse `.`/`..`; rooted, drive-qualified
+  or escaping → `path-outside-root`); `no-file-scope` if the type has no
+  scope, the scope is empty, or the actor's lease isn't own and live;
+  no glob match → `out-of-scope` naming path + scope.
+- `IGlobMatcher` (Domain port; `FileSystemGlobbing` in Infrastructure),
+  ordinal case-sensitive.
+- Entry points: MCP `check_file_scope(item, path)`; CLI verb
+  `hook pre-tool-use --actor <id>` resolves the claimed item (the actor's
+  live lease on a file-scoped item; > 1 → block).
+- Client side (F-18): root = nearest `.git` ancestor (dir or file) of the
+  realpath'd `cwd`; realpath the target (parent for new files); outside →
+  `path-outside-root`; symlinks leaving the repo blocked.
+- Fail closed: exit 2 on every non-allow outcome incl. exceptions and
+  `HookOptions.Timeout`; never another non-zero code. Spawn failure is the
+  harness's residual (T14 README).
 
 ### MCP tool surface
 
-- Read (ship first): `get_work_item`, `query_work_items`,
-  `get_context(item, stage)`, `get_derived_state`, `list_permitted_actions`.
-  Item results carry `reconcile` violations.
+- Read (ship first): `get_work_item` (type, parent, children `{id, type,
+  state}`, reconcile), `query_work_items` (+ `type`, `parent`),
+  `get_context(item, stage)` (stage projection + parent projection only),
+  `get_derived_state`, `list_permitted_actions`.
 - Enforcement: `claim_next(role)`, `submit(item, output)`,
-  `raise_flag(item, category, text)`,
-  `ask_decision(item, question, options)`,
-  `check_file_scope(item, task, path)`.
+  `raise_flag(item, category, text)` → flag id,
+  `ask_decision(item, question, options)`, `check_file_scope(item, path)`.
 - Human: `answer_decision(item, answer)`.
-- Status/owner/section/activity/relation writes are Application commands
-  behind these tools, never agent-visible.
-- `ask_decision` is queue-based (the human may be away). MCP elicitation
-  (Claude Code ≥ v2.1.76) is an optional fast path when a human is attached;
-  not in this item.
+- No agent-visible status/owner/section/relation writes.
+- Blank flag/decision text → `schema-invalid` before domain commands
+  (F-27).
 
 ### Workflow definition source
 
-- YAML file adapter. `workflow.schema.json` (embedded resource) validates on
-  load. Path comes from `IOptionsMonitor<WorkflowOptions>`.
-- Sample `samples/kanban.workflow.yaml` mirrors the vault pipeline: backlog →
-  defined → architected → test-planned → in-progress → in-review → done;
-  obsolete/cancelled terminal (`done` alone `satisfies-dependencies`);
-  task statuses + moves as above; `awaiting-human` park with a `human`-only
-  `answer` exit. Includes
-  `reviewed`/`needs-revision` derived rules and per-stage output schemas
-  under `samples/schemas/`.
-- Mermaid export (~20 lines) for docs and dashboard.
-- Tracker-native definitions (Jira, GitHub Projects, Linear) come later.
-  Legal moves = the tracker's rules ∩ ours; AgentWorkflow is never looser.
+- YAML adapter; `workflow.schema.json` (embedded) validates on load; path
+  from `IOptionsMonitor<WorkflowOptions>`.
+- Sample `samples/kanban.workflow.yaml`: story (vault pipeline states),
+  task, finding, flag; pairs story→task, story→finding, task→finding,
+  *→flag; story review `child-items`, task review `activity-records`;
+  gates and advance as above (F-33 via gates); per-type `awaiting-human`
+  park with a `human` `answer`; `reviewed`/`needs-revision` rules;
+  per-stage schemas under `samples/schemas/`.
+- Mermaid export: one state diagram per type + one type-hierarchy graph.
+- Tracker-native definitions later; legal moves = tracker ∩ ours.
 
 ### Rejected alternatives
 
-- LangGraph / Temporal as the state engine: a second source of truth, and
-  the engine is the smallest part. Temporal fits later as an orchestrator
-  calling these tools.
-- Stateless library: configured in code, and Domain can't reference it; ~150
-  lines by hand is cheaper. Revisit only for hierarchical states.
-- Elsa / Workflow Core: too heavy; second source of truth.
-- Langflow: one more MCP client, not a host for enforcement.
-- Per-command provider port (rev 1): no atomicity gain over change set →
-  PATCH, and not DRY across aggregates.
-- Separate decisions store: needs cross-note atomicity with the park
-  transition.
-- Async `IGuard`: forces the policy async for no current need; pre-fetching
-  keeps it pure.
+- Children embedded in the parent note: siblings share one token, so
+  concurrent child claims collide (BA constraint).
+- A `children` list on the parent: every child create writes the parent
+  and collides with the parent's own agent. `parent` on the child +
+  backlinks suffice.
+- Parent-first multi-note writes: a failed child create leaves a committed
+  parent pointing at nothing.
+- Cascade on parent obsolete/cancel (F-33 b): gates express it.
+- Vault-wide one-off migration (F-32 a): user chose per-item.
+- LangGraph / Temporal / Elsa / Workflow Core / Stateless / Langflow: Rev 5
+  reasons (second source of truth, code-configured, or not an enforcement
+  host).
+- Per-command provider port; separate decisions store; async `IGuard`:
+  Rev 5 reasons.
 
 ### Open decisions
 
-- Flags as their own item type (`FLAG-NNN`, `parent` link): deferred.
-  `Flag` stays an entity on `WorkItem`.
+- F-34 (sibling dependency rule), F-35 (note creation primitive).
 
 ### Technical tests (key)
 
-- Domain: `Outcome` accumulation; `Evaluate` returns every violation; a
-  `when` tie → `ambiguous-transition`; lease held by another live actor →
-  `lease-held`, expired-but-own → pass; `Reconcile` flags a torn write
-  (transition appended, status not); derived states have no setter and
-  aren't in `PendingChanges`; undeclared state → `undeclared-state` at load
-  and at transition; `answer` returns to the pre-ask state (incl. from
-  `in-review`), agent role → `role-denied`, non-parked → rejected; file
-  scope: `../x`, `/etc/x`, `C:\x`, `a/../../x` → `path-outside-root`,
-  empty scope / unclaimed / other lease holder → `no-file-scope`, case mismatch
-  → `out-of-scope`; expired own lease → `no-file-scope`. Task claim:
-  readiness per dep kind; held claim returned + renewed; steal only after
-  expiry; `no-ready-task` lists reasons; priority then task order; submit
-  releases the lease; the last task fires `tasks-complete`. Obsolete dep
-  → `dependency-unmet`, never ready; cross-item task dep met only at a
-  flagged status; undeclared task move → `illegal-transition` at submit,
-  `unreachable-state` in reconcile.
-- Definition: the sample loads; the schema rejects an unknown key; an unknown
-  guard name or schema ref fails load; Mermaid output is stable.
-- Obsidian (fake `HttpMessageHandler`): no `PUT`; change order puts `status`
-  last; 412 → `precondition-failed` with no further PATCH; unsupported spec
-  → `not-supported` before any HTTP call; relation round-trip.
-- Mcp: the ListTools/CallTool filters hide and reject per role
-  (`answer_decision` absent for agent roles); `Outcome` → tool-error
-  mapping; CLI verb exit codes 0/2.
+- Definition: every invariant above fails load, all reported at once;
+  `"*"` expansion; another type's state → `undeclared-state`; flag type
+  missing under one type → fails; `ChildItems` type not allowed → fails;
+  advance trigger without a `rollup` transition → fails.
+- Policy: gate `all-in`/`none-in`/`Min` with each offending child named;
+  uncommitted children ignored by gates; advance fires only with ≥ 1 child
+  and all in state; readiness per rule (parent state, ancestor dep, sibling
+  dep at `satisfies-siblings`, unflagged terminal dep, foreign live lease);
+  reconcile per violation code incl. chain break and cycle; derived rules
+  over activities and children; applier: children create/update/reject,
+  review outcome/finding mismatch, both feedback modes.
+- Application: submit order = children, then item, then parent; item 412 →
+  children uncommitted and listed; advance race (two sibling commits) →
+  exactly one parent move; sibling claims concurrently both succeed;
+  raise_flag writes only the flag note.
+- Obsidian: create = GET 404 → POST → verify; no `PUT`; POST only in the
+  create path; legacy parse per bullet shape, unparseable → blocking;
+  migration fault injected at each step → re-read loses nothing, re-run
+  completes; union read with `migration-incomplete`.
+- Mcp: role → tools map from the sample; `answer_decision` hidden for
+  agents; CLI verb exits 0/2 only.
 
 ### Parallelism
 
-T2 → {T3, T4, T8}. T3 → T6. {T3, T4} → T5. {T5, T6} → T7. {T6, T8} → T9.
-{T5, T7, T9} → T10. T9 → T11 (F-9 gate). T10 → T13. {T10, T11} → T12.
-{T12, T13} → T14 (F-10 gate), T15. T2–T6 are pure Domain and need no
-Obsidian.
+T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
+so every commit builds). T3 → T6. T8 reopen is independent (F-35 gate).
+{T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11} → T16.
+{T5, T7, T9} → T10. {T10, T11} → T12 ∥ T17. T10 → T13.
+{T12, T13, T17} → T14 (F-10). {T12, T13, T16, T17} → T15.
+Parallel groups: {T4, T6}, {T8, Domain chain}, {T12, T13, T16, T17}.
 
 ## Test Plan
+
+### Rev 6 — qa redo
+
+Test cases below are Rev 5 and trace to the embedded-task design. Redo
+against Rev 6 Technical Direction:
+- Still valid: TP-01–05 (T2; add new codes/VOs), TP-45–46 (T6), TP-60–67
+  (T8; TP-60 changes: POST allowed only in create).
+- Redo: TP-10–18 (T3), TP-20–28 (T4; TP-24, TP-28 obsolete), TP-30–44 (T5),
+  TP-47 (T6), TP-50–56 (T7), TP-70–76 (T9), TP-80–88 (T10), TP-90–97
+  (T11), TP-100–119 (split T12/T17), TP-120–127 (T13: item scope, no task
+  arg), TP-140–148 (T15).
+- New: T16 (migration), T17 (submit, rollups), T8 create, T9 legacy parse.
+- Traceability: UC-12 changed; UC-15–22 new; AC groups Types and
+  hierarchy, Rollups, Claiming (any type), Review feedback, Flags, Derived
+  (children), Query by parent / parent sections.
+- Checked boxes on T3/T4 cases no longer prove Rev 6 behavior.
 
 - Format: `TP-NN [task] check`. Tests live in the task's `T/...` scope.
   Ids are grouped per task (gaps intended).
@@ -1090,182 +1072,181 @@ Reconcile of human edits (annotated on read, never auto-fixed, never persisted b
 
 ## Tasks
 
-- ⏸ T4 reopen and T5 revision paused pending typed-item redesign (Rev 6).
-
 Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 `src/AgentWorkflow.Application`, `I` = `src/AgentWorkflow.Infrastructure`,
 `M` = `src/AgentWorkflow.Mcp`, `T` = `tests/AgentWorkflow.Tests`.
-- `scope:` gives each task's file-scope globs (expand the abbreviations to
-  repo-relative paths).
-- Every task also implicitly includes `*.csproj` package edits for its own
-  project.
+- `scope:` = each task's file-scope globs (expand abbreviations to
+  repo-relative paths). Every task also includes `*.csproj` package edits
+  for its own project.
+- Rev 6 reopens: status `backlog (reopened Rev 6)`; the list is the whole
+  rework, nothing else changes.
 
-- **AGENTWF-US-001-T0**: Repo baseline (`global.json`,
-  `Directory.Build.props`, `.gitignore`, CLAUDE.md layering rules).
-  status: done. depends-on: []
-- **AGENTWF-US-001-T1**: Scaffold (`.slnx`, 5 projects via `dotnet new`,
-  references, test packages, layer fitness test, stdio host starts).
-  status: done (cloud, DSL waived). depends-on: [[AGENTWF-US-001-T0]]
-- **AGENTWF-US-001-T2**: Domain primitives. `D/Primitives/`: the value
-  objects above (incl. `FileScope`), `Versioned<T>`, `Outcome<T>`,
-  `Violation`, `ViolationCode`. status: done.
-  scope: `D/Primitives/**`, `T/Domain/Primitives/**`.
-  depends-on: [[AGENTWF-US-001-T1]]
-  - review-pass (code-reviewer, 2026-09-25): clean. f97d6e3; build 0
-    warnings, 231/231 tests. TP-01–TP-05 covered. Judgment calls accepted:
-    ctor-throws + `Create` (trusted literals vs untrusted input);
-    `NonBlankString` base (Domain has no packages, so no generator; one
-    level, sealed leaves, record equality keeps types distinct); `IsCustom`
-    (a `Custom` subtype would break value equality); no non-generic
-    `Outcome` yet (YAGNI until T13). `FileScope`: no security flag; globs
-    only match normalized in-root paths (T13 step 1), `..` rejected on
-    both separators. Non-blocking notes:
-    - `Outcome.Combine` silently skips a null element; add a throwing `default`.
-    - `NonBlankString` ctor `protected` → `private protected` keeps the
-      hierarchy inside Domain.
-    - `IsCustom => !WellKnown.Contains(this)` is repeated in 4 types.
-    - `Create` violation target is the type name; T9 mappers should pass
-      the field path instead.
-    - `FileScope.Create(null)` throws; the T9 mapper must map a missing
-      `scope` to `FileScope.Empty`.
-- **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
-  `Activity`, `Relation`, `Flag`, `PipelineTask` (status, `Lease`,
-  `MalformedLease`, `FileScope`, deps); `WorkItem.MalformedLease` (F-20),
-  `TransitionRecord`, `Decision`, `WorkItemChange` + subtypes.
-  - Commands: `Claim`, `ClaimTask`, `ReleaseTask`, `ApplyTaskTransition`
-    (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
-    `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
-    `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
-  - status: done (reopen reviewed clean). Reopened for: `WorkItem.Priority` (`int?`, ctor
-    only, no command; F-22); `TaskDependency` + `PipelineTask.DependsOn`
-    retyped (F-23).
+- **AGENTWF-US-001-T0**: Repo baseline. status: done. depends-on: []
+- **AGENTWF-US-001-T1**: Scaffold (`.slnx`, 5 projects, references, test
+  packages, layer fitness test, stdio host). status: done (cloud, DSL
+  waived). depends-on: [[AGENTWF-US-001-T0]]
+- **AGENTWF-US-001-T2**: Domain primitives. status: backlog (reopened Rev 6;
+  f97d6e3 reviewed clean).
+  - Add `ItemTypeName`, `OperationId`.
+  - `ViolationCode` + `undeclared-type`, `illegal-child`,
+    `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`,
+    `uncommitted-child`, `legacy-format`, `legacy-unparseable`,
+    `migration-incomplete`, `malformed-note`.
+  - Move `ReconcileReport` (D/Policy) and `ValueList<T>` (D/WorkItems) into
+    Primitives; `FileScope`/`Outcome` reuse `ValueList` equality (F-27).
+  - `Versioned<T>` + `StoreReport` (default empty).
+  - T2 review notes: `Outcome.Combine` throws on a null element;
+    `NonBlankString` ctor `private protected`; one shared `IsCustom`.
+  - scope: `D/Primitives/**`, `D/Policy/ReconcileReport.cs`,
+    `D/WorkItems/ValueList.cs`, `T/Domain/Primitives/**`.
+  - depends-on: [[AGENTWF-US-001-T1]]
+- **AGENTWF-US-001-T3**: `WorkItem` aggregate. status: backlog (reopened
+  Rev 6; additive only, deletions are in T4).
+  - `Type`, `Parent`, `Scope`, `Origin`; `WorkItem.Create` + `Created`
+    change; `Release`, `Retitle`, `SetScope`; `TransitionRecord.Op`;
+    `Activity.Findings` + `FindingRecord`; `SetRelations` rejects
+    `parent`/`child`.
   - scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate. `D/Workflows/`:
-  `WorkflowDefinition`, `StateDefinition`, `StageDefinition` (+
-  `WorkUnit`, task settings), `TaskStates`,
-  `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
-  `DerivedStateRule`, `OutputMap`, `initial`. `Create` checks invariants,
-  including the park ask/answer rules, and synthesizes `ask` transitions.
-  - status: backlog (reopened 2026-09-25; was done). Reopened for:
-    - `StateDefinition.SatisfiesDependencies` (F-29).
-    - Task status `satisfies-dependencies` flag + `IsSatisfying(status)`
-      on `TaskStates` (F-29).
-    - `TaskMove(from, to, roles)` + definition `TaskMoves` +
-      `IsLegalMove(from, to, role)` (F-30).
-    - Invariants: flag only on terminal; ≥1 flagged item state and task
-      status; move checks; each task stage's entry → submit target is a
-      move for its role.
-  - Scope of reopen: `D/Workflows/**` only; no Policy edits (T5 revision).
-  - scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
-  depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
-  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile` →
-  `ReconcileReport`, `Derive`), `ViolationCode.MalformedLease` (F-20), `OutputApplier` (output
-  map → commands), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
-  `SectionsPresentGuard`, `FieldsPresentGuard`. status: in-review
-  (5ccd8c0). Revision for (after T4 reopen is done):
-  - `TaskReadiness`: item/cross-item deps via `satisfies-dependencies`,
-    drop "last task status"; unflagged terminal dep → `dependency-unmet`
-    naming the state (F-29).
-  - `Reconcile`: task steps checked against `TaskMoves` incl. record
-    role; no-history task off first status → `untracked-history`
-    warning (F-30).
-  - `OutputApplier`: task status change via `tasks` upsert must be a
-    declared move for the role → `illegal-transition` (F-30).
-  scope: `D/Policy/**`, `T/Domain/Policy/**`,
-  `D/Primitives/ViolationCode.cs`, `T/Domain/Primitives/KindTests.cs`.
-  depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
-- **AGENTWF-US-001-T6**: Persistence ports. `D/Persistence/`: `IReader`,
-  `IWriter`, `IWorkItemReader`, `ISpecification<T>` + node types +
-  `IsSatisfiedBy`, `ProviderCapabilities`. status: done (revision reviewed clean).
-  scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
-  depends-on: [[AGENTWF-US-001-T3]]
-- **AGENTWF-US-001-T7**: Definition adapter. `I/Workflows/`:
-  `YamlWorkflowDefinitionReader`, `workflow.schema.json` (incl. state
-  and task-status `satisfies-dependencies`, `tasks.moves`; F-29, F-30),
-  `WorkflowOptions`,
-  `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter`. Samples:
-  `samples/kanban.workflow.yaml` (incl. the `human` answer transition),
-  `samples/schemas/*.json`. status: backlog.
-  scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
-  `T/Infrastructure/Workflows/**`.
-  depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
-- **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`: `ObsidianClient`
-  (document-map GET, search POST, PATCH), `ObsidianOptions`,
-  `PatchInstruction`. 412 → `precondition-failed`. Fitness test: no
-  `PUT /vault/` in `I/`. status: done (reopens reviewed clean incl. security). Reopened for:
-  `GetNoteAsync(id) → Outcome<string>` (markdown GET; 404 → `not-found`;
-  same id validation as the other calls; F-24); options validation
-  (F-26: `ValidateOnStart`; reject `.`/`..` in `NotesFolder`; `http` only
-  to loopback; positive finite `Timeout`); `CertificateThumbprint` option
-  + pinned-cert handler factory (F-26).
-  scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
-  `T/Architecture/**`.
-  depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T9**: Obsidian reader. `I/Obsidian/`:
-  `ObsidianWorkItemReader`, `WorkItemNoteMapper` (layout above: prose →
-  `references`, frontmatter `tasks`, `priority`, `TaskDependency`
-  classification), `ObsidianReadingOptions` (`TaskIdPattern`),
-  `JsonLogicTranslator`, capabilities. Reads version, then note. status: backlog.
-  scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
-  depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
-- **AGENTWF-US-001-T10**: Read path end to end. No write tools.
-  status: backlog.
-  - `A/`: `IActorContext`, read use cases (get, query, get-context,
-    derived-state, permitted-actions), role → tools map.
-  - `M/`: `ActorContext` (args), read tools, ListTools/CallTool filters,
-    `Outcome` → tool-result mapper, DI composition.
-  - scope: `A/**`, `M/**`, `T/Application/**`, `T/Mcp/**`.
+- **AGENTWF-US-001-T4**: `WorkflowDefinition` as a type registry. status:
+  backlog (reopened Rev 6; supersedes the F-29/F-30 reopen list).
+  - `ItemTypeDefinition`, `StateDefinition` (+ `SatisfiesDependencies`,
+    `SatisfiesSiblings`), `StageDefinition` (+ `ParentProjection`,
+    `ParentStates`, `Review`), `ReviewSettings`, `FeedbackMode`,
+    `OutputMap.Children`, `ChildRule`, `GateRule`, `AdvanceRule`,
+    `Quantifier`, `DerivedStateRule` + `DerivedCondition`, `FlagType`,
+    `FindingType`, `TypeOf`; invariants per Technical Direction; `ask`
+    synthesized per type.
+  - Delete the single-type and embedded-task model: `TaskStates`,
+    `TaskSettings`, `WorkUnit`; `PipelineTask`, `Flag`, `TaskDependency`,
+    `TaskId`, task/flag commands and changes, `TransitionRecord.Task`,
+    `Activity.Task`.
+  - Policy compile-only: route lookups through `TypeOf`; delete
+    `TaskReadiness`, `AllTasksAtGuard`, task branches in `LeaseRules`,
+    `Reconciliation`, `OutputApplier`, and their tests. No new policy
+    behavior (T5).
+  - scope: `D/Workflows/**`, `D/WorkItems/**`, `D/Policy/**`,
+    `D/Primitives/TaskId.cs`, `T/Domain/**`.
+  - depends-on: [[AGENTWF-US-001-T3]]
+- **AGENTWF-US-001-T5**: Policy for typed items. status: backlog (reopened
+  Rev 6; 5ccd8c0 review findings folded in).
+  - `ItemContext`; `Evaluate` with gates (`rollup-blocked`);
+    `EvaluateAdvance`; `Readiness`; `Reconcile` (new codes, chain
+    continuity `records[i].From == records[i-1].To`, uncommitted child,
+    persisted gate break, `unfired-rollup`); `Derive` with conditions;
+    `OutputApplier` → `SubmitPlan` (children, review feedback modes);
+    `OutputKeys` consts for every wire key; `ChildIds`.
+  - scope: `D/Policy/**`, `T/Domain/Policy/**`.
+  - depends-on: [[AGENTWF-US-001-T4]]
+- **AGENTWF-US-001-T6**: Persistence ports. status: backlog (reopened Rev 6).
+  - `IWriter.SaveAsync` `expected` nullable (create); `WorkItemFields.Type`,
+    `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
+  - scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
+  - depends-on: [[AGENTWF-US-001-T3]]
+- **AGENTWF-US-001-T7**: Definition adapter. status: backlog (rescoped).
+  - `I/Workflows/`: `YamlWorkflowDefinitionReader`, `workflow.schema.json`
+    (typed model; scalar-or-list unions), `WorkflowOptions`,
+    `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter` (per type +
+    hierarchy), `StateKind`/`Quantifier`/`FeedbackMode` parse (F-27).
+  - Samples: `samples/kanban.workflow.yaml` (4 types, both feedback modes,
+    gates incl. F-33, advance, `human` answer), `samples/schemas/*.json`.
+  - scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
+    `T/Infrastructure/Workflows/**`.
+  - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
+- **AGENTWF-US-001-T8**: Obsidian transport. status: backlog (reopened
+  Rev 6; prior reopens reviewed clean incl. security). Gate: F-35.
+  - `CreateNoteAsync(id, markdown)`: GET 404 → `POST /vault/<id>.md` →
+    verify-read; exists or mismatch → `precondition-failed`.
+  - Fitness: `PUT` still never; `POST /vault/` only inside
+    `CreateNoteAsync`.
+  - scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
+    `T/Architecture/StoreWriteFitnessTests.cs`.
+  - depends-on: [[AGENTWF-US-001-T2]]
+- **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
+  - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
+    `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
+    before note GET; `SearchHit.Filename` re-validated (F-27).
+  - Legacy read: `LegacyNoteParser`, `LegacyReadingOptions`
+    (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, query
+    merge, store warnings.
+  - scope: `I/Obsidian/Reading/**`, `I/Obsidian/Legacy/Parsing/**`,
+    `T/Infrastructure/Obsidian/Reading/**`,
+    `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
+  - depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
+- **AGENTWF-US-001-T10**: Read path end to end. No write tools. status:
+  backlog (rescoped).
+  - `A/`: `IActorContext`, `ItemContextLoader` (parent, ancestors ≤
+    `MaxDepth`, children, deps; shared by T12, T13, T17), read use cases,
+    role → tools map.
+  - `M/`: `ActorContext`, read tools (type/parent/children, parent
+    projection), ListTools/CallTool filters, `Outcome` → tool-result
+    mapper, DI composition (`HttpClient.Timeout = InfiniteTimeSpan`, F-26).
+  - scope: `A/*.cs`, `A/Reading/**`, `A/Context/**`, `M/*.cs`,
+    `M/Tools/Reading/**`, `M/Composition/**`, `T/Application/Reading/**`,
+    `T/Application/Context/**`, `T/Mcp/Reading/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T7]],
     [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T11**: Obsidian writer. `I/Obsidian/`:
-  `ObsidianWorkItemWriter` (ordered change → PATCH; token chaining or re-GET
-  per F-9). Gate: F-9 verified first. status: backlog.
-  scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
-  depends-on: [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T12**: Enforcement. status: backlog.
-  - `A/Enforcement/`: `ClaimNext` (item + task modes, re-entry), `Submit`
-    (+ task submit, `tasks-complete`, output map; task move legality,
-    F-30; blocking reconcile → reject), `RaiseFlag`, `AskDecision`,
-    `AnswerDecision` use cases (inject `TimeProvider`).
-  - `M/Tools/Enforcement/`: the matching tools.
-  - scope: `A/Enforcement/**`, `M/Tools/Enforcement/**`,
-    `T/Application/Enforcement/**`.
+- **AGENTWF-US-001-T11**: Obsidian writer. status: backlog (rescoped). Gate:
+  F-9.
+  - `ObsidianWorkItemWriter`: change → PATCH in the layout order; `Created`
+    → render + `CreateNoteAsync`; token chaining or re-GET (F-9); legacy
+    note → `rejected` (`legacy-format`) until decorated (T16).
+  - scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
+  - depends-on: [[AGENTWF-US-001-T9]]
+- **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status:
+  backlog (rescoped).
+  - `ClaimNext` (any type, held renew, ordering, `no-ready-task`),
+    `RaiseFlag` (flag child), `AskDecision`, `AnswerDecision`; tools.
+  - scope: `A/Enforcement/Claiming/**`, `A/Enforcement/Flags/**`,
+    `A/Enforcement/Decisions/**`, `M/Tools/Enforcement/Claiming/**`,
+    `M/Tools/Enforcement/Flags/**`, `M/Tools/Enforcement/Decisions/**`,
+    `T/Application/Enforcement/{Claiming,Flags,Decisions}/**`.
   - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
-- **AGENTWF-US-001-T13**: File scope. status: backlog.
-  - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`.
-  - `I/FileScope/GlobMatcher` (FileSystemGlobbing).
-  - `A/FileScope/CheckFileScope`.
-  - `M/`: `check_file_scope` tool; `hook pre-tool-use` verb (stdin JSON,
-    repo root, realpath, timeout, exit 0/2 only), `HookOptions`.
-  - Tests (`T/Mcp/Cli/`): hook-verb exits for allow, block, exception and
-    timeout; symlink (file and dir) out of repo → block; worktree `.git`
-    file; new file resolves via its parent. Symlink tests create links in
-    a temp dir and skip only when the OS denies link creation.
+- **AGENTWF-US-001-T13**: File scope (item-level). status: backlog
+  (rescoped).
+  - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`;
+    `I/FileScope/GlobMatcher`; `A/FileScope/CheckFileScope`;
+    `M/`: `check_file_scope(item, path)`, `hook pre-tool-use` verb,
+    `HookOptions`. Hook tests as Rev 5 (symlinks, worktree `.git` file,
+    new files, timeout, exit 0/2).
   - scope: `D/FileScope/**`, `I/FileScope/**`, `A/FileScope/**`,
     `M/Tools/FileScope/**`, `M/Cli/**`, `M/Program.cs`,
     `T/**/FileScope/**`, `T/Mcp/Cli/**`.
   - depends-on: [[AGENTWF-US-001-T10]]
-- **AGENTWF-US-001-T14**: Client samples under `samples/claude-code/`:
-  per-role `.mcp.json` entries (agent roles + `human`), vault Write/Edit
-  deny, and a PreToolUse entry invoking `hook pre-tool-use`. README notes
-  the spawn-failure residual. Test: `T/Samples/` parses the sample JSON
-  (every role has `--role`/`--actor`; the hook matcher covers the edit
-  tools; the deny covers the vault). Gate: F-10 verified. status: backlog.
-  scope: `samples/claude-code/**`, `T/Samples/**`.
-  depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
-- **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
+- **AGENTWF-US-001-T14**: Client samples (`samples/claude-code/`): per-role
+  `.mcp.json` (agent roles + `human`), vault Write/Edit deny, PreToolUse
+  hook entry, README residual. Test parses the samples. Gate: F-10.
   status: backlog.
-  - Stale token neither writes nor corrupts.
-  - Illegal transition is rejected end to end.
-  - Torn write → reconcile annotation.
-  - Role filter hides and rejects `answer_decision` for agents.
-  - Ask → answer returns to the pre-ask state.
-  - The CLI verb blocks out-of-scope and unclaimed edits.
-  - Two concurrent task claims → one lease, loser `precondition-failed`.
+  - scope: `samples/claude-code/**`, `T/Samples/**`.
+  - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
+    [[AGENTWF-US-001-T17]]
+- **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
+  status: backlog (rescoped).
+  - Rev 5 cases, plus: sibling claims concurrently both succeed; review
+    creates N findings, one moves alone; last task done advances the
+    story; item 412 after child creates → uncommitted children blocked;
+    legacy read, write converts, fault at each migration step loses
+    nothing and re-run completes.
   - scope: `T/Integration/**`.
-  - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
+  - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
+    [[AGENTWF-US-001-T16]], [[AGENTWF-US-001-T17]]
+- **AGENTWF-US-001-T16**: Legacy micro-migration (F-32). status: backlog.
+  - `MigratingWorkItemWriter` (decorator) + `LegacyNoteConverter`: steps
+    1–5 of Legacy format; idempotent; registered in the composition root.
+  - scope: `I/Obsidian/Legacy/Migration/**`,
+    `T/Infrastructure/Obsidian/Legacy/Migration/**`,
+    `M/Composition/ObsidianMigration.cs`.
+  - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T10]],
+    [[AGENTWF-US-001-T11]]
+- **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: backlog.
+  - `Submit` (single and multi-note order, `IOperationIdSource`, review
+    feedback modes, uncommitted-child result, lease release),
+    `RollupAdvance` (post-commit re-read, fire, `unfired-rollup` on fail);
+    `submit` tool.
+  - scope: `A/Enforcement/Submitting/**`, `A/Enforcement/Rollups/**`,
+    `M/Tools/Enforcement/Submitting/**`,
+    `T/Application/Enforcement/{Submitting,Rollups}/**`.
+  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
 
 ## Flags
 
@@ -1300,11 +1281,10 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   plugin.
   - Does a PATCH response carry the new `version`?
   - Does frontmatter `append` work on a list field?
-  - Does frontmatter `replace` work with an object value, and with an
-    object list (`tasks`)?
-  - Does `/search/` JsonLogic support `some` over object lists (held task
-    claim)? If not, narrow the query by state and filter in memory, inside
-    the use case only.
+  - Does frontmatter `replace` work with an object value (`lease`) and an
+    object list (`activities`, `transitions`)?
+  - Rev 6: the `tasks` list and `some`-over-tasks questions are moot
+    (children are notes).
   - If there's no version, the writer re-GETs between PATCHes. Domain is
     unaffected either way.
 - **F-10** (open, dev, design-gap): unverified whether Claude Code subagents
@@ -1357,12 +1337,13 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   validation lows folded into T8 reopen. T10 composition sets
   `HttpClient.Timeout = InfiniteTimeSpan` (client enforces its own).
 - **F-27** (open, code-reviewer, design-gap): review notes for later tasks.
-  T11: coalesce consecutive `TaskUpserted` per task id (last wins).
+  T11: coalesce `TaskUpserted` (moot, Rev 6).
   T12/Mcp: reject blank flag/decision text as values before domain
   commands (they throw). T9: re-validate `SearchHit.Filename` via id
   guard; JsonLogic translator owns injection safety. T7: `StateKind` has
   no parse factory. `ValueList<T>` equality duplicated 3× (FileScope,
-  Outcome, ValueList) → move to Primitives; needs a task owner.
+  Outcome, ValueList) → move to Primitives. Rev 6 owners: T2 (ValueList),
+  T7 (parse), T9 (SearchHit), Mcp blank text (T12/T17).
 - **F-28** (resolved, security-reviewer, security-concern): pin set →
   only the pinned leaf (SHA-256) is accepted, even when a CA-trusted cert
   is presented (blocks corp/local-root MITM); pin unset → normal
@@ -1380,12 +1361,25 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-31** (superseded, architect, design-gap): no tool path moved a task
   `in-review → done`. Superseded 2026-09-25 by Rev 6: tasks are typed items
   with their own workflow.
-- **F-32** (open, business-analyst, scope-question): existing vault items
-  (incl. this one) embed tasks and flags. Options: (a) one-off migration to
-  child notes; (b) adapter reads embedded entries as child items; (c) legacy
-  items read-only, write tools reject them.
-- **F-33** (open, business-analyst, scope-question): parent enters a
-  terminal non-satisfying state (obsolete/cancelled) with open children.
-  Options: (a) gate only: parent can't go terminal until children are
-  (expressible with gate rules, no new mechanism); (b) declared cascade moves
-  open children in the same operation; (c) allow, reconcile flags orphans.
+- **F-32** (resolved, business-analyst, scope-question): existing vault items
+  (incl. this one) embed tasks and flags. User decision 2026-09-25: (b)
+  read embedded entries as typed children; any write converts the touched
+  item only (micro-migration: child notes created and verified first,
+  parent rewritten last with token check, `type` as commit marker,
+  idempotent re-run). Legacy notes lack `type`; the reader maps it by id
+  pattern (else blocking). Technical Direction › Legacy format; T9, T16.
+- **F-33** (resolved, business-analyst, scope-question): parent to
+  obsolete/cancelled with open children is blocked by definition gate
+  rules; no cascade. User decision 2026-09-25. Sample gates in T7.
+- **F-34** (open, architect, scope-question): Claiming AC requires "every
+  `depends-on` item … dependency-satisfying" and "every sibling dependency
+  … sibling-satisfying". For a sibling dep (sample: task in-review) both
+  can't hold. Planned reading: sibling deps use `satisfies-siblings` only;
+  the general rule covers non-sibling deps. BA to confirm or reword.
+- **F-35** (open, architect, design-gap): child notes need creation; the
+  plugin appears to create only via `PUT` (forbidden) or `POST` (append,
+  creates if missing; no conditional create known; medium confidence). Proposed: allow `POST /vault/<id>.md`
+  only inside `CreateNoteAsync`, as GET-404 → POST → verify-read; a
+  collision is `precondition-failed` + `malformed-note`. Needs user
+  approval (exception to the PATCH-only write rule) and live-plugin check
+  of POST semantics. Gate before T8 reopen.
