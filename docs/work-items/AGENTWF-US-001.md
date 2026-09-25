@@ -72,6 +72,9 @@ answers.
   semantics don't depend on scraping prose.
 - As the dashboard, I want transition timestamps written automatically, so
   that cycle time and throughput can be computed.
+- As a task-level agent (e.g. dev), I want to claim exactly one ready task
+  at a time, so that I never start work whose dependencies aren't met or
+  that another agent holds.
 - As a human, I want to answer a parked item's pending decision with
   `answer_decision`, so that the item resumes where it stopped.
 - As the maintainer, I want an agent's file edits checked against its
@@ -114,6 +117,32 @@ Enforcement
 - Given a status value not declared in the workflow definition (e.g.
   `reviewed`), when written, then it is rejected by definition lookup, not
   by a string check in the tool layer.
+
+Task claiming (stages whose unit of work is a task)
+- A task is ready when: it is `backlog` with no live lease held by another
+  actor; its item is in the role's entry state; every item-level
+  `depends-on` item is `done`; every same-item task dependency is
+  `in-review` or later; every cross-item task dependency is `done`.
+- Given an agent with no live task claim, when it claims, then it is
+  assigned exactly one ready task (lowest item `priority` first, then task
+  order), with owner + lease expiry set in one token-checked write.
+- Given a successful claim, then the result carries item id, task id, the
+  task's declared file scope, and lease expiry.
+- Given an agent already holding a live task claim, when it claims again,
+  then it gets that same task back and no second task is assigned.
+- Given two agents claiming concurrently, then at most one is assigned a
+  given task; the loser's write fails on the token and it is not assigned
+  that task.
+- Given a task leased by another actor whose lease has expired, then it is
+  ready (stealable); given the agent's own expired lease, then it still
+  holds the task until another actor steals it.
+- Given no ready task, when claiming, then the result is `no-ready-task`
+  listing each blocked candidate with its unmet reason (dep id + status,
+  or lease holder), and nothing is written.
+- Given an agent's accepted task submission, then its task claim is
+  released in the same write.
+- The task an agent holds a live claim on is the "claimed task" for file
+  scope checks.
 
 Decisions
 - Given an item in `awaiting-human` with a pending decision, when a human
@@ -682,11 +711,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   closed; safer-option product call, user may relax to allow).
 - **F-13** (resolved, business-analyst, scope-question): DSL-deviation UC
   moved to item-specific DoD delta (local builds only, F-3).
-- **F-14** (open, architect, scope-question): the file-scope ACs presume a
-  "claimed task", but no UC or AC says how a task is assigned. `claim_next`
-  is item-level, and the enforcement layers remove direct task edits.
-  - Architect default: a stage may declare `unit: task`. `claim_next` then
-    also assigns the actor to the next ready task (deps done) in that item,
-    in the same write.
-  - Needs a UC and AC. T13 can be built without it; tests seed `assignee`
-    directly.
+- **F-14** (resolved, business-analyst, scope-question): task-claiming UC +
+  "Task claiming" ACs added (readiness per dev.md dependency-claim rule, one
+  task per agent, lease/steal, claim result, `no-ready-task`); tool shape
+  left to architect.
