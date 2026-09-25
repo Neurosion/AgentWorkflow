@@ -10,4 +10,7 @@ public sealed class ObsidianOptions
     public string NotesFolder { get; set; } = "";
 
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    // SHA-256 hex of the plugin's self-signed leaf cert; null = normal chain validation only.
+    public string? CertificateThumbprint { get; set; }
 }
