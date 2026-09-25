@@ -12,7 +12,8 @@ supersedes: "[[WI-075]]"
 
 # AGENTWF-US-001 - Build C# stdio MCP workflow-enforcement server over normalized work-item stores
 
-Rev 3 (2026-09-25): architect pass over rev 2 (F-7).
+Rev 4 (2026-09-25): architect pass (F-7), updated for the F-11/F-12
+answers.
 
 ## Description
 
@@ -199,7 +200,7 @@ Delta on the fixed pipeline DoD only.
 
 Aggregates
 - `WorkItem`: id, title, state, lease, tags, relations, tasks, flags,
-  sections, activities, transitions, pending decision. Commands record
+  sections, activities, transitions, decisions. Commands record
   `PendingChanges` (see Writes).
 - `WorkflowDefinition` (read-only): states (flagged terminal / park),
   stages, transitions, derived-state rules. `Create(...)` checks invariants
@@ -210,8 +211,10 @@ Aggregates
 `WorkflowDefinition` parts
 - `StageDefinition`: state, role, lease duration, projection
   (`SectionName[]`), output `SchemaRef?`, output-field → section mapping.
-- `TransitionDefinition`: from, to, trigger, roles, `when` (optional
-  output-field match), `GuardRef[]`. Submit targets differ by output (e.g.
+- `TransitionDefinition`: from, target, trigger, roles, `when` (optional
+  output-field match), `GuardRef[]`. `TransitionTarget` = `State(name)` |
+  `ReturnToOrigin` (the `from` of the transition that entered the current
+  state; used by the park exit). Submit targets differ by output (e.g.
   review clean vs findings) via `when`, and exactly one must match.
 - `GuardRef(name, args)`; `SchemaRef` is an opaque string the definition
   source resolves. Domain never sees a JSON Schema type.
@@ -220,11 +223,12 @@ Aggregates
   hardcoded properties, because `in-review` is configuration.
 - Load-time invariants: every referenced state declared; transitions sharing
   (from, trigger, role) are distinguished by `when`; guard names known
-  (resolver check in T7); exactly one park state if any stage allows
-  `ask_decision`.
+  (resolver check in T7); exactly one park state, entered by trigger
+  `ask`, left only by trigger `answer` with `ReturnToOrigin` and a
+  human-only role set.
 
 Value objects: `WorkItemId`, `TaskId`, `WorkflowId`, `StateName`,
-`RoleName`, `ActorId`, `SectionName`, `TriggerName`, `ActivityKind`,
+`RoleName`, `ActorId`, `SectionName`, `FileScope` (repo-relative globs), `TriggerName`, `ActivityKind`,
 `ActivityOutcome`, `RelationKind`, `ConcurrencyToken`, `Lease(owner,
 expires)`, `Versioned<T>`.
 - `StateName` values come from the definition, never a fixed set.
@@ -232,8 +236,9 @@ expires)`, `Versioned<T>`.
   well-known statics + `Custom`.
 
 Entities: `Activity` (append-only; `Resolve` is the only mutation),
-`Relation`, `Flag`, `PipelineTask`, `PendingDecision(question, options,
-askedBy, askedAt)`.
+`Relation`, `Flag`, `PipelineTask` (+ assignee, `FileScope`),
+`Decision(question, options, askedBy, askedAt, answer?, answeredBy?,
+answeredAt?)`; pending = last decision without an answer.
 
 Results
 - Expected failures are values, not exceptions: `Outcome<T>` =
@@ -242,7 +247,8 @@ Results
 - Codes: `not-found`, `not-supported`, `precondition-failed`, `rejected`,
   `undeclared-state`, `illegal-transition`, `ambiguous-transition`,
   `role-denied`, `lease-held`, `guard-failed`, `schema-invalid`,
-  `unreachable-state`.
+  `unreachable-state`, `no-file-scope`, `out-of-scope`,
+  `path-outside-root`.
 - Exceptions only for faults (I/O, 5xx, bugs). Mcp maps both to tool errors
   in one place.
 
@@ -279,14 +285,44 @@ Lease
   changes owner and token, so nothing is lost and no renew tool is needed.
 
 Decisions and flags
-- `ask_decision` fires the definition's park transition: it sets
-  `PendingDecision` and moves to the park state (`awaiting-human`) in one
-  save. The resume target is the park transition's `from`.
+- `ask_decision` fires trigger `ask`: appends a `Decision` and moves to the
+  park state (`awaiting-human`) in one save.
+- `answer_decision` fires trigger `answer`: records answer, answerer and
+  time on the pending `Decision` and moves to `ReturnToOrigin`, with a
+  transition record, in one save. Not in park state → `illegal-transition`;
+  agent role → `role-denied`; nothing written either way.
+- Human sessions connect as `--role human` (role name from the definition,
+  not hardcoded). No agent role may appear on an `answer` transition (load
+  invariant).
 - The decisions queue is a query (`status == park state`), not a separate
   store: one note, one change set, no cross-note atomicity, no
-  `IDecisionQueue` port. Leaving the park state: F-11.
+  `IDecisionQueue` port.
 - `raise_flag` appends a `Flag`. No state or lease change. Always permitted;
   not a definition transition.
+
+File scope
+- `PipelineTask.FileScope`: globs relative to the repo root, declared by the
+  architect per task.
+- `FileScopePolicy.Check(item, task, actor, relativePath) → Outcome`
+  (Domain, pure):
+  1. Normalize: `\` → `/`, collapse `.`/`..`. Rooted, drive-qualified or
+     escaping the root → `path-outside-root`. Globs never see an
+     unnormalized path.
+  2. `no-file-scope` if: item lease isn't held by actor, task isn't
+     assigned to actor, or scope is empty (fail closed).
+  3. No glob match → `out-of-scope`, message names path + scope.
+- Glob matching via `IGlobMatcher` (Domain port; Infrastructure uses
+  `Microsoft.Extensions.FileSystemGlobbing`, in-memory match). Ordinal,
+  case-sensitive: a case mismatch blocks, never allows.
+- The server holds no repo root: the hook converts the edited path to be
+  relative to `git rev-parse --show-toplevel` of its cwd, so worktrees work.
+- Entry points: MCP tool `check_file_scope(item, task, path)`, and CLI verb
+  `check-file-scope --actor <id> --path <p>` for hooks, which resolves the
+  claimed item (lease owner) and task (assignee) itself. Exit 0 allow,
+  exit 2 block with the reason on stderr.
+- Fail closed in the hook: non-zero exit, timeout or missing binary →
+  block (T14 sample).
+- How a task becomes assigned is not specified: F-14.
 
 ### Ports
 
@@ -328,10 +364,10 @@ Application
   PATCHes.
 - Changes: `LeaseSet`, `StateSet`, `TransitionAppended`, `ActivityAppended`,
   `ActivityResolved`, `SectionReplaced`, `RelationsReplaced(kind)`,
-  `FlagAppended`, `TaskUpserted`, `DecisionSet`, `DecisionCleared`. None
+  `FlagAppended`, `TaskUpserted`, `DecisionsReplaced`. None
   carries the whole note.
 - The Obsidian adapter sends one PATCH per change, in this order: sections,
-  activities, flags, tasks, relations, decision, transitions, and `status`
+  activities, flags, tasks, relations, decisions, transitions, and `status`
   last as the commit marker. `lease` is one object field, so a claim is one
   PATCH.
 - The first PATCH carries `expected`. 412 → `precondition-failed`, nothing
@@ -349,12 +385,14 @@ Application
 - Frontmatter: `status`, `lease: {owner, expires}`, `tags`, one list of
   `"[[id]]"` per relation kind, `activities: [..]`,
   `transitions: [{from, to, role, actor, at}]`,
-  `decision: {question, options, asked-by, asked-at}`.
+  `decisions: [{question, options, asked-by, asked-at, answer,
+  answered-by, answered-at}]` (whole-list `replace` on answer: frontmatter
+  has no item update).
 - Activities and transitions go in frontmatter because derived states must
   be JsonLogic-queryable. The cost is frontmatter size, offset by projected
   reads. Adapter-local and reversible.
 - Body: sections by heading. `## Flags` and `## Tasks` keep the existing
-  bullet format.
+  bullet format; tasks gain `assignee` and `scope: <glob>, ...` fields.
 - `references` relations are derived on read from prose id mentions and
   never persisted.
 
@@ -392,14 +430,17 @@ all of these:
    - ListTools drops tools the role can never use. The role → tools map is
      computed from the definition: `claim_next` if the role owns an entry
      stage, `submit` if the role is on any transition; read tools,
-     `raise_flag` and `ask_decision` for everyone.
+     `raise_flag` and `ask_decision` for agent roles; `answer_decision`
+     only for roles on an `answer` transition; `check_file_scope` for
+     roles that own a task-claiming stage.
    - The CallTool filter rejects the same set, because clients can call
      unlisted tools.
    - Per-item legality isn't expressed in the list (tools take an item
      argument); `list_permitted_actions` + `Evaluate` handle it. No
      `list_changed` needed.
    - Per-subagent server scoping in Claude Code: F-10.
-4. Hooks cover non-MCP actions: `check_file_scope` (F-12).
+4. Hooks cover non-MCP actions: a PreToolUse hook on edit tools calls the
+   `check-file-scope` CLI verb, fail closed.
 5. Reconcile on read: an unreachable state is annotated, not trusted.
 
 ### MCP tool surface
@@ -409,7 +450,9 @@ all of these:
   Item results carry `reconcile` violations.
 - Enforcement: `claim_next(role)`, `submit(item, output)`,
   `raise_flag(item, category, text)`,
-  `ask_decision(item, question, options)`; `check_file_scope` pending F-12.
+  `ask_decision(item, question, options)`,
+  `check_file_scope(item, task, path)`.
+- Human: `answer_decision(item, answer)`.
 - Status/owner/section/activity/relation writes are Application commands
   behind these tools, never agent-visible.
 - `ask_decision` is queue-based (the human may be away). MCP elicitation
@@ -422,7 +465,8 @@ all of these:
   load. Path comes from `IOptionsMonitor<WorkflowOptions>`.
 - Sample `samples/kanban.workflow.yaml` mirrors the vault pipeline: backlog →
   defined → architected → test-planned → in-progress → in-review → done;
-  obsolete/cancelled terminal; `awaiting-human` park. Includes
+  obsolete/cancelled terminal; `awaiting-human` park with a `human`-only
+  `answer` exit. Includes
   `reviewed`/`needs-revision` derived rules and per-stage output schemas
   under `samples/schemas/`.
 - Mermaid export (~20 lines) for docs and dashboard.
@@ -457,26 +501,36 @@ all of these:
   `lease-held`, expired-but-own → pass; `Reconcile` flags a torn write
   (transition appended, status not); derived states have no setter and
   aren't in `PendingChanges`; undeclared state → `undeclared-state` at load
-  and at transition.
+  and at transition; `answer` returns to the pre-ask state (incl. from
+  `in-review`), agent role → `role-denied`, non-parked → rejected; file
+  scope: `../x`, `/etc/x`, `C:\x`, `a/../../x` → `path-outside-root`,
+  empty scope / unclaimed / other assignee → `no-file-scope`, case mismatch
+  → `out-of-scope`.
 - Definition: the sample loads; the schema rejects an unknown key; an unknown
   guard name or schema ref fails load; Mermaid output is stable.
 - Obsidian (fake `HttpMessageHandler`): no `PUT`; change order puts `status`
   last; 412 → `precondition-failed` with no further PATCH; unsupported spec
   → `not-supported` before any HTTP call; relation round-trip.
-- Mcp: the ListTools/CallTool filters hide and reject per role; `Outcome` →
-  tool-error mapping.
+- Mcp: the ListTools/CallTool filters hide and reject per role
+  (`answer_decision` absent for agent roles); `Outcome` → tool-error
+  mapping; CLI verb exit codes 0/2.
 
 ### Parallelism
 
 T2 → {T3, T4, T8}. T3 → T6. {T3, T4} → T5. {T5, T6} → T7. {T6, T8} → T9.
-{T5, T7, T9} → T10. T9 → T11 (F-9 gate). {T10, T11} → T12 → T13.
-{T12, T13} → T14 (F-10 gate). T12 → T15. T2–T6 are pure Domain and need no
+{T5, T7, T9} → T10. T9 → T11 (F-9 gate). T10 → T13. {T10, T11} → T12.
+{T12, T13} → T14 (F-10 gate), T15. T2–T6 are pure Domain and need no
 Obsidian.
 
 ## Tasks
 
-Paths: `D` = `src/AgentWorkflow.Domain`, `A` = `.Application`,
-`I` = `.Infrastructure`, `M` = `.Mcp`, `T` = `tests/AgentWorkflow.Tests`.
+Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
+`src/AgentWorkflow.Application`, `I` = `src/AgentWorkflow.Infrastructure`,
+`M` = `src/AgentWorkflow.Mcp`, `T` = `tests/AgentWorkflow.Tests`.
+- `scope:` gives each task's file-scope globs (expand the abbreviations to
+  repo-relative paths).
+- Every task also implicitly includes `*.csproj` package edits for its own
+  project.
 
 - **AGENTWF-US-001-T0**: Repo baseline (`global.json`,
   `Directory.Build.props`, `.gitignore`, CLAUDE.md layering rules).
@@ -485,68 +539,102 @@ Paths: `D` = `src/AgentWorkflow.Domain`, `A` = `.Application`,
   references, test packages, layer fitness test, stdio host starts).
   status: done (cloud, DSL waived). depends-on: [[AGENTWF-US-001-T0]]
 - **AGENTWF-US-001-T2**: Domain primitives. `D/Primitives/`: the value
-  objects listed above, `Versioned<T>`, `Outcome<T>`, `Violation`,
-  `ViolationCode`. Tests: `T/Domain/Primitives/`. status: backlog.
+  objects above (incl. `FileScope`), `Versioned<T>`, `Outcome<T>`,
+  `Violation`, `ViolationCode`. status: backlog.
+  scope: `D/Primitives/**`, `T/Domain/Primitives/**`.
   depends-on: [[AGENTWF-US-001-T1]]
 - **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
-  `Activity`, `Relation`, `Flag`, `PipelineTask`, `TransitionRecord`,
-  `PendingDecision`, `WorkItemChange` (+ subtypes). Commands: `Claim`,
-  `ApplyTransition`, `AppendActivity`, `ResolveActivity`, `RaiseFlag`,
-  `SetDecision`, `ClearDecision`, `ReplaceSection`, `SetRelations`,
-  `UpsertTask`; each records changes. status: backlog.
-  depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate.
-  `D/Workflows/`: `WorkflowDefinition`, `StateDefinition`,
-  `StageDefinition`, `TransitionDefinition`, `GuardRef`, `SchemaRef`,
-  `DerivedStateRule`; `Create` checks invariants. status: backlog.
+  `Activity`, `Relation`, `Flag`, `PipelineTask` (assignee, `FileScope`),
+  `TransitionRecord`, `Decision`, `WorkItemChange` + subtypes.
+  - Commands: `Claim`, `ApplyTransition`, `AppendActivity`,
+    `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
+    `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
+  - status: backlog. scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
+  - depends-on: [[AGENTWF-US-001-T2]]
+- **AGENTWF-US-001-T4**: `WorkflowDefinition` aggregate. `D/Workflows/`:
+  `WorkflowDefinition`, `StateDefinition`, `StageDefinition`,
+  `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
+  `DerivedStateRule`. `Create` checks invariants, including the park
+  ask/answer rules. status: backlog.
+  scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
-  (`PermittedTriggers`, `Evaluate`, `Reconcile`, `Derive`), `IGuard`,
-  `GuardContext`, `StageOutput`, `IGuardResolver`, `SectionsPresentGuard`,
-  `FieldsPresentGuard`. status: backlog.
+  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile`,
+  `Derive`), `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
+  `SectionsPresentGuard`, `FieldsPresentGuard`. status: backlog.
+  scope: `D/Policy/**`, `T/Domain/Policy/**`.
   depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
 - **AGENTWF-US-001-T6**: Persistence ports. `D/Persistence/`: `IReader`,
   `IWriter`, `IWorkItemReader`, `ISpecification<T>` + node types +
   `IsSatisfiedBy`, `ProviderCapabilities`. status: backlog.
+  scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
   depends-on: [[AGENTWF-US-001-T3]]
 - **AGENTWF-US-001-T7**: Definition adapter. `I/Workflows/`:
   `YamlWorkflowDefinitionReader`, `workflow.schema.json`, `WorkflowOptions`,
-  `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter`;
-  `samples/kanban.workflow.yaml`, `samples/schemas/*.json`. status: backlog.
+  `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter`. Samples:
+  `samples/kanban.workflow.yaml` (incl. the `human` answer transition),
+  `samples/schemas/*.json`. status: backlog.
+  scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
+  `T/Infrastructure/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
-- **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`:
-  `ObsidianClient` (document-map GET, search POST, PATCH), `ObsidianOptions`,
-  `PatchInstruction`; 412 → `precondition-failed`. Fitness test: no
-  `PUT /vault/` in `I/`. status: backlog. depends-on: [[AGENTWF-US-001-T2]]
+- **AGENTWF-US-001-T8**: Obsidian transport. `I/Obsidian/`: `ObsidianClient`
+  (document-map GET, search POST, PATCH), `ObsidianOptions`,
+  `PatchInstruction`. 412 → `precondition-failed`. Fitness test: no
+  `PUT /vault/` in `I/`. status: backlog.
+  scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
+  `T/Architecture/**`.
+  depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T9**: Obsidian reader. `I/Obsidian/`:
-  `ObsidianWorkItemReader`, `WorkItemNoteMapper` (layout above, prose →
-  `references`), `JsonLogicTranslator`, capabilities. status: backlog.
+  `ObsidianWorkItemReader`, `WorkItemNoteMapper` (layout above: prose →
+  `references`, task `assignee`/`scope`), `JsonLogicTranslator`,
+  capabilities. status: backlog.
+  scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
   depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
-- **AGENTWF-US-001-T10**: Read path end to end. `A/`: `IActorContext`,
-  read use cases (get, query, get-context, derived-state,
-  permitted-actions), role → tools map. `M/`: `ActorContext` (args),
-  read tools, ListTools/CallTool filters, `Outcome` → tool-result mapper, DI
-  composition. No write tools. status: backlog.
-  depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T7]], [[AGENTWF-US-001-T9]]
+- **AGENTWF-US-001-T10**: Read path end to end. No write tools.
+  status: backlog.
+  - `A/`: `IActorContext`, read use cases (get, query, get-context,
+    derived-state, permitted-actions), role → tools map.
+  - `M/`: `ActorContext` (args), read tools, ListTools/CallTool filters,
+    `Outcome` → tool-result mapper, DI composition.
+  - scope: `A/**`, `M/**`, `T/Application/**`, `T/Mcp/**`.
+  - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T7]],
+    [[AGENTWF-US-001-T9]]
 - **AGENTWF-US-001-T11**: Obsidian writer. `I/Obsidian/`:
-  `ObsidianWorkItemWriter` (ordered change → PATCH, token chaining or
-  re-GET per F-9). Gate: F-9 verified first. status: backlog.
+  `ObsidianWorkItemWriter` (ordered change → PATCH; token chaining or re-GET
+  per F-9). Gate: F-9 verified first. status: backlog.
+  scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
   depends-on: [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T12**: Enforcement. `A/`: `ClaimNext`, `Submit`,
-  `RaiseFlag`, `AskDecision` use cases (inject `TimeProvider`). `M/`: the
-  matching tools. status: backlog.
-  depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
-- **AGENTWF-US-001-T13**: `check_file_scope` tool + CLI verb; adds
-  `PipelineTask` file-scope globs. Gate: F-12 answered (may be cut).
-  status: backlog. depends-on: [[AGENTWF-US-001-T12]]
+- **AGENTWF-US-001-T12**: Enforcement. status: backlog.
+  - `A/Enforcement/`: `ClaimNext`, `Submit`, `RaiseFlag`, `AskDecision`,
+    `AnswerDecision` use cases (inject `TimeProvider`).
+  - `M/Tools/Enforcement/`: the matching tools.
+  - scope: `A/Enforcement/**`, `M/Tools/Enforcement/**`,
+    `T/Application/Enforcement/**`.
+  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
+- **AGENTWF-US-001-T13**: File scope. status: backlog.
+  - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`.
+  - `I/FileScope/GlobMatcher` (FileSystemGlobbing).
+  - `A/FileScope/CheckFileScope`.
+  - `M/`: `check_file_scope` tool + `check-file-scope` CLI verb (exit 0/2).
+  - scope: `D/FileScope/**`, `I/FileScope/**`, `A/FileScope/**`,
+    `M/Tools/FileScope/**`, `M/Cli/**`, `M/Program.cs`,
+    `T/**/FileScope/**`.
+  - depends-on: [[AGENTWF-US-001-T10]]
 - **AGENTWF-US-001-T14**: Client samples under `samples/claude-code/`:
-  per-role `.mcp.json` entries, vault Write/Edit deny, PreToolUse
-  file-scope hook. Gate: F-10 verified. status: backlog.
+  per-role `.mcp.json` entries (agent roles + `human`), vault Write/Edit
+  deny, fail-closed PreToolUse file-scope hook. Gate: F-10 verified.
+  status: backlog. scope: `samples/claude-code/**`.
   depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
-- **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler):
-  stale token neither writes nor corrupts; illegal transition rejected end
-  to end; torn write → reconcile annotation; role filter hides and rejects.
-  status: backlog. depends-on: [[AGENTWF-US-001-T12]]
+- **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
+  status: backlog.
+  - Stale token neither writes nor corrupts.
+  - Illegal transition is rejected end to end.
+  - Torn write → reconcile annotation.
+  - Role filter hides and rejects `answer_decision` for agents.
+  - Ask → answer returns to the pre-ask state.
+  - The CLI verb blocks out-of-scope and unclaimed edits.
+  - scope: `T/Integration/**`.
+  - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]]
 
 ## Flags
 
@@ -594,3 +682,11 @@ Paths: `D` = `src/AgentWorkflow.Domain`, `A` = `.Application`,
   closed; safer-option product call, user may relax to allow).
 - **F-13** (resolved, business-analyst, scope-question): DSL-deviation UC
   moved to item-specific DoD delta (local builds only, F-3).
+- **F-14** (open, architect, scope-question): the file-scope ACs presume a
+  "claimed task", but no UC or AC says how a task is assigned. `claim_next`
+  is item-level, and the enforcement layers remove direct task edits.
+  - Architect default: a stage may declare `unit: task`. `claim_next` then
+    also assigns the actor to the next ready task (deps done) in that item,
+    in the same write.
+  - Needs a UC and AC. T13 can be built without it; tests seed `assignee`
+    directly.
