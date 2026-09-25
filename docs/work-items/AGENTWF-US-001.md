@@ -935,9 +935,26 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   status: done (cloud, DSL waived). depends-on: [[AGENTWF-US-001-T0]]
 - **AGENTWF-US-001-T2**: Domain primitives. `D/Primitives/`: the value
   objects above (incl. `FileScope`), `Versioned<T>`, `Outcome<T>`,
-  `Violation`, `ViolationCode`. status: in-review.
+  `Violation`, `ViolationCode`. status: done.
   scope: `D/Primitives/**`, `T/Domain/Primitives/**`.
   depends-on: [[AGENTWF-US-001-T1]]
+  - review-pass (code-reviewer, 2026-09-25): clean. f97d6e3; build 0
+    warnings, 231/231 tests. TP-01–TP-05 covered. Judgment calls accepted:
+    ctor-throws + `Create` (trusted literals vs untrusted input);
+    `NonBlankString` base (Domain has no packages, so no generator; one
+    level, sealed leaves, record equality keeps types distinct); `IsCustom`
+    (a `Custom` subtype would break value equality); no non-generic
+    `Outcome` yet (YAGNI until T13). `FileScope`: no security flag; globs
+    only match normalized in-root paths (T13 step 1), `..` rejected on
+    both separators. Non-blocking notes:
+    - `Outcome.Combine` silently skips a null element; add a throwing `default`.
+    - `NonBlankString` ctor `protected` → `private protected` keeps the
+      hierarchy inside Domain.
+    - `IsCustom => !WellKnown.Contains(this)` is repeated in 4 types.
+    - `Create` violation target is the type name; T9 mappers should pass
+      the field path instead.
+    - `FileScope.Create(null)` throws; the T9 mapper must map a missing
+      `scope` to `FileScope.Empty`.
 - **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
   `Activity`, `Relation`, `Flag`, `PipelineTask` (status, `Lease`,
   `MalformedLease`, `FileScope`, deps); `WorkItem.MalformedLease` (F-20),
