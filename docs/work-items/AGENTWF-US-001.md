@@ -975,7 +975,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
     `ResolveActivity`, `RaiseFlag`, `AskDecision`, `AnswerDecision`,
     `ReplaceSection`, `SetRelations`, `UpsertTask`. Each records changes.
-  - status: in-review, reopened for: `WorkItem.Priority` (`int?`, ctor
+  - status: done (reopen reviewed clean). Reopened for: `WorkItem.Priority` (`int?`, ctor
     only, no command; F-22); `TaskDependency` + `PipelineTask.DependsOn`
     retyped (F-23).
   - scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
