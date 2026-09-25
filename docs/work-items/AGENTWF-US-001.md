@@ -302,7 +302,9 @@ Results
   `role-denied`, `lease-held`, `guard-failed`, `schema-invalid`,
   `unreachable-state`, `no-file-scope`, `out-of-scope`,
   `path-outside-root`, `no-ready-task`, `dependency-unmet`,
-  `untracked-history` (warning).
+  `untracked-history`, `malformed-lease`.
+- Severity is not on `Violation` or the code. `Outcome.Failed` is always
+  blocking; only `Reconcile` has warnings, via `ReconcileReport` (F-20).
 - Exceptions only for faults (I/O, 5xx, bugs). Mcp maps both to tool errors
   in one place.
 
@@ -311,8 +313,9 @@ Results
 - `Evaluate(def, item, actor, trigger, output, now) →
   Outcome<TransitionDefinition>`: role, lease, `when`, then every guard.
   Accumulates all violations; no short-circuit.
-- `Reconcile(def, item) → Violation[]` (F-17). Returned as a read-time
-  annotation, never persisted by a read.
+- `Reconcile(def, item) → ReconcileReport(Blocking, Warnings)` (F-17,
+  F-20); both `IReadOnlyList<Violation>`, `IsBlocking` = any blocking.
+  Returned as a read-time annotation, never persisted by a read.
   - Blocking (`undeclared-state`, `unreachable-state`): undeclared item or
     task status; last `to` ≠ status (item, or per task); illegal
     `from → to` in history; parked with the last decision answered; not
@@ -325,7 +328,9 @@ Results
     state. This covers every pre-existing vault item; the first
     transition starts the chain. Non-blocking.
   - Malformed `lease` shape (missing owner or expiry, bad timestamp):
-    warning; treated as no lease (claimable).
+    `malformed-lease` warning, target = item or task id; treated as no
+    lease (claimable). The mapper sets `Lease` null and keeps the raw value
+    in `MalformedLease` (item and task), which `Reconcile` reads.
   - Out of scope: a well-formed hand-edited `lease` owner or expiry is
     indistinguishable from a real claim, since leases carry no history.
     The token still protects concurrent writes.
@@ -769,7 +774,7 @@ T5 — policy
 - [ ] TP-40 [T5] `SectionsPresent`/`FieldsPresent`: missing, empty, whitespace-only → fail.
 - [ ] TP-41 [T5] `PermittedTriggers` = triggers `Evaluate` would accept (sans output); includes `ask` only for the lease holder in a stage state; excludes `answer` for agents.
 - [ ] TP-42 [T5] `OutputApplier`: `sections` → `ReplaceSection`; `activities` → `AppendActivity` (task-scoped on task stage); `relations` → `SetRelations` replacing only that kind; `tasks` → `UpsertTask` by id. Undeclared part or disallowed kind → `schema-invalid`; task past entry status → `rejected`; all violations accumulated, zero commands on failure.
-- [ ] TP-43 [T5] `Reconcile` severity: blocking (`undeclared-state`/`unreachable-state`) for undeclared task status, task last `to` ≠ task status, illegal task `from → to`, parked with last decision answered, not parked with unanswered decision. Empty history at `initial` → clean; empty history elsewhere → `untracked-history` warning only.
+- [ ] TP-43 [T5] `Reconcile` severity: blocking (`undeclared-state`/`unreachable-state`) for undeclared task status, task last `to` ≠ task status, illegal task `from → to`, parked with last decision answered, not parked with unanswered decision. Empty history at `initial` → clean; empty history elsewhere → `untracked-history` warning only. Malformed item/task lease → `malformed-lease` warning only. Blocking and warnings land in the right `ReconcileReport` list.
 - [ ] TP-44 [T5] `Evaluate(ask)`: item stage needs own item lease; task stage needs own task lease on the item; own expired unstolen passes; none/foreign → `lease-held`; parked or terminal → `illegal-transition`.
 
 T6 — ports
@@ -935,7 +940,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   depends-on: [[AGENTWF-US-001-T1]]
 - **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
   `Activity`, `Relation`, `Flag`, `PipelineTask` (status, `Lease`,
-  `FileScope`, deps),
+  `MalformedLease`, `FileScope`, deps); `WorkItem.MalformedLease` (F-20),
   `TransitionRecord`, `Decision`, `WorkItemChange` + subtypes.
   - Commands: `Claim`, `ClaimTask`, `ReleaseTask`, `ApplyTaskTransition`
     (records a task-scoped transition), `ApplyTransition`, `AppendActivity`,
@@ -952,11 +957,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
-  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile`
-  with blocking and warning severity, `Derive`), `OutputApplier` (output
+  (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile` →
+  `ReconcileReport`, `Derive`), `ViolationCode.MalformedLease` (F-20), `OutputApplier` (output
   map → commands), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
   `SectionsPresentGuard`, `FieldsPresentGuard`. status: backlog.
-  scope: `D/Policy/**`, `T/Domain/Policy/**`.
+  scope: `D/Policy/**`, `T/Domain/Policy/**`,
+  `D/Primitives/ViolationCode.cs`, `T/Domain/Primitives/KindTests.cs`.
   depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
 - **AGENTWF-US-001-T6**: Persistence ports. `D/Persistence/`: `IReader`,
   `IWriter`, `IWorkItemReader`, `ISpecification<T>` + node types +
@@ -1114,8 +1120,6 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   says the hook relativizes against `git rev-parse --show-toplevel`; the
   F-18 bullet below it says nearest `.git` ancestor + realpath. Test plan
   pins the latter (TP-131). Resolved: stale line replaced.
-- **F-20** (open, dev, design-gap): `Violation(code, message, target)` has
-  no severity, but `Reconcile` returns blocking and warning violations
-  (`untracked-history`, malformed lease), and the malformed-lease code is
-  unnamed. T2 ships without severity. Decide before T5: severity field on
-  `Violation`, or derived from `ViolationCode`; name the malformed-lease code.
+- **F-20** (resolved, dev, design-gap): no severity on `Violation`;
+  `Reconcile` → `ReconcileReport(Blocking, Warnings)`; code `malformed-lease`
+  added in T5 (T2 not reopened); raw value via `MalformedLease` (T3, T9).
