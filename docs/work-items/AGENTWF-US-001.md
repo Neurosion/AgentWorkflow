@@ -727,11 +727,11 @@ Obsidian.
 ### Test cases
 
 T2 — primitives
-- [ ] TP-01 [T2] `Outcome` combine keeps every violation in order; any `Failed` → `Failed`; `Failed` with zero violations not constructible.
-- [ ] TP-02 [T2] Id/name value objects reject null, empty, whitespace; equality ordinal, case-sensitive.
-- [ ] TP-03 [T2] `Lease` live iff `now < expires`: `now == expires` expired, `expires − 1 tick` live.
-- [ ] TP-04 [T2] `FileScope` accepts repo-relative globs; rejects empty glob, rooted (`/x`, `C:\x`), and `..`-containing globs; empty list allowed (policy fails closed).
-- [ ] TP-05 [T2] `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`: well-known strings round-trip; unknown → `Custom`, no throw.
+- [x] TP-01 [T2] `Outcome` combine keeps every violation in order; any `Failed` → `Failed`; `Failed` with zero violations not constructible.
+- [x] TP-02 [T2] Id/name value objects reject null, empty, whitespace; equality ordinal, case-sensitive.
+- [x] TP-03 [T2] `Lease` live iff `now < expires`: `now == expires` expired, `expires − 1 tick` live.
+- [x] TP-04 [T2] `FileScope` accepts repo-relative globs; rejects empty glob, rooted (`/x`, `C:\x`), and `..`-containing globs; empty list allowed (policy fails closed).
+- [x] TP-05 [T2] `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`: well-known strings round-trip; unknown → `Custom`, no throw.
 
 T3 — `WorkItem`
 - [ ] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; no change carries the whole note.
@@ -930,7 +930,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   status: done (cloud, DSL waived). depends-on: [[AGENTWF-US-001-T0]]
 - **AGENTWF-US-001-T2**: Domain primitives. `D/Primitives/`: the value
   objects above (incl. `FileScope`), `Versioned<T>`, `Outcome<T>`,
-  `Violation`, `ViolationCode`. status: backlog.
+  `Violation`, `ViolationCode`. status: in-review.
   scope: `D/Primitives/**`, `T/Domain/Primitives/**`.
   depends-on: [[AGENTWF-US-001-T1]]
 - **AGENTWF-US-001-T3**: `WorkItem` aggregate. `D/WorkItems/`: `WorkItem`,
@@ -1114,3 +1114,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   says the hook relativizes against `git rev-parse --show-toplevel`; the
   F-18 bullet below it says nearest `.git` ancestor + realpath. Test plan
   pins the latter (TP-131). Resolved: stale line replaced.
+- **F-20** (open, dev, design-gap): `Violation(code, message, target)` has
+  no severity, but `Reconcile` returns blocking and warning violations
+  (`untracked-history`, malformed lease), and the malformed-lease code is
+  unnamed. T2 ships without severity. Decide before T5: severity field on
+  `Violation`, or derived from `ViolationCode`; name the malformed-lease code.
