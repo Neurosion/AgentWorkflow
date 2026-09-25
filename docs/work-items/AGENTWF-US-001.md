@@ -232,8 +232,8 @@ Aggregates
   read-only; F-22), tags, relations, tasks, flags,
   sections, activities, transitions, decisions. Commands record
   `PendingChanges` (see Writes).
-- `WorkflowDefinition` (read-only): states (flagged terminal / park),
-  stages, transitions, derived-state rules. `Create(...)` checks invariants
+- `WorkflowDefinition` (read-only): states (flagged terminal / park;
+  terminal ones may carry `satisfies-dependencies`, F-29), stages, transitions, derived-state rules. `Create(...)` checks invariants
   and returns `Outcome<WorkflowDefinition>`.
 - `TransitionRecord {from, to, role, actor, at, task?}` lives on the item;
   task status changes are recorded too (`task` set). Split it
@@ -261,9 +261,15 @@ Aggregates
     its entry status can't be changed → `rejected`.
 - `initial`: the state new items start in. It anchors reconcile for items
   with no history.
-- `TaskStates`: ordered list (sample: `backlog`, `in-review`, `done`).
-  "In-review or later" means by position in this list. Task in-progress is
-  derived (entry status + live lease), not stored.
+- Task settings (definition-level YAML `tasks:` block):
+  - `TaskStates`: ordered list (sample: `backlog`, `in-review`, `done`).
+    "In-review or later" means by position in this list. Task in-progress
+    is derived (entry status + live lease), not stored. Each status may
+    carry `satisfies-dependencies` (sample: `done`); that is what "done"
+    means for a cross-item task dependency (F-29), replacing "last status".
+  - `TaskMoves`: `TaskMove(from, to, roles)`, the only legal task status
+    changes (F-30). Sample: `backlog → in-review` (dev),
+    `in-review → done` (code-reviewer).
 - `TransitionDefinition`: from, target, trigger, roles, `when` (optional
   output-field match), `GuardRef[]`. `TransitionTarget` = `State(name)` |
   `ReturnToOrigin` (the `from` of the transition that entered the current
@@ -279,6 +285,11 @@ Aggregates
   (resolver check in T7); exactly one park state, entered by trigger
   `ask`, left only by trigger `answer` with `ReturnToOrigin` and a
   human-only role set.
+- F-29/F-30 invariants: `satisfies-dependencies` only on terminal states;
+  at least one item state and one task status carry it. Moves: both
+  statuses declared, `from ≠ to`, non-empty roles, no duplicate
+  (from, to). Every task stage's `entry → submit target` is a declared
+  move whose roles include the stage role.
 
 Value objects: `WorkItemId`, `TaskId`, `WorkflowId`, `StateName`,
 `RoleName`, `ActorId`, `SectionName`, `FileScope` (repo-relative globs), `TriggerName`, `ActivityKind`,
@@ -321,15 +332,17 @@ Results
   Returned as a read-time annotation, never persisted by a read.
   - Blocking (`undeclared-state`, `unreachable-state`): undeclared item or
     task status; last `to` ≠ status (item, or per task); illegal
-    `from → to` in history; parked with the last decision answered; not
-    parked with an unanswered decision.
+    `from → to` in history; a task history step that isn't a declared
+    `TaskMove` or whose record role isn't on it (F-30); parked with the
+    last decision answered; not parked with an unanswered decision.
   - Blocking violations reject every write except `raise_flag` and
     `answer_decision`, so a human can fix the item or the agent can flag
     it. The fix is a hand edit that makes the item consistent; the server
     never auto-repairs.
   - Warning (`untracked-history`): empty history with a non-`initial`
     state. This covers every pre-existing vault item; the first
-    transition starts the chain. Non-blocking.
+    transition starts the chain. Non-blocking. Per task: no task records
+    and status ≠ first task status → same warning, target = task id.
   - Malformed `lease` shape (missing owner or expiry, bad timestamp):
     `malformed-lease` warning, target = item or task id; treated as no
     lease (claimable). The mapper sets `Lease` null and keeps the raw value
@@ -373,9 +386,14 @@ Lease and claiming
   3. `TaskReadiness.Check(def, stage, item, task, deps, actor, now)`
      (pure) → `Violation[]`. It checks: task status is the task entry
      status; no live lease held by another actor; item `depends-on` items
-     and `TaskDependency` item deps are `done`; same-item task deps are at or past the threshold;
-     cross-item task deps are `done`. The use case pre-fetches dependency
-     items (the policy stays sync).
+     and `TaskDependency` item deps are in a `satisfies-dependencies`
+     state; same-item task deps are at or past the threshold; cross-item
+     task deps are at a `satisfies-dependencies` task status (F-29). The
+     use case pre-fetches dependency items (the policy stays sync).
+     - A dep in a terminal state without the flag (sample: `obsolete`,
+       `cancelled`) never satisfies: `dependency-unmet`, message names
+       the state and that it is terminal. The dependent stays blocked
+       until a human edits the dependency list; no auto-unblock.
   4. First ready → lease it in one token-checked save. None →
      `no-ready-task`, carrying every candidate's violations (dep id +
      status, or lease holder); nothing written.
@@ -388,7 +406,11 @@ Lease and claiming
   lease check while `lease.owner == actor`, even after expiry. A steal
   changes the owner and the token, so nothing is lost.
 - Task-stage `submit(item, output)` targets the actor's held task: it moves
-  the task to the submit target and clears its lease in the same save. When
+  the task to the submit target and clears its lease in the same save.
+  The move (current status → submit target) must be a declared `TaskMove`
+  for the actor's role, else `illegal-transition`, nothing written (F-30).
+  Same check for an output-map `tasks` upsert that changes an existing
+  task's status. When
   every task has reached that target, the same save also fires the item
   transition with trigger `tasks-complete` (guard `all-tasks-at`). Item
   stages are unchanged.
@@ -613,7 +635,8 @@ all of these:
   load. Path comes from `IOptionsMonitor<WorkflowOptions>`.
 - Sample `samples/kanban.workflow.yaml` mirrors the vault pipeline: backlog →
   defined → architected → test-planned → in-progress → in-review → done;
-  obsolete/cancelled terminal; `awaiting-human` park with a `human`-only
+  obsolete/cancelled terminal (`done` alone `satisfies-dependencies`);
+  task statuses + moves as above; `awaiting-human` park with a `human`-only
   `answer` exit. Includes
   `reviewed`/`needs-revision` derived rules and per-stage output schemas
   under `samples/schemas/`.
@@ -656,7 +679,10 @@ all of these:
   → `out-of-scope`; expired own lease → `no-file-scope`. Task claim:
   readiness per dep kind; held claim returned + renewed; steal only after
   expiry; `no-ready-task` lists reasons; priority then task order; submit
-  releases the lease; the last task fires `tasks-complete`.
+  releases the lease; the last task fires `tasks-complete`. Obsolete dep
+  → `dependency-unmet`, never ready; cross-item task dep met only at a
+  flagged status; undeclared task move → `illegal-transition` at submit,
+  `unreachable-state` in reconcile.
 - Definition: the sample loads; the schema rejects an unknown key; an unknown
   guard name or schema ref fails load; Mermaid output is stable.
 - Obsidian (fake `HttpMessageHandler`): no `PUT`; change order puts `status`
@@ -985,24 +1011,45 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `WorkUnit`, task settings), `TaskStates`,
   `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
   `DerivedStateRule`, `OutputMap`, `initial`. `Create` checks invariants,
-  including the park ask/answer rules, and synthesizes `ask` transitions. status: done.
-  scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
+  including the park ask/answer rules, and synthesizes `ask` transitions.
+  - status: backlog (reopened 2026-09-25; was done). Reopened for:
+    - `StateDefinition.SatisfiesDependencies` (F-29).
+    - Task status `satisfies-dependencies` flag + `IsSatisfying(status)`
+      on `TaskStates` (F-29).
+    - `TaskMove(from, to, roles)` + definition `TaskMoves` +
+      `IsLegalMove(from, to, role)` (F-30).
+    - Invariants: flag only on terminal; ≥1 flagged item state and task
+      status; move checks; each task stage's entry → submit target is a
+      move for its role.
+  - Scope of reopen: `D/Workflows/**` only; no Policy edits (T5 revision).
+  - scope: `D/Workflows/**`, `T/Domain/Workflows/**`.
   depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T5**: Policy + guards. `D/Policy/`: `WorkflowPolicy`
   (`PermittedTriggers`, `Evaluate` incl. `ReturnToOrigin`, `Reconcile` →
   `ReconcileReport`, `Derive`), `ViolationCode.MalformedLease` (F-20), `OutputApplier` (output
   map → commands), `TaskReadiness`, `AllTasksAtGuard`, `IGuard`, `GuardContext`, `StageOutput`, `IGuardResolver`,
-  `SectionsPresentGuard`, `FieldsPresentGuard`. status: backlog.
+  `SectionsPresentGuard`, `FieldsPresentGuard`. status: in-review
+  (5ccd8c0). Revision for (after T4 reopen is done):
+  - `TaskReadiness`: item/cross-item deps via `satisfies-dependencies`,
+    drop "last task status"; unflagged terminal dep → `dependency-unmet`
+    naming the state (F-29).
+  - `Reconcile`: task steps checked against `TaskMoves` incl. record
+    role; no-history task off first status → `untracked-history`
+    warning (F-30).
+  - `OutputApplier`: task status change via `tasks` upsert must be a
+    declared move for the role → `illegal-transition` (F-30).
   scope: `D/Policy/**`, `T/Domain/Policy/**`,
   `D/Primitives/ViolationCode.cs`, `T/Domain/Primitives/KindTests.cs`.
   depends-on: [[AGENTWF-US-001-T3]], [[AGENTWF-US-001-T4]]
 - **AGENTWF-US-001-T6**: Persistence ports. `D/Persistence/`: `IReader`,
   `IWriter`, `IWorkItemReader`, `ISpecification<T>` + node types +
-  `IsSatisfiedBy`, `ProviderCapabilities`. status: backlog.
+  `IsSatisfiedBy`, `ProviderCapabilities`. status: done (revision reviewed clean).
   scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
   depends-on: [[AGENTWF-US-001-T3]]
 - **AGENTWF-US-001-T7**: Definition adapter. `I/Workflows/`:
-  `YamlWorkflowDefinitionReader`, `workflow.schema.json`, `WorkflowOptions`,
+  `YamlWorkflowDefinitionReader`, `workflow.schema.json` (incl. state
+  and task-status `satisfies-dependencies`, `tasks.moves`; F-29, F-30),
+  `WorkflowOptions`,
   `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter`. Samples:
   `samples/kanban.workflow.yaml` (incl. the `human` answer transition),
   `samples/schemas/*.json`. status: backlog.
@@ -1044,8 +1091,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   depends-on: [[AGENTWF-US-001-T9]]
 - **AGENTWF-US-001-T12**: Enforcement. status: backlog.
   - `A/Enforcement/`: `ClaimNext` (item + task modes, re-entry), `Submit`
-    (+ task submit, `tasks-complete`, output map; blocking reconcile →
-    reject), `RaiseFlag`, `AskDecision`,
+    (+ task submit, `tasks-complete`, output map; task move legality,
+    F-30; blocking reconcile → reject), `RaiseFlag`, `AskDecision`,
     `AnswerDecision` use cases (inject `TimeProvider`).
   - `M/Tools/Enforcement/`: the matching tools.
   - scope: `A/Enforcement/**`, `M/Tools/Enforcement/**`,
@@ -1188,3 +1235,16 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   fitness test allows cert-validation callbacks only in
   `PinnedCertificateHandlerFactory`; `NotesFolder` rejects control chars
   and trailing-dot/space segments.
+- **F-29** (resolved, dev, design-gap): dependency satisfaction declared
+  in the definition (`satisfies-dependencies` on terminal states and task
+  statuses); obsolete/cancelled deps keep dependents blocked. User
+  decision 2026-09-25. T4 reopened, T5 revision, T7 schema.
+- **F-30** (resolved, dev, design-gap): task settings declare legal
+  `TaskMove(from, to, roles)`; submit and reconcile enforce them. User
+  decision 2026-09-25. T4 reopened, T5 revision, T7 schema, T12 submit.
+- **F-31** (open, architect, design-gap): no tool path moves a task
+  `in-review → done` (task output upserts can't change a task past entry;
+  item reaching `done` leaves tasks `in-review`). With F-29, cross-item
+  task deps on `done` never satisfy. Needs a decision: review-stage task
+  move via output map, cascade on item terminal, or flag `in-review`.
+  Gates T12; T4/T5 unaffected.
