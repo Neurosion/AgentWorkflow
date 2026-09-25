@@ -29,13 +29,15 @@ public sealed class WorkItem
         IEnumerable<KeyValuePair<SectionName, string>>? sections = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<TransitionRecord>? transitions = null,
-        IEnumerable<Decision>? decisions = null)
+        IEnumerable<Decision>? decisions = null,
+        int? priority = null)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Title = Require.NonBlank(title, nameof(title));
         State = state ?? throw new ArgumentNullException(nameof(state));
         Lease = lease;
         MalformedLease = malformedLease;
+        Priority = priority;
         Tags = ValueList<string>.From(tags ?? []);
         _relations = [.. relations ?? []];
         _tasks = [.. tasks ?? []];
@@ -62,6 +64,9 @@ public sealed class WorkItem
 
     // Raw store value when the lease shape is unreadable; Lease is then null (claimable).
     public string? MalformedLease { get; private set; }
+
+    // Lower claims first; unset sorts last. Read-only: set in the store, not by agents.
+    public int? Priority { get; }
 
     public IReadOnlyList<string> Tags { get; }
 

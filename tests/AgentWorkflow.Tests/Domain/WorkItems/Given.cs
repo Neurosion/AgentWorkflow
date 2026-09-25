@@ -13,8 +13,10 @@ internal static class Given
     public static readonly StateName InReview = new("in-review");
     public static readonly Lease ItemLease = new(new ActorId("architect-1"), Now.AddHours(1));
 
-    public static PipelineTask Task(string id, Lease? lease = null) =>
-        new(new TaskId(id), $"Task {id}", Backlog, new FileScope(["src/**"]), [], lease);
+    public static readonly WorkItemId ItemId = new("AGENTWF-US-001");
+
+    public static PipelineTask Task(string id, Lease? lease = null, IEnumerable<TaskDependency>? dependsOn = null) =>
+        new(new TaskId(id), $"Task {id}", Backlog, new FileScope(["src/**"]), [.. dependsOn ?? []], lease);
 
     public static Decision Asked(string question, string? answer = null) =>
         answer is null
@@ -28,9 +30,10 @@ internal static class Given
         IEnumerable<Relation>? relations = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<Decision>? decisions = null,
-        string? malformedLease = null) =>
+        string? malformedLease = null,
+        int? priority = null) =>
         new(
-            new WorkItemId("AGENTWF-US-001"),
+            ItemId,
             "Build it",
             new StateName("architected"),
             lease: lease,
@@ -39,5 +42,6 @@ internal static class Given
             flags: flags,
             relations: relations,
             activities: activities,
-            decisions: decisions);
+            decisions: decisions,
+            priority: priority);
 }
