@@ -1,7 +1,7 @@
 ---
 id: AGENTWF-US-001
 title: Build C# stdio MCP workflow-enforcement server over normalized work-item stores
-status: architected
+status: test-planned
 owner: ""
 blocked: "no"
 tags:
@@ -429,7 +429,8 @@ File scope
   `Microsoft.Extensions.FileSystemGlobbing`, in-memory match). Ordinal,
   case-sensitive: a case mismatch blocks, never allows.
 - The server holds no repo root: the hook converts the edited path to be
-  relative to `git rev-parse --show-toplevel` of its cwd, so worktrees work.
+  relative to the nearest `.git` ancestor of its realpath'd cwd, so worktrees
+  work (F-18).
 - Entry points:
   - MCP tool `check_file_scope(item, task, path)`.
   - CLI verb `hook pre-tool-use --actor <id>` (the Claude Code hook
@@ -669,19 +670,19 @@ Obsidian.
 | UC | Test cases |
 |---|---|
 | UC-1 query via one abstraction | TP-45, TP-46, TP-73, TP-80 |
-| UC-2 claim next for role | TP-100, TP-101, TP-102 |
+| UC-2 claim next for role | TP-100, TP-101, TP-102, TP-104 |
 | UC-3 stage context only | TP-74, TP-81 |
-| UC-4 submit → only legal next state | TP-30–TP-32, TP-108, TP-109, TP-141 |
-| UC-5 raise_flag / ask_decision always out | TP-14, TP-41, TP-112, TP-113 (F-16) |
+| UC-4 submit → only legal next state | TP-30–TP-32, TP-42, TP-108, TP-109, TP-117, TP-141 |
+| UC-5 raise_flag / ask_decision always out | TP-14, TP-27, TP-41, TP-44, TP-112, TP-113, TP-119 |
 | UC-6 compare-and-swap writes | TP-62, TP-91, TP-107, TP-140, TP-146 |
-| UC-7 status vs activity outcomes | TP-15, TP-36, TP-83, TP-117 (F-15) |
-| UC-8 workflow in config | TP-20–TP-26, TP-50–TP-56 |
+| UC-7 status vs activity outcomes | TP-15, TP-36, TP-42, TP-83, TP-117, TP-118 |
+| UC-8 workflow in config | TP-20–TP-28, TP-50–TP-56 |
 | UC-9 generic ports | TP-45, TP-47, TP-73 |
-| UC-10 typed relations canonical | TP-18, TP-71, TP-72, TP-95 (write path: F-15) |
+| UC-10 typed relations canonical | TP-18, TP-42, TP-71, TP-72, TP-95, TP-117 |
 | UC-11 transition timestamps | TP-11, TP-109 |
 | UC-12 one ready task per agent | TP-37, TP-38, TP-102–TP-107, TP-146 |
 | UC-13 human answer_decision | TP-12, TP-34, TP-114, TP-115, TP-144 |
-| UC-14 file edits vs task scope | TP-120–TP-128, TP-130, TP-145 |
+| UC-14 file edits vs task scope | TP-120–TP-134, TP-145 |
 
 ### Traceability — acceptance criteria
 
@@ -691,12 +692,12 @@ Obsidian.
 | Q2 `get_context` = projection only | TP-74, TP-81 |
 | Q3 prose id → `references` | TP-71 |
 | Q4 typed relation round-trip, frontmatter wikilink | TP-72, TP-95 |
-| E1 `claim_next` entry state, no live lease, token-checked | TP-100, TP-101, TP-107 |
-| E2 failing submit → every reason, nothing written | TP-30, TP-53, TP-108 |
-| E3 valid submit → single next state + record, one write | TP-11, TP-109, TP-141 |
+| E1 `claim_next` entry state, no live lease, token-checked | TP-100, TP-101, TP-104, TP-107 |
+| E2 failing submit → every reason, nothing written | TP-30, TP-42, TP-53, TP-108 |
+| E3 valid submit → single next state + record, one write | TP-11, TP-109, TP-117, TP-141 |
 | E4 tools listed per role | TP-84, TP-85, TP-87 |
-| E5 raise_flag/ask_decision always permitted; ask parks | TP-14, TP-41, TP-112, TP-113 (F-16) |
-| E6 unreachable persisted state → reconcile flag | TP-35, TP-82, TP-92, TP-142, TP-147 (F-17) |
+| E5 raise_flag/ask_decision always permitted; ask parks | TP-14, TP-27, TP-41, TP-44, TP-112, TP-113, TP-119 |
+| E6 unreachable persisted state → reconcile flag | TP-35, TP-43, TP-76, TP-82, TP-92, TP-119, TP-142, TP-147 |
 | E7 undeclared status rejected by definition lookup | TP-21, TP-56, TP-116 |
 | C1 readiness rules | TP-37, TP-38 |
 | C2 exactly one task, priority then order, one write | TP-16, TP-102 |
@@ -711,12 +712,12 @@ Obsidian.
 | D2 `answer_decision` hidden + `role-denied` for agents | TP-84, TP-115, TP-143 |
 | D3 not parked → rejected, nothing written | TP-13, TP-115 |
 | S1 scope = repo-relative globs | TP-04 |
-| S2 in-scope path allowed | TP-120, TP-126 |
-| S3 out-of-scope blocked, reason names path + scope | TP-120, TP-145 |
-| S4 escaping path blocked before glob | TP-121, TP-125, TP-128 |
-| S5 no scope / no claim → `no-file-scope` | TP-123, TP-126, TP-145 |
-| S6 server unreachable/error → hook blocks | TP-126, TP-130 (F-18) |
-| V1 derived `reviewed`/`needs-revision`, not persisted/settable | TP-17, TP-36, TP-83, TP-117 (F-15) |
+| S2 in-scope path allowed | TP-120, TP-126, TP-134 |
+| S3 out-of-scope blocked, reason names path + scope | TP-120, TP-126, TP-145 |
+| S4 escaping path blocked before glob | TP-121, TP-125, TP-128, TP-131–TP-134 |
+| S5 no scope / no claim → `no-file-scope` | TP-123, TP-126, TP-127, TP-145 |
+| S6 server unreachable/error → hook blocks | TP-126, TP-129, TP-130 |
+| V1 derived `reviewed`/`needs-revision`, not persisted/settable | TP-17, TP-36, TP-83, TP-117, TP-118 |
 | P1 PATCH + `ifMatch`, never PUT (fitness) | TP-60, TP-61 |
 | P2 stale token → `PreconditionFailed`, no change, no retry | TP-62, TP-91, TP-140 |
 | X1 five projects in `.slnx` | TP-66 |
@@ -734,7 +735,7 @@ T2 — primitives
 
 T3 — `WorkItem`
 - [ ] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; no change carries the whole note.
-- [ ] TP-11 [T3] `ApplyTransition` sets state + appends `{from,to,role,actor,at=now}` in one `PendingChanges`.
+- [ ] TP-11 [T3] `ApplyTransition` sets state + appends `{from,to,role,actor,at=now}` in one `PendingChanges`; `ApplyTaskTransition` sets task status + appends a record with `task` set.
 - [ ] TP-12 [T3] `AnswerDecision` fills answer/by/at on the last unanswered decision only; earlier decisions unchanged.
 - [ ] TP-13 [T3] `AnswerDecision` with no pending decision → `Failed`, zero changes.
 - [ ] TP-14 [T3] `RaiseFlag` appends flag with next free `F-N`; no state/lease change recorded.
@@ -749,8 +750,10 @@ T4 — `WorkflowDefinition`
 - [ ] TP-22 [T4] Same (from, trigger, role) without distinguishing `when` → load fails.
 - [ ] TP-23 [T4] Park: 0 or 2 park states; exit not `answer`; target not `ReturnToOrigin`; agent role on `answer` → each fails.
 - [ ] TP-24 [T4] `TaskStates` "at or past" by position; unknown task status → not at/past.
-- [ ] TP-25 [T4] Boundaries: duplicate state names fail; empty states fail; minimal valid (one stage + park) loads.
+- [ ] TP-25 [T4] Boundaries: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one stage + park) loads.
 - [ ] TP-26 [T4] Derived rule on undeclared state/activity → load fails.
+- [ ] TP-27 [T4] Declared `ask` transition → load fails; `Create` synthesizes exactly one `ask` per stage state → park, role = that stage's role; none from park, terminal or non-stage states.
+- [ ] TP-28 [T4] Output map: `relations` listing `references` → load fails; task-stage entry/submit/threshold not in `TaskStates` → load fails.
 
 T5 — policy
 - [ ] TP-30 [T5] `Evaluate` with wrong role + foreign live lease + 2 failing guards → all 4 violations.
@@ -764,7 +767,10 @@ T5 — policy
 - [ ] TP-38 [T5] Foreign expired task lease → ready.
 - [ ] TP-39 [T5] `AllTasksAtGuard`: all at target pass; one below fails; 0 tasks fails (no vacuous pass).
 - [ ] TP-40 [T5] `SectionsPresent`/`FieldsPresent`: missing, empty, whitespace-only → fail.
-- [ ] TP-41 [T5] `PermittedTriggers` = triggers `Evaluate` would accept (sans output); excludes `answer` for agents.
+- [ ] TP-41 [T5] `PermittedTriggers` = triggers `Evaluate` would accept (sans output); includes `ask` only for the lease holder in a stage state; excludes `answer` for agents.
+- [ ] TP-42 [T5] `OutputApplier`: `sections` → `ReplaceSection`; `activities` → `AppendActivity` (task-scoped on task stage); `relations` → `SetRelations` replacing only that kind; `tasks` → `UpsertTask` by id. Undeclared part or disallowed kind → `schema-invalid`; task past entry status → `rejected`; all violations accumulated, zero commands on failure.
+- [ ] TP-43 [T5] `Reconcile` severity: blocking (`undeclared-state`/`unreachable-state`) for undeclared task status, task last `to` ≠ task status, illegal task `from → to`, parked with last decision answered, not parked with unanswered decision. Empty history at `initial` → clean; empty history elsewhere → `untracked-history` warning only.
+- [ ] TP-44 [T5] `Evaluate(ask)`: item stage needs own item lease; task stage needs own task lease on the item; own expired unstolen passes; none/foreign → `lease-held`; parked or terminal → `illegal-transition`.
 
 T6 — ports
 - [ ] TP-45 [T6] `IsSatisfiedBy` per node, nested And/Or/Not; empty And = true, empty Or = false.
@@ -772,7 +778,7 @@ T6 — ports
 - [ ] TP-47 [T6] Multi-hop `RelationTo` / aggregation → `not-supported`.
 
 T7 — definition adapter
-- [ ] TP-50 [T7] Sample `kanban.workflow.yaml` loads; states, park, human `answer`, derived rules match the vault pipeline.
+- [ ] TP-50 [T7] Sample `kanban.workflow.yaml` loads; states, park, human `answer`, derived rules match the vault pipeline; no declared `ask`, synthesized asks present per stage.
 - [ ] TP-51 [T7] Schema rejects unknown key, missing required key, wrong type; error carries YAML path.
 - [ ] TP-52 [T7] Unknown guard name or unresolvable/uncompilable `SchemaRef` → load fails (fail fast).
 - [ ] TP-53 [T7] `OutputSchemaGuard`: invalid output → `schema-invalid` with every schema error; valid → pass.
@@ -797,13 +803,14 @@ T9 — reader
 - [ ] TP-73 [T9] `JsonLogicTranslator` per supported node; unsupported → `not-supported`, zero HTTP calls.
 - [ ] TP-74 [T9] `GetSectionsAsync` returns only requested headings (with subheadings); missing heading → absent, not error.
 - [ ] TP-75 [T9] Malformed frontmatter (see fuzz) → `Failed`/reconcile, never unhandled exception.
+- [ ] TP-76 [T9] Item or task `lease` missing owner, missing expiry, or bad timestamp → no lease + reconcile warning; well-formed lease read as-is (hand edits undetectable, pinned).
 
 T10 — read path
 - [ ] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported(field)`, never `[]`.
 - [ ] TP-81 [T10] `get_context` returns exactly projection sections; unknown item/stage → `not-found`.
-- [ ] TP-82 [T10] `get_work_item` carries `reconcile` violations.
+- [ ] TP-82 [T10] `get_work_item` carries `reconcile` violations with severity (blocking and warning).
 - [ ] TP-83 [T10] `get_derived_state` returns rule names from definition.
-- [ ] TP-84 [T10] Role → tools map for sample roles (architect, qa, dev, reviewers, human) matches expected lists; `answer_decision` human only; `check_file_scope` task-stage roles only.
+- [ ] TP-84 [T10] Role → tools map computed from the sample definition (architect, qa, dev, reviewers, human): `claim_next` iff role owns a stage; `submit` iff on a transition; `answer_decision` human only; `check_file_scope` task-stage roles only.
 - [ ] TP-85 [T10] CallTool for unlisted tool → `role-denied`; reader substitute `DidNotReceive`.
 - [ ] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
 - [ ] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
@@ -820,40 +827,48 @@ T11 — writer
 - [ ] TP-97 [T11] Flag/section text containing `\n## X` or `\n- **F-99** (...)` cannot create a heading or forge a flag bullet.
 
 T12 — enforcement
-- [ ] TP-100 [T12] Item-stage claim: only entry-state items without foreign live lease; lease `(actor, now + duration)`; one save.
+- [ ] TP-100 [T12] Item-stage claim: only entry-state items without foreign live lease; lease `(actor, now + duration)`; no state change; one save.
 - [ ] TP-101 [T12] `claim_next(role)` ≠ session role → `role-denied`, nothing written.
 - [ ] TP-102 [T12] Task claim order: priority asc, unset last, then id, then task order; role with several stages tries definition order.
 - [ ] TP-103 [T12] Result `{item, task, fileScope, leaseExpires}`; `task` null for item stages.
-- [ ] TP-104 [T12] Re-claim with own live or own expired (unstolen) lease → same task, expiry refreshed, no second lease.
-- [ ] TP-105 [T12] Own lease stolen → next claim gets a different ready task or `no-ready-task`.
+- [ ] TP-104 [T12] Re-claim (item or task stage) with own live or own expired unstolen lease → same unit, expiry refreshed, no second lease; parked held item not returned.
+- [ ] TP-105 [T12] Own lease stolen → next claim gets a different ready unit or `no-ready-task`.
 - [ ] TP-106 [T12] No ready task → `no-ready-task` listing every candidate + reasons; writer substitute `DidNotReceive`.
 - [ ] TP-107 [T12] Save 412 on claim → `precondition-failed`, no retry, nothing assigned.
 - [ ] TP-108 [T12] Submit failing schema + guard + lease → all reasons; zero saves.
 - [ ] TP-109 [T12] Valid submit → one save: new state + record with `at` from `TimeProvider`.
-- [ ] TP-110 [T12] Task submit → task at submit target, lease cleared, same save; last task also fires `tasks-complete` in that save; non-last leaves item state.
+- [ ] TP-110 [T12] Task submit → task at submit target, lease cleared, task transition record, same save; last task also fires `tasks-complete` in that save; non-last leaves item state.
 - [ ] TP-111 [T12] Task submit with no held task → rejected, zero saves.
 - [ ] TP-112 [T12] `raise_flag` succeeds in every state (incl. park, terminal) without a lease; no state/lease change.
-- [ ] TP-113 [T12] `ask_decision` from every non-terminal stage state → park + decision, one save (F-16).
-- [ ] TP-114 [T12] Human `answer_decision` → answer/by/at, pre-ask state, transition record, one save.
+- [ ] TP-113 [T12] `ask_decision` by lease holder from every stage state (item and task stage) → park + decision + transition, one save, leases unchanged; non-holder → `lease-held`; parked/terminal → `illegal-transition`; zero saves on reject.
+- [ ] TP-114 [T12] Human `answer_decision` → answer/by/at, pre-ask state, transition record, one save, leases unchanged; holder's next `claim_next` returns the item; once its lease expires, another actor can claim it.
 - [ ] TP-115 [T12] `answer_decision` as agent → `role-denied`; on non-parked item → `illegal-transition`; zero saves both.
 - [ ] TP-116 [T12] No tool path can persist a state absent from the definition.
-- [ ] TP-117 [T12] Review submit (clean/findings) records the activity so `get_derived_state` reflects it (blocked: F-15).
+- [ ] TP-117 [T12] Accepted submit applies the output map in the same save (sections, activities, relations, tasks); review clean/findings → `get_derived_state` shows `reviewed`/`needs-revision`; rejected submit applies nothing.
+- [ ] TP-118 [T12] Stage with `resolves: [review-pass]`: accepted submit resolves unresolved findings (task-scoped on task stage) in the same save; `needs-revision` clears; other kinds and other tasks untouched.
+- [ ] TP-119 [T12] Blocking reconcile: `claim_next`, `submit`, `ask_decision` rejected with the reconcile violations, zero saves; `raise_flag`, `answer_decision` still accepted. Warning-only (`untracked-history`, malformed lease) blocks nothing; first transition on an untracked item → next read clean.
 
-T13 — file scope
+T13 — file scope (policy; hook verb tests in `T/Mcp/Cli/`)
 - [ ] TP-120 [T13] Match → allow; no match → `out-of-scope`, message has path + every scope glob.
 - [ ] TP-121 [T13] `../x`, `/etc/x`, `C:\x`, `C:x`, `\\srv\s\x`, `a/../../x` → `path-outside-root`; `a/./b/../c` → `a/c` then matched.
 - [ ] TP-122 [T13] `\` → `/` before matching; `a//b` collapses.
 - [ ] TP-123 [T13] Empty scope, no claim, other holder, own expired → `no-file-scope`.
 - [ ] TP-124 [T13] Case mismatch → `out-of-scope`.
 - [ ] TP-125 [T13] `IGlobMatcher` substitute never receives a path with `..`, `.`, `\` or a leading `/`.
-- [ ] TP-126 [T13] CLI: allow → exit 0; block → exit 2 + reason on stderr; no claim → 2 `no-file-scope`; store fault → non-zero, never 0.
-- [ ] TP-127 [T13] CLI resolves claimed task from live lease owner; actor holding >1 task lease → block, not first-match.
+- [ ] TP-126 [T13] Hook verb: allow → exit 0; out-of-scope, no claim (`no-file-scope`), store fault, any exception → exit 2 + reason on stderr. No test path yields any other exit code.
+- [ ] TP-127 [T13] Hook verb resolves claimed task from live lease owner = `--actor`; actor holding >1 task lease → exit 2, not first-match.
 - [ ] TP-128 [T13] Empty path, `.`, `/`, trailing `/`, NUL char → blocked.
+- [ ] TP-129 [T13] Stdin: empty, malformed JSON, missing `tool_input.file_path` or `cwd` → exit 2.
+- [ ] TP-130 [T13] Store slower than `HookOptions.Timeout` → exit 2 within timeout + bounded margin.
+- [ ] TP-131 [T13] Root = nearest ancestor of `cwd` with `.git` dir, or `.git` file (worktree); cwd in subdir works; no `.git` ancestor → exit 2; root reached via a symlinked cwd relativizes against its realpath.
+- [ ] TP-132 [T13] Symlinked file and symlinked dir inside repo → target outside → `path-outside-root`, exit 2; symlink to in-repo target → scope checked against the real target path; link chains resolved.
+- [ ] TP-133 [T13] New file: parent realpathed; new nested dirs: deepest existing ancestor realpathed, rest appended; new file under a symlinked dir pointing outside → exit 2.
+- [ ] TP-134 [T13] Relative `file_path` resolved against `cwd`; absolute inside root → relativized, allowed if in scope; absolute outside → exit 2. Symlink tests skip only when the OS denies link creation.
 
-T14 — client samples (test home: F-18)
-- [ ] TP-130 [T14] Hook blocks on missing binary, non-zero exit, timeout.
-- [ ] TP-131 [T14] Hook relativizes against `git rev-parse --show-toplevel` from a worktree; path outside toplevel → block.
-- [ ] TP-132 [T14] Every role entry passes `--role` + `--actor`; vault Write/Edit deny present.
+T14 — client samples
+- [ ] TP-135 [T14] Every role entry (agent roles + `human`) passes `--role` + `--actor`; vault Write/Edit deny covers the vault path.
+- [ ] TP-136 [T14] PreToolUse matcher covers every edit tool and runs `hook pre-tool-use --actor`; sample hook timeout > `HookOptions.Timeout` default.
+- [ ] TP-137 [T14] README states the spawn-failure residual (review check, not automated).
 
 T15 — integration (fake Obsidian handler)
 - [ ] TP-140 [T15] Stale token: no write, note byte-identical.
@@ -861,7 +876,7 @@ T15 — integration (fake Obsidian handler)
 - [ ] TP-142 [T15] Torn write → reconcile annotation on next read.
 - [ ] TP-143 [T15] Agent role: `answer_decision` hidden and rejected.
 - [ ] TP-144 [T15] Ask → answer returns to pre-ask state (from `in-review`).
-- [ ] TP-145 [T15] CLI blocks out-of-scope, unclaimed and `..` edits.
+- [ ] TP-145 [T15] Hook verb blocks out-of-scope, unclaimed and `..` edits (exit 2).
 - [ ] TP-146 [T15] Two concurrent task claims → one lease; loser `precondition-failed`.
 - [ ] TP-147 [T15] Human hand-sets `status: reviewed` → read returns `undeclared-state` reconcile; next submit rejected.
 - [ ] TP-148 [T15] Claim, claim again, submit → same task twice, then released.
@@ -869,16 +884,16 @@ T15 — integration (fake Obsidian handler)
 ### Non-functional goals
 
 Boundaries
-- Lease `now == expires`; priority unset/tied; 0/1/many tasks, candidates, decisions, transitions; empty scope/section/spec.
+- Lease `now == expires`; priority unset/tied; 0/1/many tasks, candidates, decisions, transitions; empty scope/section/spec/output map part.
 
 Negative paths
 - Every `ViolationCode` produced by at least one test; every rejecting path asserts zero saves (writer substitute `DidNotReceive`).
 
 Idempotency / re-entry
-- Task re-claim → same task (TP-104, TP-148). Item-stage re-claim: unspecified (F-16).
+- Re-claim → same unit, item or task (TP-104, TP-148).
 - `answer_decision` twice → second `illegal-transition`. Replayed submit with old token → `precondition-failed`.
 - `raise_flag` twice → two flags (not idempotent by design; pinned).
-- Reads never write (reader-only paths assert no PATCH).
+- Reads never write, including reconcile (reader-only paths assert no PATCH).
 
 Concurrency (fake handler with versioned note, 412 on stale; `Task.WhenAll` + barrier, 100 iterations)
 - Same-task claim race → exactly one lease.
@@ -891,11 +906,11 @@ Fuzz (seeded-random xUnit theories, seed in test name; invariant: `Failed`/viola
 - YAML definition loader: key drop/dup, wrong types, deep nesting, anchor/alias expansion bomb, custom tags (`!!python/object`), BOM, tabs, CRLF, non-UTF-8, oversized file.
 - Frontmatter/note parsing: missing or unterminated fence, `---` in body, duplicate keys, `lease`/`tasks` wrong shape, wikilink variants, bare ids, headings in code fences, setext and duplicate headings.
 - Path normalization/glob: generated from {`a`, `.`, `..`, `/`, `\`, `:`, `C:`, `~`, `%2e%2e`, NUL, trailing dot/space, unicode dot lookalikes}. Invariant: result is `path-outside-root`, or a normalized path with no `.`/`..` segment, not rooted; allow ⇒ glob matches the normalized path. `%2e%2e` stays literal.
-- Symlink inside repo pointing outside: owner unspecified (F-18).
+- Hook stdin: truncated/oversized JSON, wrong types, extra fields → exit 2 or a valid decision, never exit ≠ 0/2.
 
 Reconcile of human edits (annotated on read, never auto-fixed, never persisted by a read)
-- Status → undeclared value; status → declared but unreachable from last `to`; transitions hand-deleted; last `to` ≠ status.
-- Not covered by `Reconcile` design (F-17): empty history on existing items, hand-edited `lease`, task `status`, decision answered without transition.
+- Status → undeclared value; status → declared but unreachable from last `to`; transitions hand-deleted; last `to` ≠ status; task status same set; decision answered/unanswered vs park mismatch; malformed lease.
+- Out of scope (pinned): well-formed hand-edited `lease`.
 
 ## Tasks
 
@@ -1095,3 +1110,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `hook pre-tool-use` verb: realpath + root check client-side, exit 2 on
   any failure, tested in T13. T14 tests the sample config; the
   spawn-failure residual is documented.
+- **F-19** (resolved, qa, data-discrepancy): Technical Direction › File scope
+  says the hook relativizes against `git rev-parse --show-toplevel`; the
+  F-18 bullet below it says nearest `.git` ancestor + realpath. Test plan
+  pins the latter (TP-131). Resolved: stale line replaced.
