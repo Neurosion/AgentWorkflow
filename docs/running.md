@@ -64,7 +64,10 @@ Build once (`dotnet build src/AgentWorkflow.Mcp -c Release`), then point each en
 }
 ```
 
-Sample roles: `business-analyst`, `architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`, `human`. Each lists only its permitted tools; tools: read (`get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`) for every role; `claim_next`, `raise_flag`, `ask_decision` for agent roles; `answer_decision` for `human`; `submit` for any role with a legal move. `submit` takes an optional `trigger`; without it the server infers the move only when unambiguous, else `ambiguous-transition`.
+Sample roles: `business-analyst`, `architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`, `human`. Each lists only its permitted tools; tools: read (`get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `get_workflow`) for every role; `claim_next`, `raise_flag`, `ask_decision` for agent roles; `answer_decision` for `human`; `submit` for any role with a legal move. `submit` takes an optional `trigger`; without it the server infers the move only when unambiguous, else `ambiguous-transition`.
+
+- `workflow_state(item_id?, from?, to?)`: one item's position, lease, moves + blockers, children, history; or store-wide counts, leases, transitions in range (scan capped by `Reporting:MaxItems`, default 1000; `truncated: true` past it).
+- `get_workflow(type?, format?)`: loaded definition as `json` (default) or one Mermaid `stateDiagram-v2` per type.
 
 ## Claude Code samples
 

@@ -5,6 +5,7 @@ using AgentWorkflow.Application.Enforcement.Assignment;
 using AgentWorkflow.Application.Enforcement.Decisions;
 using AgentWorkflow.Application.Enforcement.Flags;
 using AgentWorkflow.Application.Reading;
+using AgentWorkflow.Application.Reporting;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
@@ -20,6 +21,7 @@ using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
 using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
 using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
+using AgentWorkflow.Mcp.Tools.Reporting;
 using AgentWorkflow.Mcp.Tools.Scoping;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +36,7 @@ public static class ServerComposition
     public const string ObsidianSection = "Obsidian";
     public const string ObsidianReadingSection = "ObsidianReading";
     public const string LegacyReadingSection = "LegacyReading";
+    public const string ReportingSection = "Reporting";
     public const string WorkflowSection = "Workflow";
     public const string HierarchySection = "Hierarchy";
 
@@ -78,9 +81,16 @@ public static class ServerComposition
         services.AddSingleton<AskDecision>();
         services.AddSingleton<AnswerDecision>();
         services.AddSingleton<Assign>();
+        services.AddOptions<ReportingOptions>().Bind(config.GetSection(ReportingSection))
+            .Validate(o => o.MaxItems >= 1, $"{ReportingSection}:{nameof(ReportingOptions.MaxItems)} must be at least 1.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<ReportingOptions>>().Value);
+        services.AddSingleton<GetWorkflowState>();
+        services.AddSingleton<GetWorkflow>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
+            .WithTools<ReportTools>()
             .WithTools<ClaimTools>()
             .WithTools<FlagTools>()
             .WithTools<DecisionTools>()
