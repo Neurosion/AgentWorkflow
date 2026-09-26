@@ -9,6 +9,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 public class WorkItemNoteMapperTests
 {
     private static readonly WorkItemId Id = new("AW-US-1-T2");
+    private static readonly IReadOnlySet<RelationKind> Readable = NoteKeys.ReadableRelations(["supersedes"]);
     private static readonly DateTimeOffset Nine = new(2026, 9, 26, 9, 0, 0, TimeSpan.Zero);
 
     private static (WorkItem Item, StoreReport Store) Map(string markdown, params WorkItemId[] children)
@@ -16,7 +17,7 @@ public class WorkItemNoteMapperTests
         var findings = new StoreFindings();
         var note = MarkdownNote.Parse(markdown);
         var type = note.Get(NoteKeys.Type) is YamlScalarNode { Value: { Length: > 0 } t } ? new ItemTypeName(t) : new ItemTypeName("story");
-        var item = WorkItemNoteMapper.Map(Id, type, note, children, findings);
+        var item = WorkItemNoteMapper.Map(Id, type, note, children, Readable, findings);
         return (item, findings.ToReport());
     }
 
@@ -128,13 +129,28 @@ public class WorkItemNoteMapperTests
         store.ShouldBe(StoreReport.Empty);
     }
 
+    // Link-valued keys the definition doesn't declare (up, related, ...) belong to other vault tooling.
     [Fact]
-    public void Custom_relation_kind_is_read_from_a_link_valued_key()
+    public void Only_stored_and_declared_relation_kinds_are_read()
     {
-        var (item, _) = Map(Notes.Typed("story", "backlog", "supersedes: \"[[WI-075]]\"\nrepo: AgentWorkflow"));
+        var (item, store) = Map(Notes.Typed("story", "backlog", "supersedes: \"[[WI-075]]\"\nup: \"[[WI-1]]\"\nrelated: [\"[[WI-2]]\"]\nrepo: AgentWorkflow"));
 
         item.Relations.ShouldBe([new Relation(new RelationKind("supersedes"), new WorkItemId("WI-075"))]);
+        store.ShouldBe(StoreReport.Empty);
     }
+
+    [Fact]
+    public void Declared_relation_that_names_no_link_is_blocking() =>
+        SingleBlocking(Map(Notes.Typed("story", "backlog", "supersedes: WI-075")).Store, ViolationCode.MalformedNote).Message.ShouldContain("supersedes");
+
+    [Theory]
+    [InlineData("child")]
+    [InlineData("parent")]
+    [InlineData("references")]
+    [InlineData("status")]
+    [InlineData(" ")]
+    public void Hierarchy_references_reserved_and_invalid_kinds_are_never_readable(string kind) =>
+        NoteKeys.ReadableRelations([kind]).ShouldBe(NoteKeys.StoredRelations, ignoreOrder: true);
 
     [Fact]
     public void Prose_references_are_deduped_and_skip_self_typed_ids_and_code()

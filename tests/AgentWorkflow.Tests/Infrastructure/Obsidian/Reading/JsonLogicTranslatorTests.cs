@@ -23,29 +23,64 @@ public class JsonLogicTranslatorTests
 
     private static SectionMatches Plan() => SectionMatches.Create(new SectionName("Plan"), "x").ShouldBeOfType<Outcome<SectionMatches>.Ok>().Value;
 
+    private const string ParentTask = """{"or":[{"in":["task",{"var":"frontmatter.parent"}]},{"some":[{"var":"frontmatter.parent"},{"in":["task",{"var":""}]}]}]}""";
+
     [Theory]
-    [InlineData("type", """{"==":[{"var":"frontmatter.type"},"task"]}""")]
-    [InlineData("status", """{"==":[{"var":"frontmatter.status"},"task"]}""")]
-    [InlineData("title", """{"==":[{"var":"frontmatter.title"},"task"]}""")]
-    [InlineData("owner", """{"==":[{"var":"frontmatter.lease.owner"},"task"]}""")]
-    [InlineData("parent", """{"in":["task",{"var":"frontmatter.parent"}]}""")]
-    [InlineData("id", """{"==":[{"var":"path"},"work items/task.md"]}""")]
+    [InlineData("type", """{"===":[{"var":"frontmatter.type"},"task"]}""")]
+    [InlineData("status", """{"===":[{"var":"frontmatter.status"},"task"]}""")]
+    [InlineData("title", """{"or":[{"===":[{"var":"frontmatter.title"},"task"]},{"===":[{"var":"path"},"work items/task.md"]}]}""")]
+    [InlineData("owner", """{"===":[{"var":"frontmatter.lease.owner"},"task"]}""")]
+    [InlineData("parent", ParentTask)]
+    [InlineData("id", """{"===":[{"var":"path"},"work items/task.md"]}""")]
     [InlineData("priority", "true")]
     public void Field_equality_translates_per_field(string field, string expected) =>
         Json(new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), "task")).ShouldBe(expected);
 
+    // YAML resolves these to non-strings (or the mapper substitutes them), so a strict match could miss the item.
+    [Theory]
+    [InlineData("status", "true")]
+    [InlineData("status", "Yes")]
+    [InlineData("status", "off")]
+    [InlineData("status", "null")]
+    [InlineData("status", "12")]
+    [InlineData("status", "-1")]
+    [InlineData("status", ".inf")]
+    [InlineData("status", "2026-01-01")]
+    [InlineData("status", " ")]
+    [InlineData("status", "missing-status")]
+    [InlineData("type", "missing-type")]
+    [InlineData("owner", "1")]
+    public void Values_yaml_may_not_keep_as_text_match_everything(string field, string value)
+    {
+        var equals = new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), value);
+
+        Json(equals).ShouldBe("true");
+        Json(new Not<WorkItem>(equals)).ShouldBe("true");
+    }
+
+    // Owner is read only from a well-formed lease; title falls back to the id. Neither negates exactly.
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("title")]
+    public void Not_over_owner_or_title_matches_everything(string field) =>
+        Json(new Not<WorkItem>(new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), "dev-1"))).ShouldBe("true");
+
     [Fact]
     public void Membership_is_an_or_of_equalities() =>
         Json(new FieldIn<WorkItem>(WorkItemFields.Status, ["a", "b"]))
-            .ShouldBe("""{"or":[{"==":[{"var":"frontmatter.status"},"a"]},{"==":[{"var":"frontmatter.status"},"b"]}]}""");
+            .ShouldBe("""{"or":[{"===":[{"var":"frontmatter.status"},"a"]},{"===":[{"var":"frontmatter.status"},"b"]}]}""");
 
     [Fact]
-    public void Child_of_matches_parent_link_variants() =>
-        Json(WorkItemQuery.ChildOf(new WorkItemId("AW-1"))).ShouldBe("""{"in":["AW-1",{"var":"frontmatter.parent"}]}""");
+    public void Child_of_matches_parent_link_variants_as_text_or_list() =>
+        Json(WorkItemQuery.ChildOf(new WorkItemId("task"))).ShouldBe(ParentTask);
 
     [Fact]
-    public void Tag_contains_uses_the_tags_array() =>
-        Json(new TagContains("mcp")).ShouldBe("""{"in":["mcp",{"var":"tags"}]}""");
+    public void Tag_contains_reads_frontmatter_tags_like_the_mapper() =>
+        Json(new TagContains("mcp")).ShouldBe("""{"in":["mcp",{"var":"frontmatter.tags"}]}""");
+
+    [Fact]
+    public void Tag_yaml_may_not_keep_as_text_matches_everything() =>
+        Json(new TagContains("1")).ShouldBe("true");
 
     [Fact]
     public void Stored_relation_matches_list_or_scalar_links() =>
@@ -63,7 +98,7 @@ public class JsonLogicTranslatorTests
             new Not<WorkItem>(new FieldEquals<WorkItem>(WorkItemFields.Status, "done")),
             new And<WorkItem>(new FieldEquals<WorkItem>(WorkItemFields.Type, "flag")));
 
-        Json(spec).ShouldBe("""{"or":[{"!":{"==":[{"var":"frontmatter.status"},"done"]}},{"and":[{"==":[{"var":"frontmatter.type"},"flag"]}]}]}""");
+        Json(spec).ShouldBe("""{"or":[{"!":{"===":[{"var":"frontmatter.status"},"done"]}},{"and":[{"===":[{"var":"frontmatter.type"},"flag"]}]}]}""");
     }
 
     // Negating an over-matching node would under-match, so it widens to everything.
@@ -88,7 +123,7 @@ public class JsonLogicTranslatorTests
 
         var node = JsonNode.Parse(Json(new FieldEquals<WorkItem>(WorkItemFields.Status, hostile)))!;
 
-        node["=="]![1]!.GetValue<string>().ShouldBe(hostile);
+        node["==="]![1]!.GetValue<string>().ShouldBe(hostile);
     }
 
     [Fact]

@@ -6,17 +6,25 @@ using AgentWorkflow.Domain.WorkItems;
 
 namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
 
-// Spec → plugin JsonLogic pre-filter over {frontmatter, tags, path}. The pre-filter may over-match, never
+// Spec → plugin JsonLogic pre-filter over {frontmatter, path}. The pre-filter may over-match, never
 // under-match; the reader re-checks every result with IsSatisfiedBy. Values enter only as JSON literals.
 public sealed partial class JsonLogicTranslator(ProviderCapabilities capabilities, string notesFolder)
 {
-    private static readonly Dictionary<string, string> Scalars = new(StringComparer.Ordinal)
+    // Exact only where the mapper reads the frontmatter text verbatim. Owner needs a well-formed lease and
+    // a missing title reads as the id, so negating either could drop a match.
+    private static readonly Dictionary<string, (string Path, bool Exact)> Scalars = new(StringComparer.Ordinal)
     {
-        [WorkItemFields.Type.Name] = $"frontmatter.{NoteKeys.Type}",
-        [WorkItemFields.Status.Name] = $"frontmatter.{NoteKeys.Status}",
-        [WorkItemFields.Title.Name] = $"frontmatter.{NoteKeys.Title}",
-        [WorkItemFields.Owner.Name] = $"frontmatter.{NoteKeys.Lease}.{NoteKeys.Owner}",
+        [WorkItemFields.Type.Name] = ($"frontmatter.{NoteKeys.Type}", true),
+        [WorkItemFields.Status.Name] = ($"frontmatter.{NoteKeys.Status}", true),
+        [WorkItemFields.Title.Name] = ($"frontmatter.{NoteKeys.Title}", false),
+        [WorkItemFields.Owner.Name] = ($"frontmatter.{NoteKeys.Lease}.{NoteKeys.Owner}", false),
     };
+
+    // The mapper substitutes these when the note has no readable value.
+    private static readonly HashSet<string> Sentinels = new(StringComparer.Ordinal) { WorkItemNoteMapper.MissingState.Value, NoteAssembler.MissingType.Value };
+
+    // Plain YAML words that resolve to booleans or null (1.2 core and 1.1).
+    private static readonly HashSet<string> Keywords = new(StringComparer.OrdinalIgnoreCase) { "y", "n", "yes", "no", "on", "off", "true", "false", "null" };
 
     // Legacy notes: no `type`, so their items are found by this search instead of the translated one.
     public static JsonNode LegacyNotes { get; } = Not(Var($"frontmatter.{NoteKeys.Type}"));
@@ -46,7 +54,7 @@ public sealed partial class JsonLogicTranslator(ProviderCapabilities capabilitie
     {
         FieldEquals<WorkItem> f => Field(f.Field.Name, [f.Value]),
         FieldIn<WorkItem> f => Field(f.Field.Name, f.Values),
-        TagContains t => (Op("in", JsonValue.Create(t.Tag), Var("tags")), false),
+        TagContains t => (IsText(t.Tag) ? Op("in", JsonValue.Create(t.Tag), Var($"frontmatter.{NoteKeys.Tags}")) : Any, false),
         And<WorkItem> a => Combine("and", a.Children, true, unknown),
         Or<WorkItem> o => Combine("or", o.Children, false, unknown),
         Not<WorkItem> n => Node(n.Child, unknown) is (var child, true) ? (Not(child), true) : (Any, false),
@@ -68,36 +76,43 @@ public sealed partial class JsonLogicTranslator(ProviderCapabilities capabilitie
 
     private (JsonNode, bool) Field(string field, IReadOnlyList<string> values)
     {
-        if (Scalars.TryGetValue(field, out var path))
+        if (Scalars.TryGetValue(field, out var scalar))
         {
-            return (AnyOf(values.Select(v => Op("==", Var(path), JsonValue.Create(v)))), true);
+            return values.Any(v => !IsText(v) || Sentinels.Contains(v))
+                ? (Any, false)
+                : (AnyOf(values.Select(v => field == WorkItemFields.Title.Name ? Op("or", StrictEquals(scalar.Path, v), PathEquals(v)) : StrictEquals(scalar.Path, v))), scalar.Exact);
         }
 
         if (field == WorkItemFields.Id.Name)
         {
-            return (AnyOf(values.Select(v => Op("==", Var("path"), JsonValue.Create(Wikilink.TryId(v) is { } id ? NotePaths.PathOf(id, notesFolder) : v)))), true);
+            return (AnyOf(values.Select(PathEquals)), true);
         }
 
-        // Stored as "[[id]]" with alias/heading variants: substring over-matches, never misses.
-        return field == WorkItemFields.Parent.Name
-            ? (AnyOf(values.Select(v => Op("in", JsonValue.Create(v), Var($"frontmatter.{NoteKeys.Parent}")))), false)
-            : (Any, false);
+        return field == WorkItemFields.Parent.Name ? (AnyOf(values.Select(v => Links(NoteKeys.Parent, v))), false) : (Any, false);
     }
 
-    private static JsonNode Relation(RelationTo relation)
-    {
-        if (relation.Kind == RelationKind.References || !PlainKey().IsMatch(relation.Kind.Value))
-        {
-            return Any;
-        }
+    // Anything else YAML may resolve to a number, boolean, null or date, which never equals the mapper's text.
+    private static bool IsText(string value) =>
+        value.Length > 0 && !char.IsWhiteSpace(value[0]) && !char.IsWhiteSpace(value[^1])
+        && value[0] is not ('-' or '+' or '.' or '~' or (>= '0' and <= '9')) && !Keywords.Contains(value);
 
-        var path = $"frontmatter.{relation.Kind.Value}";
-        var target = relation.Target.Value;
+    private static JsonNode Relation(RelationTo relation) =>
+        relation.Kind == RelationKind.References || !PlainKey().IsMatch(relation.Kind.Value) ? Any : Links(relation.Kind.Value, relation.Target.Value);
+
+    // A link or list of links; substring so "[[id|alias]]" variants over-match rather than miss.
+    private static JsonNode Links(string key, string target)
+    {
+        var path = $"frontmatter.{key}";
         return Op(
             "or",
             Op("in", JsonValue.Create(target), Var(path)),
             Op("some", Var(path), Op("in", JsonValue.Create(target), Var(""))));
     }
+
+    private JsonNode PathEquals(string id) =>
+        Op("===", Var("path"), JsonValue.Create(Wikilink.TryId(id) is { } parsed ? NotePaths.PathOf(parsed, notesFolder) : id));
+
+    private static JsonNode StrictEquals(string path, string value) => Op("===", Var(path), JsonValue.Create(value));
 
     private static (JsonNode, bool) Unknown(ISpecification<WorkItem> spec, List<Violation> unknown)
     {

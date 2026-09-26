@@ -53,4 +53,17 @@ public static class NoteKeys
     // Relation kinds stored as frontmatter lists; references and the hierarchy are derived on read.
     public static IReadOnlyList<RelationKind> StoredRelations { get; } =
         [.. RelationKind.WellKnown.Where(k => !k.IsHierarchy && k != RelationKind.References)];
+
+    // Stored kinds plus declared custom ones that can be frontmatter lists.
+    public static IReadOnlySet<RelationKind> ReadableRelations(IEnumerable<string> declared)
+    {
+        ArgumentNullException.ThrowIfNull(declared);
+        return declared
+            .Where(k => !Reserved.Contains(k))
+            .Select(k => RelationKind.Create(k) is Outcome<RelationKind>.Ok { Value: var kind } ? kind : null)
+            .OfType<RelationKind>()
+            .Where(k => !k.IsHierarchy && k != RelationKind.References)
+            .Concat(StoredRelations)
+            .ToHashSet();
+    }
 }

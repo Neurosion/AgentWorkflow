@@ -60,6 +60,13 @@ public sealed partial class LegacyNoteParser(LegacyReadingOptions options)
         return ChildSuffix().Match(child.Value) is { Success: true } m ? Wikilink.TryId(m.Groups["parent"].Value) : null;
     }
 
+    public static bool CanEmbed(WorkItemId parent, string child)
+    {
+        ArgumentNullException.ThrowIfNull(parent);
+        ArgumentNullException.ThrowIfNull(child);
+        return child.StartsWith(parent.Value + "-", StringComparison.Ordinal) && child.Length > parent.Value.Length + 1;
+    }
+
     public ItemTypeName? TypeOf(WorkItemId id)
     {
         ArgumentNullException.ThrowIfNull(id);
@@ -167,9 +174,7 @@ public sealed partial class LegacyNoteParser(LegacyReadingOptions options)
             sections: [KeyValuePair.Create(new SectionName(DescriptionSection), string.Join('\n', bullet))]);
 
     private static WorkItemId? ChildId(WorkItemId parent, string text) =>
-        text.Trim() is var trimmed && trimmed.StartsWith(parent.Value + "-", StringComparison.Ordinal) && trimmed.Length > parent.Value.Length + 1
-            ? Wikilink.TryId(trimmed)
-            : null;
+        text.Trim() is var trimmed && CanEmbed(parent, trimmed) ? Wikilink.TryId(trimmed) : null;
 
     private static string? Field(Regex field, string head, IEnumerable<string> segments) =>
         field.Match(head) is { Success: true } inHead
