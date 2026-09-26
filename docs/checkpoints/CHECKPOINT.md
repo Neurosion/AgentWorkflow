@@ -11,7 +11,7 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2475 tests green at 9d4302f
   - **T10 code+security review** of 9e0803e. Orchestrator notes: read tools for all
     roles accepted; consider `store-unavailable` instead of `internal-error` when the
     vault is unreachable; check hosted-service load race.
-  - **T7 dev**: F-52 (no output-schema guard on obsolete/cancelled, any role) + F-51
+  - T7 dev done (49f4198, merged); T7 re-review pending (check removed story review-pass derived rules).
     sample review children (config only; TP-50, 58, 262, 350–356). Then T7 re-review.
 - Next (M2): T18 id allocator → T11 writer (F-9 live check, local) → T12 ∥ T17.
   Architect first: F-56 generic transition effects (supersedes F-55), F-50 assignee.
