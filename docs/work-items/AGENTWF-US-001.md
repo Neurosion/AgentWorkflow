@@ -121,7 +121,8 @@ passed; F-40–F-42 non-blocking.
   declares in my context, so that I see direction and plan without reading
   the whole parent.
 - As the maintainer, I want a transition to declare effects that set
-  fields on the item or its related items from expressions, so that
+  built-in fields (state, assignee, priority) on the item or its related
+  items from expressions, so that
   process rules (e.g. re-review all on revision) are configuration, not
   server code (F-56).
 - As a human, I want to assign an item to a role, by hand in the store or
@@ -332,12 +333,39 @@ Transition effects (F-56)
   applied, then each matching target's fields are set to the evaluated
   values in the same submit, targets before the item (child-first,
   item-last); a selector matching no item is a no-op.
-- Given an effect that sets `status` on a target, then the value must be a
-  state declared by that target's type, and the server writes that
-  target's transition record; the effect itself never writes it.
+- Given an effect, then it sets only built-in fields: `status`,
+  `assignee`, `priority`; `id`, `type`, `parent` are readable in
+  expressions, never settable (custom fields deferred, F-58).
+- Given an effect setting `status` on a target, when applied, then the
+  target moves only through a declared transition `current → value` whose
+  roles include `effect`, and the server writes that target's transition
+  record (trigger, cause = triggering item); the effect never writes it.
+- Given an effect setting a literal `status`, when loaded, then for every
+  filtered type and selected state an `effect` transition to that value
+  exists, else load fails naming effect, type and state.
+- Given an effect-evaluated `status` with no declared `effect` transition
+  from the target's current state, when submitted, then the submit is
+  rejected naming target and field, and nothing is written.
+- Given a transition out of a terminal state, when loaded, then its roles
+  must be exactly `[effect]`, else load fails; no agent or human submit
+  leaves a terminal state (F-58).
+- Given a transition whose roles include `effect`, when loaded, then it
+  declares no effects and no `when`, else load fails; no stage owns
+  `effect`.
+- Given an effect target leased by another agent, when the effect
+  applies, then it is written and its lease released; the holder's next
+  write on it fails with an error naming the lost lease, and it must
+  re-claim (F-58).
 - Given an effect assigning lease/owner/lease-expiry, transition history,
-  or any field the target's type doesn't declare, when loaded, then load
-  fails naming the effect and field.
+  or any other non-settable field, when loaded, then load fails naming
+  the effect and field.
+- Given an effect with target `self`, when loaded, then it may not set
+  `status` or filter by type/state, else load fails.
+- Given two effects setting the same target field to different values,
+  when submitted, then the submit is rejected and nothing is written.
+- Given a planned submit where any target, the item, or a parent would
+  end in a state its gates block, then the submit is rejected and nothing
+  is written.
 - Given an effect naming an undeclared type, state class or field, an
   expression that doesn't parse, or an operator outside the allowlist
   (initially: variable reference, literals, if, comparisons, and/or), when
@@ -345,9 +373,16 @@ Transition effects (F-56)
 - Given an effect whose value evaluates to a type the field doesn't accept
   (e.g. an undeclared state), when submitted, then the submit is rejected
   with that reason and nothing is written.
-- Given a target write that fails during a submit (e.g. stale token), then
-  the caller gets that failure naming the target, and nothing on the item
-  (state, transition record, output, lease release) is written.
+- Given a submit with several effect targets where a later target write
+  fails (e.g. stale token), then the caller gets that failure naming the
+  failing target and listing targets already written; those targets stay
+  written; nothing on the triggering item (state, transition record,
+  output, lease release) is written.
+- Given targets written by an effect whose triggering item was not
+  committed, when reconcile runs, then it reports `uncommitted-effect`
+  per such target, naming target and cause item.
+- Given a partially applied submit, when re-submitted, then only targets
+  still matching the effect's filters change (moved targets are skipped).
 - Given the server, then no process-specific effect exists in code (fitness
   test: effect behavior is only what the definition declares).
 
