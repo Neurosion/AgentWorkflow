@@ -39,7 +39,8 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
             ?? throw new InvalidOperationException("The definition root deserialized to null.");
         var (schemas, schemaViolations) = StageSchemas.Compile(dto, tree, baseDirectory);
         var guards = new GuardResolver(schemas);
-        var mapped = new DefinitionMapper(tree, guards, current.DefaultLeaseDuration).Map(dto);
+        var expressions = new JsonLogicExpressionCompiler(current.ExpressionOperators ?? JsonLogicExpressionCompiler.Supported);
+        var mapped = new DefinitionMapper(tree, guards, expressions, current.DefaultLeaseDuration).Map(dto);
 
         return (schemaViolations, mapped) switch
         {

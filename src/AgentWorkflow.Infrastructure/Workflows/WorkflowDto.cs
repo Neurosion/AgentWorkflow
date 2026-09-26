@@ -71,6 +71,21 @@ internal sealed class TransitionDto
     public Dictionary<string, JsonElement>? When { get; init; }
 
     public List<GuardDto> Guards { get; init; } = [];
+
+    public List<EffectDto> Effects { get; init; } = [];
+}
+
+internal sealed class EffectDto
+{
+    public string Target { get; init; } = "";
+
+    [JsonConverter(typeof(NamesConverter))]
+    public IReadOnlyList<string> Types { get; init; } = [];
+
+    public SelectorDto? States { get; init; }
+
+    // Field → expression; field names are checked by the Domain so errors name the effect.
+    public Dictionary<string, JsonElement> Set { get; init; } = [];
 }
 
 internal sealed class GuardDto
