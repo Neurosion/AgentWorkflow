@@ -320,9 +320,16 @@ Derived state
   test the item's activities or its direct children's types and states.
 
 Persistence / concurrency
-- Given any write, when it reaches Obsidian, then it is a `PATCH` with
-  `targetType`/`target`/`operation` and a real `ifMatch`, never a
-  whole-file `PUT` (enforced by fitness test).
+- Given an edit to an existing item, when written, then it is a
+  token-checked partial update; no write ever replaces a whole note.
+- Given a create for an id that already exists, when written, then it
+  fails `already-exists` and the existing note is unchanged (no overwrite,
+  no append).
+- Given any delete, then it targets only a temp note the server itself
+  created; item notes are never deleted.
+- Given the Obsidian adapter, then (fitness test) it never sends `PUT`;
+  edits are `PATCH` with `targetType`/`target`/`operation` and a real
+  `ifMatch`; `POST`/`MOVE` occur only in create; `DELETE` only on temp paths.
 - Given a stale concurrency token, when writing, then the write fails with
   `PreconditionFailed`, nothing changes, and there is no automatic retry.
 
@@ -1435,6 +1442,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   first micro-migrates, second fails step 1 (`precondition-failed`) —
   contra AC Types and hierarchy 6 ("both succeed"). Needs a legacy
   carve-out or accepted residual. Non-blocking.
-- **F-39** (open, qa, scope-question): AC Persistence 1 says every
+- **F-39** (resolved, qa, scope-question): AC Persistence 1 says every
   Obsidian write is a `PATCH`; F-35 (user-approved) adds POST temp +
   MOVE + DELETE temp for create. AC wording stale; reword. Non-blocking.
+  Resolved: business-analyst split P1 into P1-P4 (edit = token-checked
+  partial update; create-if-absent → `already-exists`; delete temp only;
+  Obsidian verb fitness). Traceability row P1 → P1-P4 is qa's.
