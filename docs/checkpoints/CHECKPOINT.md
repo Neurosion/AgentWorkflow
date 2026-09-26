@@ -8,10 +8,7 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 962 tests green at 0559920.
 - Done: T0, T1, T2, T3, T4, T5, T6, T8.
 - In progress (lost with session; restart from here):
   - T5 done (890da2c, reviewed clean).
-  - **T9** Obsidian reader: partial work saved as `docs/checkpoints/T9-wip.patch`
-    (base 66736ee; `git apply --3way` onto head, then finish). Reader
-    contract: extra parent values → `parent` relations; accept
-    `aw-create-nonce`; suffixes ASCII letters, case-insensitive unique.
+  - T9 merged (435cd60), in review.
   - Spec synced (7fc12bd): TD, T5/T9/T10 entries updated; new task T19
     (unify `ReconcileReport`/`StoreReport`, after T9). qa still to apply
     the Test Plan amend list (TP-06/37/41/235/89 + new lines) noted by the
