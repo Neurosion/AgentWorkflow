@@ -548,7 +548,8 @@ Parts
   `needs-revision` = findings any-in `non-terminal` (open, fixed or
   parked), or latest review-pass `findings` unresolved. A `fixed` finding
   thus reads `needs-revision` until verified/wont-fix (AC Derived 1:
-  "non-terminal").
+  "non-terminal"). The YAML above shows the model; the sample's story
+  review flow is Review children (F-51).
 - Reserved names: triggers `ask`, `answer`; role `rollup` (fires advance
   rules).
 - Schema shape (schema-design specialty): scalar-or-list union for `child`,
@@ -994,14 +995,88 @@ writer. Any save to a legacy note or one of its embedded children:
 - YAML adapter; `workflow.schema.json` (embedded) validates on load; path
   from `IOptionsMonitor<WorkflowOptions>`.
 - Sample `samples/kanban.workflow.yaml`: story (vault pipeline states),
-  task, finding, flag; pairs story→task, story→finding, task→finding,
-  *→flag; story review `child-items`, task review `activity-records`;
-  gates and advance as above (F-33 via gates; class selectors, F-36/F-37);
-  per-type `awaiting-human` park with a `human` `answer` (flag: stageless,
-  no park); `reviewed`/`needs-revision` rules;
+  task, finding, flag, one review type per reviewer role (`code-review`,
+  `security-review`; Review children); pairs story→{task, finding,
+  code-review, security-review}, each review type→finding, task→finding,
+  *→flag; review types `child-items`, task review `activity-records`;
+  gates and advances as above + Review children (F-33 via gates; class
+  selectors, F-36/F-37); per-type `awaiting-human` park with a `human`
+  `answer` (flag: stageless, no park); `reviewed`/`needs-revision` rules;
   per-stage schemas under `samples/schemas/`.
 - Mermaid export: one state diagram per type + one type-hierarchy graph.
 - Tracker-native definitions later; legal moves = tracker ∩ ours.
+
+### Review children (F-51)
+
+No Domain change: sample config over existing output maps,
+`parent-states`, gates, advances, derived rules (T7). A stage has one
+role, so one review type per reviewer role fixes the reviewer.
+
+- Review type (sample: `code-review` `CR`, `security-review` `SR`; bodies
+  identical except `id-suffix` and stage `role`; the reader rejects YAML
+  aliases, so bodies are duplicated):
+  - states: `pending` (initial), `changes-requested`, `{passed: terminal,
+    satisfies-dependencies}`, `{obsolete: terminal}`, `awaiting-human`
+    (park).
+  - stage `pending`: role = the reviewer, `parent-states: in-review`,
+    `parent-projection: [Acceptance Criteria]`, `review: {feedback:
+    child-items}`, `output-schema: schemas/review-pending.json` (replaces
+    `story-in-review.json`).
+  - transitions: `pending → passed` (`approved`, reviewer, `when: clean`);
+    `pending → changes-requested` (`changes-requested`, reviewer, `when:
+    findings`); `changes-requested → pending` (`findings-resolved`,
+    `rollup`); `[pending, changes-requested] → obsolete` (reviewers,
+    architect, human); `answer`.
+- Creation: the architect's `defined` submit declares one child per review
+  type beside tasks (`output.children: [task, code-review,
+  security-review]`; `story-defined.json` requires each). Gate per review
+  type `{parent: story, to: test-planned, child: <type>, all-in: pending,
+  min: 1}` rejects a plan missing one. `parent-states: in-review` keeps
+  them unclaimable until the story enters review. No submit enters story
+  review (`tasks-complete` is a rollup), so literal create-on-entry needs
+  a Domain change (alternative below).
+- Parallel: each review child = own note, token, lease; reviewers claim
+  and submit independently.
+- Findings: children of the review item (`child-items` creates under the
+  item the stage acts on). `parent` is the link; no extra relation. Per
+  review finding set drives re-review.
+- Finding type (sample): `open` (stage dev, no parent projection: parent
+  = review, no sections) → `fixed` (terminal, satisfies both) by dev;
+  `open → wont-fix` (terminal) by human. `verified` and the `fixed`
+  code-reviewer stage dropped: verification = the owning reviewer's
+  re-review (a code reviewer verifying security findings is wrong-role).
+- Rejection → dev: `findings` → review `changes-requested` + N finding
+  children, dev-claimable at once. Story stays `in-review`, derived
+  `needs-revision`. Story `in-review` stage and its reviewer transitions
+  (`review-passed`, `changes-requested`) removed.
+- Re-review = reopen, not fresh: advance per review type `{child: finding,
+  states: {class: terminal}, parent: <type>, trigger: findings-resolved}`
+  returns it to `pending` once all its findings are terminal; the same
+  role re-claims. Old findings stay terminal, so a later round's findings
+  gate alone. Fresh children would need round scoping in every rule.
+  Passed reviews are not rerun (Decide).
+- Gates: per review type `{parent: <type>, to: passed, child: finding,
+  all-in: {class: terminal}}`; story → `done` + `{child: [code-review,
+  security-review], all-in: {class: satisfies-dependencies}}`; F-33 gate
+  child list + review types.
+- Story derived: `reviewed` = `in-review` ∧ each review type all-in
+  `{class: satisfies-dependencies}`; `needs-revision` + one rule per review
+  type (any-in `changes-requested`). Existing finding rules stay (direct
+  story findings: hand-made, legacy).
+- `in-review → done` stays human `approved` (pipeline: human confirms);
+  the gate enforces all reviews passed.
+- Task review unchanged (code-reviewer, `activity-records`);
+  `security-reviewer` dropped from task `changes-requested` (security
+  review is per story).
+- Add a reviewer: copy the type; add it to pairs, architect output +
+  schema, `test-planned` gate, advance, `passed` gate, derived rule +
+  `reviewed` condition, `done`/F-33 gate lists.
+- Alternative (Decide; new Domain task after T5, before T17, M2):
+  `SpawnRule(ParentType, State, ChildTypes)` under `rollups.spawns`; a
+  transition entering `State` from another state (not `answer`) plans one
+  `ChildDraft` per type (title `<type> <parent id>`, `Origin(op,
+  State)`); T17 applies it on submit and rollup paths. Drops the
+  architect output/schema and `test-planned` gate per reviewer.
 
 ### Rejected alternatives
 
@@ -1024,6 +1099,9 @@ writer. Any save to a legacy note or one of its embedded children:
 ### Open decisions
 
 - None. Gates: F-9 (before T11), F-10 (before T14).
+- F-51 product calls with James (Review children): review children
+  declared at planning vs spawned on entry (Domain); passed reviews not
+  rerun after another review's fixes.
 
 ### Technical tests (key)
 
@@ -1100,6 +1178,31 @@ F-45 — qa to add / amend Test Plan lines
   further POST/MOVE/PATCH; TP-160/163 "t1" → latest chained token.
 - [T15] per T15 F-45 bullet. Drop any line expecting reconcile to flag an
   overwritten note (no nonce reconcile check).
+
+F-51 — qa to add / amend Test Plan lines (Review children)
+- [T7] amend TP-50: + `code-review`, `security-review`; pairs
+  story→each, each→finding; no story review stage; review `pending`
+  stage `child-items`, `parent-states: in-review`.
+- [T7] amend TP-58: story → `done` rejected per review child not `passed`
+  (named); non-terminal finding = `open`, `awaiting-human`; `test-planned`
+  with 0 of either review type rejected (`Min`); F-33 incl. review types.
+- [T7] amend TP-262: finding dev stage none; review stage Acceptance
+  Criteria.
+- [T7] add: review `pending → passed|changes-requested` by its own role
+  only; `changes-requested → pending` by `rollup` only; advance
+  `findings-resolved` per review type; `passed` gated by findings
+  terminal; `story-defined.json` without a review type → `schema-invalid`.
+- [T12] add: review child not claimable while story ≠ `in-review` (reason
+  names parent state); code- and security-review claimed concurrently →
+  both leased.
+- [T17] add: review with 2 findings; one `fixed` → no fire; both → review
+  `pending` (one advance, `rollup`); round-2 findings gate alone.
+- [T17] add: one review `findings` → story `needs-revision`, other review
+  unaffected; human `done` with a review not `passed` → `rollup-blocked`
+  naming it; both `passed` → accepted.
+- [T15] amend TP-300: review child with 3 findings → 3 notes under it; one
+  `fixed`; rest + activity byte-identical. TP-302: story → `done` with a
+  review not `passed` rejected. TP-184: `fixed, verified` → `fixed`.
 
 T5 decisions — qa to add / amend Test Plan lines
 - [T5] amend TP-37: via `WorkflowPolicy.CheckReadiness`; wrong state,
@@ -1758,6 +1861,13 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     obsolete); reuse T9's shared YAML pre-scan guard (depth/size/complex
     keys) and catch deep-nesting JSON conversion; keep `output-schema`
     paths inside the definitions folder.
+  - F-51 (config only; no new deps): sample + schemas per Technical
+    Direction › Review children: `code-review`/`security-review` types,
+    pairs, finding type (`fixed` terminal, no `verified`), story review
+    stage/transitions removed, gates/advances/derived rules;
+    `schemas/review-pending.json` replaces `story-in-review.json`;
+    `story-defined.json` requires each review type child. Update
+    `SampleDefinitionTests`.
 - **AGENTWF-US-001-T8**: Obsidian transport. status: done (Rev 6 create path, F-43/F-44, review fixes reviewed clean incl. security) (reopened Rev 6, create path merged c427723; reopened again for F-43/F-44; prior reopens reviewed clean incl. security).
   - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
     DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
@@ -1781,7 +1891,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     temp DELETE); `permanent` DELETE for temp notes if the F-9 live check
     confirms support (trash pile-up), else keep plain DELETE; reword overstated nonce comments
     (`CreateNonce.cs:83-84`) to detection only.
-- **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
+- **AGENTWF-US-001-T9**: Obsidian reader. status: done (reviewed clean incl. security, after 3 revision rounds).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
     `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
     before note GET; `SearchHit.Filename` re-validated (F-27); hits not
@@ -1884,6 +1994,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     feedback modes, uncommitted-child result, lease release),
     `RollupAdvance` (post-commit re-read, fire, `unfired-rollup` on fail);
     `submit` tool.
+  - F-51: no new code path; review children exercise generic submit +
+    advance (finding commit → review `findings-resolved`). Tests per
+    Technical Direction › F-51 qa lines.
   - scope: `A/Enforcement/Submitting/**`, `A/Enforcement/Rollups/**`,
     `M/Tools/Enforcement/Submitting/**`,
     `T/Application/Enforcement/{Submitting,Rollups}/**`.
@@ -2175,14 +2288,21 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   items). `claim_next(role)` prefers items assigned to that role; other
   roles skip them. Named actors deferred. Needs UC/AC (BA), design + task
   (architect); M2 alongside T12.
-- **F-51** (open, user → architect, design-gap): two reviewer roles
+- **F-51** (resolved, user → architect, design-gap): two reviewer roles
   (code + security) on `in-review`; a stage has one role. User decision
   2026-09-26: review child items — entering review creates one `review`
   child per reviewer role; each is claimed/passed independently; a rollup
   gate advances the parent when all reviews are clean. Architect: define
   the `review` type, creation trigger, gate, how findings attach (to the
   review child or the reviewed item), and update the sample kanban.
+  Resolved 2026-09-26 (architect): type per reviewer, declared at planning, findings under the review, reopen via advance; config only (TD › Review children; T7, T17). Product calls in Open decisions.
 - **F-52** (resolved, orchestrator, design-gap): a stage's own role
   obsoleting/cancelling its item no longer needs the stage output: the
   output-schema guard is not attached to transitions whose target is
   terminal and not dependency-satisfying (obsolete/cancelled). T7.
+- **F-53** (open, architect, scope-question): F-51 sample vs ACs. AC
+  Review feedback 3 says findings go "under the reviewed item"; sample
+  review findings go under the review child (the item the review stage
+  acts on). AC Types (sample) lists story, task, finding, flag and "one
+  review stage in each feedback mode"; sample adds `code-review`,
+  `security-review` and pairs. BA to reword both (TD › Review children).
