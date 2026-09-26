@@ -27,6 +27,9 @@ public sealed class WorkflowDefinition
 
     public IReadOnlyList<ItemTypeDefinition> Types => _scope.Types;
 
+    // An agent is any role that owns a stage, in any type; every other role is human.
+    public IReadOnlySet<RoleName> AgentRoles => field ??= Types.SelectMany(t => t.Stages).Select(s => s.Role).ToHashSet();
+
     public ItemTypeName FlagType { get; }
 
     // Default feedback type for review stages without an explicit mode.

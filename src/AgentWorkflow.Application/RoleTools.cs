@@ -18,7 +18,7 @@ public static class RoleTools
             .ToHashSet();
     }
 
-    // Answer roles are humans: they answer parked items rather than raise flags or ask.
+    // Answer roles are humans: they answer parked items and assign work rather than raise flags or ask.
     // Read tools go to every role: answering a decision needs the item.
     public static IReadOnlySet<string> For(WorkflowDefinition def, RoleName role)
     {
@@ -34,7 +34,7 @@ public static class RoleTools
         var answers = transitions.Any(t => t.Trigger == WorkflowTriggers.Answer);
         var tools = new HashSet<string>(ToolNames.Read, StringComparer.Ordinal);
         Add(tools, !answers, ToolNames.RaiseFlag, ToolNames.AskDecision);
-        Add(tools, answers, ToolNames.AnswerDecision);
+        Add(tools, answers, ToolNames.AnswerDecision, ToolNames.Assign);
         Add(tools, owned.Count > 0, ToolNames.ClaimNext);
         Add(tools, transitions.Any(t => !DedicatedTriggers.Contains(t.Trigger)), ToolNames.Submit);
         Add(tools, owned.Any(t => t.HasFileScope), ToolNames.CheckFileScope);

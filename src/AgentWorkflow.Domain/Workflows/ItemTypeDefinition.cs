@@ -22,4 +22,7 @@ public sealed record ItemTypeDefinition(
     public bool IsDeclared(StateName name) => StateOf(name) is not null;
 
     public StageDefinition? StageAt(StateName state) => Stages.FirstOrDefault(s => s.State == state);
+
+    // F-50: only a role that could claim the item. Reserved roles never own a stage, so they never qualify.
+    public bool IsAssignable(RoleName role) => Stages.Any(s => s.Role == role);
 }

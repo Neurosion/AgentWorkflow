@@ -47,8 +47,17 @@ public static class OutputApplier
 
     private static void UnknownKeys(ItemTypeDefinition type, StageDefinition stage, StageOutput output, Plan plan)
     {
+        var known = KnownKeys(type, stage);
+        foreach (var key in output.Root.EnumerateObject().Select(p => p.Name).Where(k => !known.Contains(k)))
+        {
+            plan.Fail($"Output key '{key}' is not known to stage '{stage.State}'.", key);
+        }
+    }
+
+    public static IReadOnlySet<string> KnownKeys(ItemTypeDefinition type, StageDefinition stage)
+    {
         var leaving = type.Transitions.Where(t => t.From == stage.State).ToList();
-        var known = new HashSet<string>(StringComparer.Ordinal)
+        var known = new SortedSet<string>(StringComparer.Ordinal)
         {
             OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children,
         };
@@ -60,11 +69,7 @@ public static class OutputApplier
         known.UnionWith(stage.Output.Sections.Keys);
         known.UnionWith(leaving.Select(t => t.When?.Field).OfType<string>());
         known.UnionWith(leaving.SelectMany(t => t.Guards).Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args));
-
-        foreach (var key in output.Root.EnumerateObject().Select(p => p.Name).Where(k => !known.Contains(k)))
-        {
-            plan.Fail($"Output key '{key}' is not known to stage '{stage.State}'.", key);
-        }
+        return known;
     }
 
     // Before appends, so this submit's own activities are never resolved by it.

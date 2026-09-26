@@ -1,3 +1,5 @@
+using System.Net;
+using System.Security.Authentication;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
@@ -47,7 +49,7 @@ public class ObsidianWorkItemReaderTests
         var read = (await _vault.Reader().GetAsync(Id("AW-US-2"), Ct)).ShouldNotBeNull();
 
         read.Token.ShouldBe(new ConcurrencyToken("v7"));
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         read.Value.Relations.ShouldBe([new Relation(RelationKind.Child, Id("AW-US-2-T1"))]);
         var gets = _vault.Handler.Requests.Where(r => r.Method == HttpMethod.Get).ToList();
         gets[0].Headers["Accept"].ShouldContain("document-map");
@@ -168,7 +170,7 @@ public class ObsidianWorkItemReaderTests
         ]);
         var child = (await _vault.Reader().GetAsync(Id("AW-US-1-T1"), Ct)).ShouldNotBeNull();
         child.Value.State.ShouldBe(new StateName("done"));
-        child.Store.ShouldBe(StoreReport.Empty);
+        child.Store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Fact]
@@ -353,5 +355,28 @@ public class ObsidianWorkItemReaderTests
             SectionMatches.Create(new SectionName("Test Plan"), "TP").ShouldBeOfType<Outcome<SectionMatches>.Ok>().Value)).ShouldBeEmpty();
         capabilities.Check(SectionMatches.Create(new SectionName("Other"), "x").ShouldBeOfType<Outcome<SectionMatches>.Ok>().Value)
             .ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.NotSupported);
+    }
+    public static TheoryData<string> TransportFailures => ["refused", "dns", "tls", "timeout", "401", "403", "500"];
+
+    private static FakeObsidianHandler Failing(string failure) => new((_, _) => failure switch
+    {
+        "refused" => throw new HttpRequestException(HttpRequestError.ConnectionError, "Connection refused (obsidian.test:27124)"),
+        "dns" => throw new HttpRequestException(HttpRequestError.NameResolutionError, "No such host: obsidian.test"),
+        "tls" => throw new HttpRequestException("SSL failed", new AuthenticationException("Remote certificate rejected")),
+        "timeout" => throw new TimeoutException("Obsidian GET https://obsidian.test/vault/notes/AW-US-1.md exceeded 00:00:05."),
+        _ => System.Threading.Tasks.Task.FromResult(FakeObsidianHandler.Response((HttpStatusCode)int.Parse(failure, System.Globalization.CultureInfo.InvariantCulture))),
+    });
+
+    // The store being down is not a server bug: every read surfaces the Domain's store-unavailable exception, keeping the cause as inner.
+    [Theory]
+    [MemberData(nameof(TransportFailures))]
+    public async Task Transport_failure_on_any_read_is_store_unavailable(string failure)
+    {
+        var reader = _vault.Reader(Failing(failure));
+
+        (await Should.ThrowAsync<StoreUnavailableException>(() => reader.GetAsync(Id("AW-US-1"), Ct))).InnerException.ShouldNotBeNull();
+        await Should.ThrowAsync<StoreUnavailableException>(() => reader.GetSectionsAsync(Id("AW-US-1"), [new SectionName("Notes")], Ct));
+        await Should.ThrowAsync<StoreUnavailableException>(
+            async () => await reader.QueryAsync(new FieldEquals<WorkItem>(WorkItemFields.Status, "backlog"), Ct).ToListAsync(Ct));
     }
 }

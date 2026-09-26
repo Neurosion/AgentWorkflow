@@ -13,6 +13,9 @@ public static class ToolNames
     public const string AskDecision = "ask_decision";
     public const string CheckFileScope = "check_file_scope";
     public const string AnswerDecision = "answer_decision";
+    public const string Assign = "assign";
+    public const string WorkflowState = "workflow_state";
+    public const string GetWorkflow = "get_workflow";
 
-    public static IReadOnlyList<string> Read { get; } = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions];
+    public static IReadOnlyList<string> Read { get; } = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, GetWorkflow];
 }

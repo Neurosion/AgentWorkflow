@@ -1,4 +1,5 @@
 using AgentWorkflow.Domain.Primitives;
+using static AgentWorkflow.Domain.Workflows.Invalid;
 
 namespace AgentWorkflow.Domain.Workflows;
 
@@ -29,6 +30,9 @@ internal sealed class DefinitionScope
     public IEnumerable<ItemTypeDefinition> ParentsOf(ItemTypeName child) =>
         ChildRules.Where(r => r.Child == child).Select(r => Find(r.Parent)).OfType<ItemTypeDefinition>();
 
+    public IEnumerable<ItemTypeName> ChildrenOf(ItemTypeName parent) =>
+        ChildRules.Where(r => r.Parent == parent).Select(r => r.Child);
+
     public IEnumerable<Violation> Declared(ItemTypeName type, string what) =>
         Find(type) is null ? [Invalid.Type(type, what)] : [];
 
@@ -37,4 +41,25 @@ internal sealed class DefinitionScope
         Find(parent) is not null && Find(child) is not null && !IsAllowed(parent, child)
             ? [Invalid.Child(parent, child, what)]
             : [];
+
+    // A States selector can't span types; a Class that matches nothing in a type can never hold there.
+    public IEnumerable<Violation> Selector(StateSelector selector, IReadOnlyList<ItemTypeName> childTypes, string what)
+    {
+        var types = childTypes.Select(Find).OfType<ItemTypeDefinition>().ToList();
+        switch (selector)
+        {
+            case StateSelector.States when childTypes.Count != 1:
+                return [Rejected($"{what}: a states selector needs exactly one child type; use a class across types.", string.Join(",", childTypes))];
+            case StateSelector.States states when states.Names.Count == 0:
+                return [Rejected($"{what}: a states selector needs at least one state.", null)];
+            case StateSelector.States states:
+                return types.SelectMany(t => states.Names.Where(n => !t.IsDeclared(n)).Select(n => State(t, n, $"{what} selector state")));
+            case StateSelector.Class cls:
+                return types
+                    .Where(t => cls.Resolve(t).Count == 0)
+                    .Select(t => Rejected($"{what}: class '{cls.Of}' matches no state of type '{t.Name}'.", t.Name.Value));
+            default:
+                return [];
+        }
+    }
 }

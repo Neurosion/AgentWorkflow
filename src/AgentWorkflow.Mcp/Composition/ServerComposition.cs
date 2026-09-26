@@ -1,13 +1,28 @@
 using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Enforcement.Claiming;
+using AgentWorkflow.Application.Enforcement.Assignment;
+using AgentWorkflow.Application.Enforcement.Decisions;
+using AgentWorkflow.Application.Enforcement.Flags;
 using AgentWorkflow.Application.Reading;
+using AgentWorkflow.Application.Reporting;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
+using AgentWorkflow.Infrastructure.Obsidian.Writing;
 using AgentWorkflow.Infrastructure.Workflows;
+using AgentWorkflow.Mcp.Tools.Enforcement.Assignment;
+using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
+using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
+using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
+using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
+using AgentWorkflow.Mcp.Tools.Reporting;
+using AgentWorkflow.Mcp.Tools.Scoping;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -21,6 +36,7 @@ public static class ServerComposition
     public const string ObsidianSection = "Obsidian";
     public const string ObsidianReadingSection = "ObsidianReading";
     public const string LegacyReadingSection = "LegacyReading";
+    public const string ReportingSection = "Reporting";
     public const string WorkflowSection = "Workflow";
     public const string HierarchySection = "Hierarchy";
 
@@ -39,6 +55,9 @@ public static class ServerComposition
         services.AddSingleton(sp => new HierarchyOptions(sp.GetRequiredService<IOptions<HierarchySettings>>().Value.MaxDepth));
 
         AddObsidianReader(services, config);
+        services.AddChildIdAllocation(config);
+        services.AddSubmit(config);
+        services.AddFileScope(config);
 
         services.AddSingleton<YamlWorkflowDefinitionReader>();
         services.AddSingleton<WorkflowRuntime>();
@@ -47,15 +66,37 @@ public static class ServerComposition
         services.AddSingleton<IActorContext>(sp => sp.GetRequiredService<ActorContext>());
         services.AddHostedService<SessionStartup>();
 
+        // Sequential start is what keeps SessionStartup ahead of the transport; config (servicesStartConcurrently) must not undo it.
+        services.Configure<HostOptions>(o => o.ServicesStartConcurrently = false);
+
         services.AddSingleton<ItemContextLoader>();
         services.AddSingleton<GetWorkItem>();
         services.AddSingleton<QueryWorkItems>();
         services.AddSingleton<GetContext>();
         services.AddSingleton<GetDerivedState>();
         services.AddSingleton<ListPermittedActions>();
+        services.AddSingleton<ClaimNext>();
+        services.AddSingleton<RaiseFlag>();
+        services.AddSingleton<DecisionWrite>();
+        services.AddSingleton<AskDecision>();
+        services.AddSingleton<AnswerDecision>();
+        services.AddSingleton<Assign>();
+        services.AddOptions<ReportingOptions>().Bind(config.GetSection(ReportingSection))
+            .Validate(o => o.MaxItems >= 1, $"{ReportingSection}:{nameof(ReportingOptions.MaxItems)} must be at least 1.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => sp.GetRequiredService<IOptions<ReportingOptions>>().Value);
+        services.AddSingleton<GetWorkflowState>();
+        services.AddSingleton<GetWorkflow>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
+            .WithTools<ReportTools>()
+            .WithTools<ClaimTools>()
+            .WithTools<FlagTools>()
+            .WithTools<DecisionTools>()
+            .WithTools<SubmitTools>()
+            .WithTools<AssignTools>()
+            .WithTools<FileScopeTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(ToolAccess.Listed)
                 .AddCallToolFilter(ToolAccess.Contained)
@@ -89,6 +130,7 @@ public static class ServerComposition
         services.AddSingleton<TempNoteSweeper>();
         services.AddSingleton<ObsidianClient>();
         services.AddSingleton<IWorkItemReader, ObsidianWorkItemReader>();
+        services.AddSingleton<IWriter<WorkItemId, WorkItem>, ObsidianWorkItemWriter>();
     }
 
     private static IEnumerable<string> DeclaredRelationKinds(IWorkflowRuntime workflow) =>

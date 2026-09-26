@@ -1,10 +1,15 @@
+using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Infrastructure.Yaml;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
 namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
 
-public sealed record NoteSection(string Name, int Level, string Content);
+// Path: heading names from the top, the form the plugin's heading PATCH targets.
+public sealed record NoteSection(string Name, int Level, string Content, IReadOnlyList<string> Path)
+{
+    public IReadOnlyList<string> Path { get; init => field = ValueList<string>.From(value); } = ValueList<string>.From(Path);
+}
 
 // Frontmatter + body split and ATX sections. Problems are reported, never thrown: notes are hand-edited.
 public sealed class MarkdownNote
@@ -19,7 +24,7 @@ public sealed class MarkdownNote
         Frontmatter = frontmatter;
         Body = body;
         Problems = problems;
-        Sections = ParseSections(body);
+        (Sections, TitleHeading) = ParseSections(body);
     }
 
     public YamlMappingNode Frontmatter { get; }
@@ -27,6 +32,9 @@ public sealed class MarkdownNote
     public string Body { get; }
 
     public IReadOnlyList<NoteSection> Sections { get; }
+
+    // First H1; sections the note lacks are created under it.
+    public string? TitleHeading { get; }
 
     public IReadOnlyList<string> Problems { get; }
 
@@ -97,7 +105,7 @@ public sealed class MarkdownNote
     private static string? Guard(string yaml, ObsidianReadingOptions limits) =>
         YamlShape.Check(yaml, Subject, limits.MaxFrontmatterLength, limits.MaxFrontmatterDepth)?.Message;
 
-    private static List<NoteSection> ParseSections(string body)
+    private static (List<NoteSection> Sections, string? TitleHeading) ParseSections(string body)
     {
         var lines = body.Split('\n');
         var headings = new List<(int Line, int Level, string Name)>();
@@ -110,9 +118,13 @@ public sealed class MarkdownNote
         }
 
         var sections = new List<NoteSection>();
+        var parents = new List<(int Level, string Name)>();
         for (var i = 0; i < headings.Count; i++)
         {
             var (start, level, name) = headings[i];
+            parents.RemoveAll(p => p.Level >= level);
+            var path = parents.Select(p => p.Name).Append(name).ToList();
+            parents.Add((level, name));
             if (level < SectionLevel)
             {
                 continue;
@@ -120,10 +132,10 @@ public sealed class MarkdownNote
 
             var end = headings.Skip(i + 1).FirstOrDefault(h => h.Level <= level) is { Name: not null } next ? next.Line : lines.Length;
             var content = string.Join('\n', lines[(start + 1)..end]).Trim('\n').TrimEnd();
-            sections.Add(new(name, level, content));
+            sections.Add(new(name, level, content, path));
         }
 
-        return sections;
+        return (sections, headings.FirstOrDefault(h => h.Level < SectionLevel).Name);
     }
 
     // 1-6 '#', whitespace, text, optional closing '#'s after whitespace. Hand-rolled: the regex form

@@ -12,4 +12,7 @@ public sealed class WorkflowOptions
     public int MaxDefinitionLength { get; set; } = 1024 * 1024;
 
     public int MaxDefinitionDepth { get; set; } = 32;
+
+    // Effect expression operators; null = all the adapter supports. Nullable so binding replaces, not appends to, a default list.
+    public string[]? ExpressionOperators { get; set; }
 }

@@ -16,6 +16,7 @@ public sealed partial class JsonLogicTranslator(ProviderCapabilities capabilitie
     {
         [WorkItemFields.Type.Name] = ($"frontmatter.{NoteKeys.Type}", true),
         [WorkItemFields.Status.Name] = ($"frontmatter.{NoteKeys.Status}", true),
+        [WorkItemFields.Assignee.Name] = ($"frontmatter.{NoteKeys.Assignee}", true),
         [WorkItemFields.Title.Name] = ($"frontmatter.{NoteKeys.Title}", false),
         [WorkItemFields.Owner.Name] = ($"frontmatter.{NoteKeys.Lease}.{NoteKeys.Owner}", false),
     };

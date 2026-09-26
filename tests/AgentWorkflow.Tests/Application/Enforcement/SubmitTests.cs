@@ -1,0 +1,417 @@
+using System.Text.Json;
+using AgentWorkflow.Application;
+using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Enforcement.Claiming;
+using AgentWorkflow.Application.Enforcement.Submitting;
+using AgentWorkflow.Application.Ids;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
+using Microsoft.Extensions.Time.Testing;
+using NSubstitute;
+using Shouldly;
+using static AgentWorkflow.Tests.Application.Context.Items;
+
+namespace AgentWorkflow.Tests.Application.Enforcement;
+
+// Submit over the real Obsidian reader, writer and allocator against the fake vault: writes read back for real.
+public class SubmitTests
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+    private const string Story = "AW-US-1";
+
+    private readonly FakeVault _vault = new();
+    private readonly FakeTimeProvider _time = new(Now);
+    private IWorkflowRuntime _runtime = Sample();
+    private int _ops;
+
+    private static string Parent(string id) => $"parent: \"[[{id}]]\"";
+
+    private static string Leased(string owner) => $"lease:\n  owner: {owner}\n  expires: {Now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}";
+
+    private SubmitTests Note(string id, string type, string status, params string[] extra)
+    {
+        _vault.Add(id, Notes.Typed(type, status, string.Join('\n', extra)));
+        return this;
+    }
+
+    private Submit Submitter(string role, string actor, RollupOptions? rollups = null)
+    {
+        var ops = Substitute.For<IOperationIdSource>();
+        ops.Next().Returns(_ => new OperationId($"op-{++_ops}"));
+        var (reader, writer) = (_vault.Reader(), _vault.Writer());
+        return new Submit(
+            reader, HierarchyOptions.Default, writer,
+            new ChildIdReservation(_vault.Allocator(), new IdAllocationOptions { MaxAttempts = 1 }, _time, new Random(1)),
+            _runtime, ActorSession(role, actor), _time, ops,
+            new RollupCascade(reader, HierarchyOptions.Default, writer, _runtime, _time, rollups ?? RollupOptions.Default));
+    }
+
+    private Task<Outcome<SubmitView>> Run(string id, string role, string actor, string output = "{}", string? trigger = null, RollupOptions? rollups = null) =>
+        Submitter(role, actor, rollups).RunAsync(id, JsonSerializer.Deserialize<JsonElement>(output), trigger, Ct);
+
+    private async Task<WorkItem> Stored(string id) => (await _vault.Reader().GetAsync(new(id), Ct)).ShouldNotBeNull().Value;
+
+    private async Task Claim(string role, string actor)
+    {
+        var reader = _vault.Reader();
+        (await new ClaimNext(reader, _vault.Writer(), new ItemContextLoader(reader, HierarchyOptions.Default), _runtime, ActorSession(role, actor), _time)
+            .RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>();
+    }
+
+    private static SubmitView Ok(Outcome<SubmitView> outcome) =>
+        outcome.ShouldBeOfType<Outcome<SubmitView>.Ok>(outcome is Outcome<SubmitView>.Failed f ? string.Join("; ", f.Violations.Select(v => v.Message)) : null).Value;
+
+    private static IReadOnlyList<Violation> Failed(Outcome<SubmitView> outcome) =>
+        outcome.ShouldBeOfType<Outcome<SubmitView>.Failed>().Violations;
+
+    private string[] WrittenPaths() => [.. _vault.Writes.Select(w => Uri.UnescapeDataString(w.Uri.AbsolutePath)).Distinct()];
+
+    // TP-109, TP-110: one save of the task note; the parent is written only by an advance.
+    [Fact]
+    public async Task Task_submit_moves_the_task_releases_the_lease_and_leaves_the_story()
+    {
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"))
+            .Note("AW-US-1-T2", "task", "backlog", Parent(Story));
+        var story = _vault.Markdown(Story);
+
+        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+
+        view.State.ShouldBe("in-review");
+        var task = await Stored("AW-US-1-T1");
+        task.Lease.ShouldBeNull();
+        task.Transitions.ShouldHaveSingleItem().ShouldBe(new TransitionRecord(new("backlog"), new("in-review"), new("dev"), new("dev-1"), Now, new("op-1")));
+        _vault.Markdown(Story).ShouldBe(story);
+        WrittenPaths().ShouldBe(["/vault/notes/AW-US-1-T1.md"]);
+    }
+
+    // TP-108, TP-111: every reason at once; nothing written.
+    [Fact]
+    public async Task Submit_without_a_lease_and_with_bad_output_reports_every_reason_and_writes_nothing()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story));
+
+        var codes = Failed(await Run("AW-US-1-T1", "dev", "dev-1", """{"bogus": "x"}""")).Select(v => v.Code).ToList();
+
+        codes.ShouldContain(ViolationCode.LeaseHeld);
+        codes.ShouldContain(ViolationCode.SchemaInvalid);
+        _vault.Writes.ShouldBeEmpty();
+    }
+
+    // TP-181
+    [Fact]
+    public async Task Blocking_reconcile_rejects_the_submit()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "reviewed", Parent(Story), Leased("dev-1"));
+
+        Failed(await Run("AW-US-1-T1", "dev", "dev-1")).ShouldContain(v => v.Code == ViolationCode.UndeclaredState);
+        _vault.Writes.ShouldBeEmpty();
+    }
+
+    // TP-182 (F-27)
+    [Fact]
+    public async Task Blank_output_text_is_schema_invalid_before_any_read()
+    {
+        Failed(await Run("AW-US-1", "business-analyst", "ba-1", """{"description": "  "}""")).ShouldAllBe(v => v.Code == ViolationCode.SchemaInvalid);
+        _vault.Handler.Requests.ShouldBeEmpty();
+    }
+
+    // TP-178
+    [Fact]
+    public async Task Last_task_done_advances_the_story_by_rollup_in_the_same_operation()
+    {
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+
+        var view = Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", """{"outcome": "clean", "findings": []}"""));
+
+        view.Moved.ShouldBe([Story]);
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
+        (await Stored(Story)).Transitions.ShouldHaveSingleItem()
+            .ShouldBe(new TransitionRecord(new("in-progress"), new("in-review"), new("rollup"), new("rollup"), Now, new("op-1")));
+    }
+
+    // TP-175, TP-358: findings become committed finding children; the last fix reopens the review by rollup.
+    [Fact]
+    public async Task Review_findings_create_children_and_their_fixes_reopen_the_review()
+    {
+        Note(Story, "story", "in-review").Note("AW-US-1-CR1", "code-review", "pending", Parent(Story), Leased("cr-1"));
+
+        var review = Ok(await Run("AW-US-1-CR1", "code-reviewer", "cr-1", """{"outcome": "findings", "findings": [{"title": "Naming"}, {"title": "Tests"}]}"""));
+
+        review.Created.ShouldBe(["AW-US-1-CR1-R1", "AW-US-1-CR1-R2"]);
+        (await Stored("AW-US-1-CR1-R1")).Origin.ShouldBe(new Origin(new("op-1"), new("pending")));
+        _runtime.Policy.Reconcile(_runtime.Definition, new ItemContext(await Stored("AW-US-1-CR1-R1"), [await Stored("AW-US-1-CR1")])).Blocking.ShouldBeEmpty();
+
+        await Claim("dev", "dev-1");
+        Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1")).Moved.ShouldBeEmpty();
+        (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("changes-requested");
+
+        await Claim("dev", "dev-1");
+        Ok(await Run("AW-US-1-CR1-R2", "dev", "dev-1")).Moved.ShouldBe(["AW-US-1-CR1"]);
+        var reopened = await Stored("AW-US-1-CR1");
+        reopened.State.Value.ShouldBe("pending");
+        reopened.Transitions[^1].Role.Value.ShouldBe("rollup");
+    }
+
+    // TP-360 (F-55 as an F-56 effect): the reopened review sends its passed sibling back to pending in the same operation.
+    [Fact]
+    public async Task Re_review_all_effect_resets_passed_sibling_reviews_and_blocks_the_story()
+    {
+        _runtime = Runtime(EffectLoadingTests.ReReviewAll);
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
+            .Note("AW-US-1-SR1", "security-review", "passed", Parent(Story), Leased("sr-1"));
+
+        var view = Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1"));
+
+        view.Moved.ShouldBe(["AW-US-1-SR1", "AW-US-1-CR1"], ignoreOrder: true);
+        (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("pending");
+        var reset = await Stored("AW-US-1-SR1");
+        reset.State.Value.ShouldBe("pending");
+        reset.Lease.ShouldBeNull();
+        var record = reset.Transitions.ShouldHaveSingleItem();
+        (record.From.Value, record.To.Value, record.Role.Value, record.Op!.Value).ShouldBe(("passed", "pending", "effect", "op-1"));
+
+        Failed(await Run(Story, "human", "james", trigger: "approved")).ShouldContain(v => v.Code == ViolationCode.RollupBlocked && v.Target == "AW-US-1-SR1");
+    }
+
+    // Cascade cap: a refused step is reported, the submit itself stands.
+    // Review fix: an own-role abandoning transition is never inferred, even when its `when` matches.
+    [Fact]
+    public async Task Omitted_trigger_never_picks_an_abandoning_transition()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText,
+            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: human}",
+            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: [human, dev], when: {note: drop}}"));
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"));
+
+        var result = await Run("AW-US-1-CR1-R1", "dev", "dev-1", output: """{"note": "drop"}""");
+
+        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldNotBe("wont-fix", result is Outcome<SubmitView>.Failed f ? string.Join("; ", f.Violations.Select(v => v.Code + ": " + v.Message)) : null);
+    }
+
+    [Fact]
+    public async Task Rollup_step_over_max_cascade_is_skipped_and_reported()
+    {
+        _runtime = Runtime(EffectLoadingTests.ReReviewAll);
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
+            .Note("AW-US-1-SR1", "security-review", "passed", Parent(Story));
+
+        var view = Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1", rollups: new RollupOptions(1)));
+
+        view.Moved.ShouldBeEmpty();
+        view.Unfired.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UnfiredRollup.Value);
+        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldBe("fixed");
+        (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("changes-requested");
+        (await Stored("AW-US-1-SR1")).State.Value.ShouldBe("passed");
+    }
+
+    // A passing security review sends passed sibling code reviews back to pending.
+    private static readonly string ReReviewOnPass = WorkflowYaml.Mutate(
+        WorkflowYaml.Mutate(
+            WorkflowYaml.SampleText,
+            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n",
+            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n"
+            + "         effects: [{target: siblings, types: [code-review], states: {class: satisfies-dependencies}, set: {status: pending}}],\n"),
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}",
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}\n      - {from: passed, to: pending, trigger: rereview, roles: effect}");
+
+    private const string Clean = """{"outcome": "clean", "findings": []}""";
+
+    private static HttpResponseMessage Stale() =>
+        FakeObsidianHandler.Response(System.Net.HttpStatusCode.PreconditionFailed, """{"errorCode":41200}""");
+
+    private bool IsPatchOf(RecordedRequest request, string id) =>
+        request.Method.Method == "PATCH" && Uri.UnescapeDataString(request.Uri.AbsolutePath) == $"/vault/{_vault.Path(id)}";
+
+    private SubmitTests ReviewsAround(string submitted, params string[] passed)
+    {
+        _runtime = Runtime(ReReviewOnPass);
+        Note(Story, "story", "in-review").Note(submitted, "security-review", "pending", Parent(Story), Leased("sr-1"));
+        foreach (var id in passed)
+        {
+            Note(id, "code-review", "passed", Parent(Story));
+        }
+
+        return this;
+    }
+
+    private async Task<ReconcileReport> Reconciled(string id)
+    {
+        var loaded = (await new ItemContextLoader(_vault.Reader(), HierarchyOptions.Default).LoadAsync(new(id), Ct))
+            .ShouldBeOfType<Outcome<LoadedItem>.Ok>().Value;
+        return _runtime.Policy.Reconcile(_runtime.Definition, loaded.Context);
+    }
+
+    // T17: target written, item commit 412 -> caller fails, item untouched, reconcile warns on the target.
+    [Fact]
+    public async Task Item_commit_failing_after_its_effect_leaves_the_target_moved_and_reconcile_warns()
+    {
+        const string review = "AW-US-1-SR1", target = "AW-US-1-CR1";
+        ReviewsAround(review, target);
+        var before = _vault.Markdown(review);
+        _vault.Intercept = r => IsPatchOf(r, review) ? Stale() : null;
+
+        var violations = Failed(await Run(review, "security-reviewer", "sr-1", Clean));
+
+        violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        violations.ShouldContain(v => v.Code == ViolationCode.UncommittedEffect && v.Message.Contains(target));
+        _vault.Markdown(review).ShouldBe(before);
+        var moved = await Stored(target);
+        moved.State.Value.ShouldBe("pending");
+        (moved.Transitions[^1].Op!.Value, moved.Transitions[^1].Cause!.Value).ShouldBe(("op-1", review));
+        var warning = (await Reconciled(target)).Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Target).ShouldBe((ViolationCode.UncommittedEffect, target));
+        warning.Message.ShouldContain("op-1");
+        warning.Message.ShouldContain(review);
+
+        _vault.Intercept = null;
+        Ok(await Run(review, "security-reviewer", "sr-1", Clean)).Moved.ShouldBeEmpty();
+        (await Stored(target)).Transitions.ShouldHaveSingleItem();
+    }
+
+    // T17: a later target 412 stops the submit; earlier targets stay written and are listed; the item is untouched.
+    [Fact]
+    public async Task Target_write_failing_names_it_lists_written_targets_and_leaves_the_item()
+    {
+        const string review = "AW-US-1-SR1";
+        ReviewsAround(review, "AW-US-1-CR1", "AW-US-1-CR2");
+        var before = _vault.Markdown(review);
+        string? first = null;
+        _vault.Intercept = r =>
+        {
+            if (r.Method.Method != "PATCH")
+            {
+                return null;
+            }
+
+            first ??= r.Uri.AbsolutePath;
+            return r.Uri.AbsolutePath == first ? null : Stale();
+        };
+
+        var violations = Failed(await Run(review, "security-reviewer", "sr-1", Clean));
+
+        violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        var written = (await Stored("AW-US-1-CR1")).State.Value == "pending" ? "AW-US-1-CR1" : "AW-US-1-CR2";
+        var failing = written == "AW-US-1-CR1" ? "AW-US-1-CR2" : "AW-US-1-CR1";
+        var partial = violations.Single(v => v.Code == ViolationCode.UncommittedEffect);
+        (partial.Target, partial.Message.Contains(written)).ShouldBe((failing, true));
+        (await Stored(failing)).State.Value.ShouldBe("passed");
+        _vault.Markdown(review).ShouldBe(before);
+    }
+
+    // T17 (TP-170 amend): reserve 412 fails at once on the caller's token; nothing is created or moved.
+    [Fact]
+    public async Task Child_id_reservation_412_fails_the_submit_and_creates_nothing()
+    {
+        Note(Story, "story", "in-review").Note("AW-US-1-CR1", "code-review", "pending", Parent(Story), Leased("cr-1"));
+        var before = _vault.Markdown("AW-US-1-CR1");
+        _vault.Intercept = r => IsPatchOf(r, "AW-US-1-CR1") ? Stale() : null;
+
+        Failed(await Run("AW-US-1-CR1", "code-reviewer", "cr-1", """{"outcome": "findings", "findings": [{"title": "Naming"}]}"""))
+            .ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+
+        _vault.Writes.ShouldAllBe(w => w.Method.Method == "PATCH");
+        _vault.Markdown("AW-US-1-CR1").ShouldBe(before);
+        _vault.Markdown("AW-US-1-CR1-R1").ShouldBeNull();
+    }
+
+    // Claim race: the loser's lease write fails on the token; exactly one lease.
+    [Fact]
+    public async Task Two_claims_racing_for_one_item_lease_it_once()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story));
+        var raced = false;
+        _vault.InterceptAsync = async r =>
+        {
+            if (!raced && IsPatchOf(r, "AW-US-1-T1"))
+            {
+                raced = true;
+                await Claim("dev", "dev-2");
+            }
+
+            return null;
+        };
+
+        var reader = _vault.Reader();
+        var loser = await new ClaimNext(reader, _vault.Writer(), new ItemContextLoader(reader, HierarchyOptions.Default), _runtime, ActorSession("dev", "dev-1"), _time)
+            .RunAsync("dev", Ct);
+
+        loser.ShouldBeOfType<Outcome<ClaimView>.Failed>().Violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        (await Stored("AW-US-1-T1")).Lease!.Owner.Value.ShouldBe("dev-2");
+    }
+
+    // TP-180: two last-sibling commits race; the story moves once, the loser's parent save fails on its token.
+    [Fact]
+    public async Task Racing_last_sibling_commits_advance_the_story_once()
+    {
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+        var raced = false;
+        _vault.InterceptAsync = async r =>
+        {
+            if (!raced && IsPatchOf(r, Story))
+            {
+                raced = true;
+                var reader = _vault.Reader();
+                await new RollupCascade(reader, HierarchyOptions.Default, _vault.Writer(), _runtime, _time, RollupOptions.Default)
+                    .RunAsync(new("AW-US-1-T2"), [await Stored("AW-US-1-T2")], new("op-B"), Ct);
+            }
+
+            return null;
+        };
+
+        Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean)).Moved.ShouldBeEmpty();
+
+        var story = await Stored(Story);
+        story.State.Value.ShouldBe("in-review");
+        story.Transitions.ShouldHaveSingleItem().Op!.Value.ShouldBe("op-B");
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
+    }
+
+    // Cascade: an advance whose effect would move the submitted item again is skipped and reported.
+    [Fact]
+    public async Task Rollup_whose_effect_revisits_the_submitted_item_is_skipped()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            WorkflowYaml.Mutate(
+                WorkflowYaml.SampleText,
+                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}",
+                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup,\n"
+                + "         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
+            "      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n",
+            "      - {from: done, to: in-review, trigger: reopened, roles: effect}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+
+        var view = Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean));
+
+        view.Moved.ShouldBeEmpty();
+        var skipped = view.Unfired.ShouldHaveSingleItem();
+        (skipped.Code, skipped.Target).ShouldBe((ViolationCode.UnfiredRollup.Value, "AW-US-1-T1"));
+        (await Stored(Story)).State.Value.ShouldBe("in-progress");
+        (await Stored("AW-US-1-T2")).State.Value.ShouldBe("done");
+    }
+
+    private static IWorkflowRuntime Runtime(string yaml)
+    {
+        var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml));
+        var runtime = Substitute.For<IWorkflowRuntime>();
+        runtime.Definition.Returns(loaded.Definition);
+        runtime.Policy.Returns(new WorkflowPolicy(loaded.Guards));
+        return runtime;
+    }
+}

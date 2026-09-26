@@ -20,7 +20,8 @@ internal static class Items
         IEnumerable<Relation>? relations = null,
         IEnumerable<(string Name, string Text)>? sections = null,
         IEnumerable<Activity>? activities = null,
-        Lease? lease = null) =>
+        Lease? lease = null,
+        string? assignee = null) =>
         new(
             new WorkItemId(id),
             new ItemTypeName(type),
@@ -30,7 +31,8 @@ internal static class Items
             relations: relations,
             sections: sections?.Select(s => KeyValuePair.Create(new SectionName(s.Name), s.Text)),
             activities: activities,
-            lease: lease);
+            lease: lease,
+            assignee: assignee is null ? null : new RoleName(assignee));
 
     public static Relation DependsOn(string id) => new(RelationKind.DependsOn, new WorkItemId(id));
 

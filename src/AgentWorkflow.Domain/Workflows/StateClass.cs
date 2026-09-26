@@ -11,6 +11,8 @@ public sealed record StateClass : NonBlankString
     public static readonly StateClass SatisfiesDependencies = new("satisfies-dependencies", s => s.SatisfiesDependencies);
     public static readonly StateClass SatisfiesSiblings = new("satisfies-siblings", s => s.SatisfiesSiblings);
 
+    public static IReadOnlyList<StateClass> All { get; } = [Terminal, NonTerminal, Park, SatisfiesDependencies, SatisfiesSiblings];
+
     private readonly Func<StateDefinition, bool> _includes;
 
     private StateClass(string value, Func<StateDefinition, bool> includes) : base(value) => _includes = includes;

@@ -1,8 +1,11 @@
 namespace AgentWorkflow.Domain.Primitives;
 
-// Read-time annotation, never persisted. Blocking rejects every write except raise_flag and answer_decision.
+// Read-time annotation, never persisted: the store adapter's (e.g. legacy layout) and reconcile's own.
+// Blocking rejects every write except raise_flag and answer_decision.
 public sealed record ReconcileReport
 {
+    public static ReconcileReport Empty { get; } = new([], []);
+
     public ReconcileReport(IEnumerable<Violation> blocking, IEnumerable<Violation> warnings)
     {
         Blocking = ValueList<Violation>.From(blocking);

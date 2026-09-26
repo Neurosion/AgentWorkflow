@@ -1,0 +1,24 @@
+{
+  "permissions": {
+    "deny": [
+      "Write(/abs/path/to/vault/**)",
+      "Edit(/abs/path/to/vault/**)",
+      "MultiEdit(/abs/path/to/vault/**)",
+      "mcp__obsidian"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "Obsidian__BaseAddress=https://127.0.0.1:27124/ Obsidian__ApiKey=\"$OBSIDIAN_TOKEN\" Obsidian__CertificateThumbprint='<sha256-hex>' Obsidian__NotesFolder='Work Items' Workflow__Path=/abs/AgentWorkflow/samples/kanban.workflow.yaml dotnet /abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll hook pre-tool-use --role dev --actor dev-1",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

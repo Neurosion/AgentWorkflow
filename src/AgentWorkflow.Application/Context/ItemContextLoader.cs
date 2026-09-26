@@ -33,7 +33,8 @@ public sealed class ItemContextLoader(IWorkItemReader reader, HierarchyOptions h
         }
 
         var deps = await DependenciesAsync(ancestors.Prepend(read.Value), ct);
-        return Outcome.Ok(new LoadedItem(new ItemContext(read.Value, ancestors, children, read.Store), read.Token, deps));
+        var cause = read.Value.Transitions is [.., { Cause: { } causeId }] ? (await reader.GetAsync(causeId, ct))?.Value : null;
+        return Outcome.Ok(new LoadedItem(new ItemContext(read.Value, ancestors, children, read.Store, cause), read.Token, deps));
     }
 
     // Stops at a missing parent, after a revisit, or one past MaxDepth: the last two stay in the list for reconcile.

@@ -1,36 +1,35 @@
-# Checkpoint — AGENTWF-US-001 (2026-09-26, late)
+# Checkpoint — AGENTWF-US-001 (2026-09-26, end of cloud budget)
 
-Branch `claude/festive-ptolemy-51hj1j`. **RED: 3 of 2530 tests fail at dd8e42b** — T10 tests
-assume the pre-F-51 sample kanban (T7 49f4198 and T10 built in parallel). Fix first:
-`RoleToolsTests.Sample_role_gets_exactly_its_tools(security-reviewer)`,
-`GetContextTests.No_parent_sections_without_a_declaration`,
-`ItemReadTests.Derived_state_returns_rule_names_from_the_definition`
-(update to the new sample: review types, removed story review-pass derived rules).
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2893 tests, 0 failed, 1 skipped
+(on-disk casing test needs a case-insensitive filesystem).
 
-## State
+## Built
 
-- **M1 (read-only server) built:** T10 merged (9e0803e); server starts, per-role tool
-  lists, 5 read tools. Setup: `docs/running.md`.
-- Done: T0–T6, T8, T9. T7 merged (loader + review fixes a163d23).
-- In flight when session ended (re-run if no result landed):
-  - T10 review = needs-revision: [Medium] Program.cs:7 content root = working dir →
-    planted appsettings.json can redirect Workflow:Path / Obsidian:BaseAddress (API key
-    exfil); use ContentRootPath = AppContext.BaseDirectory + fix docs/running.md:7.
-    Low: actor id charset check before T11. Open for James: add `store-unavailable`
-    code (reviewer + orchestrator recommend yes). No startup race today.
-  - T7 dev done (49f4198, merged); T7 re-review pending (check removed story review-pass derived rules).
-    sample review children (config only; TP-50, 58, 262, 350–356). Then T7 re-review.
-- Next (M2): T18 id allocator → T11 writer (F-9 live check, local) → T12 ∥ T17.
-  Architect first: F-56 generic transition effects (supersedes F-55), F-50 assignee.
-- M3: T13, T14 (F-10), T15. Deferred to end: Mermaid export, describe_position /
-  workflow_summary, T19, T16 legacy migration + F-49.
-- Open gates: F-9 (live plugin), F-10 (per-subagent MCP scoping).
+- Read path (T2–T10), YAML definitions (T7), Obsidian transport/reader/writer
+  (T8, T9, T11), child ids (T18), claim/flags/decisions (T12), submit + rollups (T17),
+  data-driven transition effects (T20–T22), assignment (T23/T24), file-scope hook
+  (T13), client samples (T14), reliability pass (uncommitted-effect warning,
+  partial-write/race tests), reporting (`workflow_state`, `get_workflow` json|mermaid,
+  F-59), integration tests (T15), report unify (T19), file-scope on-disk casing,
+  `workflow_state` per-move blockers/requires.
+- Docs: `README.md`, `docs/user-guide.md` (setup, YAML, ops), `docs/agent-instructions.md`,
+  `docs/dev-guide.md`; `samples/claude-code/` (mcp.json, settings.json with vault deny +
+  PreToolUse hook, README with live checks).
+
+## Before real use
+
+- Run the F-9 live checks on a scratch vault (samples/claude-code/README.md).
+- F-10 unverified: use one Claude Code session per role.
+- Existing (legacy-format) notes are read-only until T16.
+
+## Deferred
+
+- T16 legacy migration + F-49; custom fields; `check-vault` live-check command (F-9).
 
 ## Process
 
-- Roles = subagents per `.agents/*.md`; work item file = vault stand-in; dev in
-  worktrees, orchestrator merges, every task gets code review (+security where
-  input/IO is involved).
+- Roles = subagents per `.agents/*.md`; work item file = vault stand-in; merge only on
+  `failed: 0`; one dev pass + one combined code/security review per task.
 - User preferences: working system first, gold plating last; data-driven workflow
-  behavior (no hardcoded review/process logic); decide technical calls, ask product ones.
+  behavior; decide technical calls, ask product ones.
 - Cloud setup: `apt-get install dotnet-sdk-10.0`; xunit v3 templates via nupkg.

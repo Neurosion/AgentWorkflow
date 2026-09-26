@@ -120,6 +120,16 @@ passed; F-40–F-42 non-blocking.
 - As an agent working a child item, I want the parent sections my stage
   declares in my context, so that I see direction and plan without reading
   the whole parent.
+- As the maintainer, I want a transition to declare effects that set
+  built-in fields (state, assignee, priority) on the item or its related
+  items from expressions, so that
+  process rules (e.g. re-review all on revision) are configuration, not
+  server code (F-56).
+- As a human, I want to assign an item to a role, by hand in the store or
+  via `assign`, so that I direct which role picks it up (F-50).
+- As a pipeline agent, I want `claim_next` to prefer items assigned to my
+  role and skip items assigned to other roles, so that human direction is
+  honored while the lease still gives exclusivity (F-50).
 
 ## Acceptance Criteria
 
@@ -300,19 +310,108 @@ Review children (sample; F-51, F-54, F-55)
 - Given a review child in `changes-requested`, when its last finding
   reaches a terminal state, then that review returns to `pending` for the
   same role by rollup, with a transition record.
-- Given no reset effect declared on the revision trigger (sample:
-  `findings-resolved`), when a review reopens, then only that review
-  returns to `pending`; passed reviews stay `passed`.
-- Given the definition declares a reset effect on trigger X for child
-  types T from state class C to state S, when X fires, then every child
-  of those types in a class-C state moves to S in the same save, each
-  with a transition record, and the parent's gate rejects its move until
-  they pass again.
-- Given a reset effect naming an undeclared type, trigger or state class,
-  or a target state not declared by that type, when loaded, then load
-  fails.
+- Given no effect declared on the revision trigger (sample:
+  `findings-resolved`; re-review `failing-only`), when a review reopens,
+  then only that review returns to `pending`; passed reviews stay
+  `passed`.
+- Given re-review `all` expressed as a transition effect on the revision
+  trigger (selector `siblings`, review types, state class `passed`; set
+  `status` = `pending`), when a review reopens, then every sibling review
+  in a `passed`-class state moves to `pending` in the same submit, each
+  with a transition record, and the story's gate rejects its move until
+  they pass again (F-55 as an instance of F-56).
 - Given a review child with a non-terminal finding, when it is submitted
   toward `passed`, then it is rejected naming the finding.
+
+Transition effects (F-56)
+- Given a transition, then it may declare zero or more effects, each = a
+  target selector (`self` | `children` | `siblings` | `parent`, optionally
+  filtered by type and state class) + field assignments whose values are
+  expressions over the item, its parent, its children and the submitted
+  output.
+- Given an accepted submit whose transition declares effects, when
+  applied, then each matching target's fields are set to the evaluated
+  values in the same submit, targets before the item (child-first,
+  item-last); a selector matching no item is a no-op.
+- Given an effect, then it sets only built-in fields: `status`,
+  `assignee`, `priority`; `id`, `type`, `parent` are readable in
+  expressions, never settable (custom fields deferred, F-58).
+- Given an effect setting `status` on a target, when applied, then the
+  target moves only through a declared transition `current → value` whose
+  roles include `effect`, and the server writes that target's transition
+  record (trigger, cause = triggering item); the effect never writes it.
+- Given an effect setting a literal `status`, when loaded, then for every
+  filtered type and selected state an `effect` transition to that value
+  exists, else load fails naming effect, type and state.
+- Given an effect-evaluated `status` with no declared `effect` transition
+  from the target's current state, when submitted, then the submit is
+  rejected naming target and field, and nothing is written.
+- Given a transition out of a terminal state, when loaded, then its roles
+  must be exactly `[effect]`, else load fails; no agent or human submit
+  leaves a terminal state (F-58).
+- Given a transition whose roles include `effect`, when loaded, then it
+  declares no effects and no `when`, else load fails; no stage owns
+  `effect`.
+- Given an effect target leased by another agent, when the effect
+  applies, then it is written and its lease released; the holder's next
+  write on it fails with an error naming the lost lease, and it must
+  re-claim (F-58).
+- Given an effect assigning lease/owner/lease-expiry, transition history,
+  or any other non-settable field, when loaded, then load fails naming
+  the effect and field.
+- Given an effect with target `self`, when loaded, then it may not set
+  `status` or filter by type/state, else load fails.
+- Given two effects setting the same target field to different values,
+  when submitted, then the submit is rejected and nothing is written.
+- Given a planned submit where any target, the item, or a parent would
+  end in a state its gates block, then the submit is rejected and nothing
+  is written.
+- Given an effect naming an undeclared type, state class or field, an
+  expression that doesn't parse, or an operator outside the allowlist
+  (initially: variable reference, literals, if, comparisons, and/or), when
+  loaded, then load fails, each error reported.
+- Given an effect whose value evaluates to a type the field doesn't accept
+  (e.g. an undeclared state), when submitted, then the submit is rejected
+  with that reason and nothing is written.
+- Given a submit with several effect targets where a later target write
+  fails (e.g. stale token), then the caller gets that failure naming the
+  failing target and listing targets already written; those targets stay
+  written; nothing on the triggering item (state, transition record,
+  output, lease release) is written.
+- Given targets written by an effect whose triggering item was not
+  committed, when reconcile runs, then it reports `uncommitted-effect`
+  per such target, naming target and cause item.
+- Given a partially applied submit, when re-submitted, then only targets
+  still matching the effect's filters change (moved targets are skipped).
+- Given the server, then no process-specific effect exists in code (fitness
+  test: effect behavior is only what the definition declares).
+
+Assignment (F-50)
+- Given an item, then it may carry an `assignee` naming a role; it is
+  settable by hand in the store or by `assign(item, assignee)`.
+- Given `assign(item, role)` by a human, when the role owns a stage of the
+  item's type, then `assignee` is set in one token-checked write; state
+  and lease unchanged; null/blank unassigns.
+- Given `assign` with a role owning no stage of the item's type, or
+  `rollup`/`effect`, then it is rejected, nothing written.
+- Given a hand-edited `assignee` naming an invalid role, when reconcile
+  runs, then it reports warning `unknown-assignee` (non-blocking;
+  `assign` can fix it).
+- Given an effect setting `assignee`, then the same validity rule
+  applies; invalid → submit rejected, nothing written.
+- Given an agent role session, when tools are listed, then `assign` is
+  absent; when called anyway, then it is rejected as `role-denied` and
+  nothing is written.
+- Given `claim_next(role)` with ready items assigned to that role and
+  ready unassigned items, then an assigned item is claimed first; the
+  existing order applies within each group.
+- Given a ready item assigned to another role, when `claim_next(role)` is
+  called, then it is skipped, and appears in `no-ready-task` with reason
+  naming its assignee.
+- Given unassigned items, then claiming behaves as without assignment.
+- Given an assigned item leased by one agent of the role, then another
+  agent of the same role can't claim it until the lease expires, then can
+  (assignment never grants exclusivity).
 
 Flags
 - Given `raise_flag(item, category, text)` on an item of any type in any
@@ -736,7 +835,8 @@ Several notes (submit creating/updating children; rollups):
    record with `op` = commit. 412 → new children stay uncommitted: blocking
    on themselves, ignored by gates, ids never reused; the result lists them.
 5. After commit: re-read the item's parent and siblings, `EvaluateAdvance`,
-   save the parent with its fresh token. 412 or rejection → the child write
+   save the parent with its fresh token. Effects (F-56): targets saved
+   between 3 and 4; step 5 becomes the rollup cascade (Transition effects). 412 or rejection → the child write
    stands; the parent's reconcile shows `unfired-rollup`.
 - Re-reading after commit means the later of two concurrent sibling
   commits sees both, so a race can't lose the fire; a double fire loses on
@@ -755,7 +855,8 @@ unchanged (AC Flags 1). Create collision → `precondition-failed`.
 2. Candidates per stage, definition order: query `type == T ∧ status ==
    stage.State`; load context + deps; `WorkflowPolicy.CheckReadiness`.
 3. Order: top-level items by own `priority`; children by parent `priority`
-   (unset last), then natural child-id order.
+   (unset last), then natural child-id order. F-50: assigned-to-role
+   group first (Assignment).
 4. Lease the first ready one in one token-checked save; loser →
    `precondition-failed`. Sibling claims don't collide (own notes).
 5. None → `no-ready-task` with every candidate's violations; nothing
@@ -1023,7 +1124,8 @@ writer. Any save to a legacy note or one of its embedded children:
 - Enforcement: `claim_next(role)`, `submit(item, output)`,
   `raise_flag(item, category, text)` → flag id,
   `ask_decision(item, question, options)`, `check_file_scope(item, path)`.
-- Human: `answer_decision(item, answer)`.
+- Human: `answer_decision(item, answer)`, `assign(item, assignee?)`
+  (F-50).
 - No agent-visible status/owner/section/relation writes.
 - Blank flag/decision text → `schema-invalid` before domain commands
   (F-27).
@@ -1116,6 +1218,161 @@ role, so one review type per reviewer role fixes the reviewer.
   State)`); T17 applies it on submit and rollup paths. Drops the
   architect output/schema and `test-planned` gate per reviewer.
 
+### Transition effects (F-56)
+
+Generic; code names no field value, type or state. Replaces nothing
+hardcoded (below).
+
+```yaml
+transitions:
+  - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup,
+     effects:
+       - target: siblings            # self | children | siblings | parent
+         types: [code-review, security-review]   # optional; scalar-or-list
+         states: {class: satisfies-dependencies}  # optional StateSelector
+         set: {status: pending}       # field → JsonLogic (literal here)
+  - {from: passed, to: pending, trigger: rereview, roles: effect}  # on each target type
+```
+
+Model (`D/Workflows/`)
+- `TransitionDefinition.Effects: EffectDefinition[]` (default empty).
+- `EffectDefinition(EffectTarget Target, ItemTypeName[] Types,
+  StateSelector? States, IReadOnlyDictionary<ItemField, IValueExpression>
+  Set)`. `EffectTarget` closed VO: `self` | `children` | `siblings` (same
+  parent, not self) | `parent`.
+- `ItemField` closed VO = settable fields: `status` (`StateName`),
+  `assignee` (`RoleName?`, F-50), `priority` (`int?`). Readable in
+  expressions, never settable: `id`, `type`, `parent`. Everything else is
+  not a field (lease/`owner`/`lease-expires`, transitions, decisions,
+  activities, sections, relations, scope, title, origin, `next-child`,
+  `migration`, `aw-create-nonce`): load fails naming it.
+- Custom frontmatter fields: deferred (Decide). Adding one = new
+  `ItemField` + `WorkItem` command; engine unchanged.
+- `IValueExpression` (port, D/Workflows): `JsonNode? Evaluate(JsonObject
+  data)`. Domain stays package-free (`System.Text.Json` is BCL; already
+  used by `OutputApplier`).
+- Reserved role `effect` (`WorkflowRoles.Effect`): fires target status
+  changes. A status effect moves a target only through a declared
+  transition `current → value` whose roles include `effect`; its trigger
+  is recorded. Keeps reconcile's "every step is declared" rule whole.
+
+Evaluator (`I/Workflows/`)
+- json-everything `JsonLogic` package (same family as JsonSchema.Net;
+  `dotnet add`, unpinned). Medium confidence on its current API; swap is
+  adapter-local.
+- `JsonLogicExpressionCompiler` at load: parse; walk the rule tree and
+  reject any operator ∉ `WorkflowOptions.ExpressionOperators` (default:
+  `var`, `if`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `and`,
+  `or`); `var` roots ∈ {`item`, `target`, `parent`, `children`,
+  `siblings`, `output`}; depth ≤ the YAML pre-scan limit. Own walk, not
+  the library registry, so allowlist holds across library versions.
+  Options validation: operators ⊆ those the adapter supports.
+- `JsonLogicExpression : IValueExpression`. YAML scalar → literal.
+- Rejected: Domain-native mini evaluator (new parser to own and secure;
+  user asked for a maintained library).
+
+Data context (per target, built by Domain `EffectScope`)
+- Item projection `{id, type, status, assignee, priority, parent}`.
+- `item` = planned item (after its transition and output); `target`,
+  `parent`, `children`, `siblings` = as read; `output` = submitted output
+  (`{}` on rollup). All effects evaluate before any applies; effects
+  don't see each other.
+- No `all`/`some`/`map` yet, so `children`/`siblings` arrays are only
+  indexable; widen the allowlist when a rule needs them.
+
+Load invariants (`DefinitionInvariants` + compiler errors, all reported)
+- Target `self`: no `types`/`states`; may not set `status`.
+- `types`: declared; `children`/`siblings`: allowed children of the
+  relevant parent type(s); `parent`: allowed parents of the transition's
+  type. `states`: F-37 rules (a `States` selector needs one type).
+- Field ∈ `ItemField`; each field once per effect.
+- Literal `status`: for every filtered type and every state in the
+  selector (all states if none), an `effect` transition to the value
+  exists → else `undeclared-state`/`illegal-transition` naming effect,
+  type, state.
+- A transition whose roles include `effect` declares no effects (no
+  effect→effect chains) and no `when`.
+- Terminal exit exception: a terminal state may be left only by a
+  transition whose roles are exactly `[effect]`. No stage owns `effect`.
+- No effects on `ask`/`answer`.
+
+Planning (`D/Policy/EffectPlanner`, called by the applier and by the
+rollup path)
+- Resolve targets from `EffectScope` (item, parent, committed children,
+  committed siblings); filter by type, then selector in each target's
+  own type. No match → no-op.
+- Evaluate; coerce per field: `status` → declared state of the target
+  type, then `WorkflowPolicy.EvaluateEffect` (role `effect`, lease
+  skipped, gates on the target, guards with empty output); `assignee` →
+  role owning a stage of the target type, or null; `priority` → integer
+  or null. Mismatch → `rejected` naming target + field.
+- Same target + field set to different values by two effects → `rejected`.
+- Post-plan gate check: every planned item (targets, item, and each
+  one's parent) must satisfy the gates on its planned state over the
+  planned children. The plan never writes a state reconcile would block.
+- All-or-nothing: any violation → `Outcome.Fail`, zero commands.
+- Status change: `ApplyTransition(to, effect, actor, now, op, cause:
+  item.Id)`; target lease released (Decide). `TransitionRecord.Cause`
+  (`WorkItemId?`) is new.
+- `SubmitPlan.EffectTargets: WorkItem[]`, ordered children → siblings →
+  parent.
+
+Write order (T17; extends Operations › Several notes)
+1. Reserve ids → 2. new children → 3. updated children → 4. effect
+   targets (children, siblings, parent; own tokens) → 5. item (commit).
+- Target 412 or failure → stop; item unsaved; the result names the
+  target and lists targets already written. Re-submit re-plans; class
+  filters make effects idempotent (moved targets no longer match).
+- Item 412 after target writes → targets stay changed. Reconcile warning
+  `uncommitted-effect`: target's last record `op` + `cause` not on the
+  cause item's records. Non-status fields: accepted residual (not atomic
+  across notes).
+
+Rollup cascade (T17; replaces one-level step 5)
+- Worklist = parents of every item whose state changed in the committed
+  write set (item, targets). Each: re-read, `EvaluateAdvance`, plan with
+  effects, write targets then parent. Fires enqueue further parents.
+- Termination: an item changes state at most once per operation after
+  the submit (visited set); an advance whose plan would move a visited
+  item is skipped and reported (`unfired-rollup` stays on reconcile).
+  `RollupOptions.MaxCascade` (default 8, validated) caps writes per op.
+- Gates evaluated before effects on the fired transition; planned-state
+  gate check (above) after.
+
+Hardcoded side effects reviewed
+- Kept (protocol, not process): lease release on submit; `ask`/`answer`
+  park; `resolves` activity resolution; review activity + findings
+  (stage output); advance rules (need `all` over children; unify later
+  if the allowlist grows).
+- Retired: none; no process-specific side effect exists in code (F-54
+  removed the reset cascade). Fitness test guards it.
+
+F-55 as config: sample kanban declares no effect (`failing-only`).
+`all` = the YAML above on both review types; test builds it by adding
+the nodes to the sample YAML tree (no duplicate sample).
+
+### Assignment (F-50)
+
+- `WorkItem.Assignee: RoleName?`; `Assign(RoleName?)` → `AssigneeSet`
+  change; frontmatter `assignee` (absent = unassigned). Human edits in
+  Obsidian are the store's.
+- Valid assignee: a role owning a stage of the item's type; never
+  `rollup`, `effect`.
+- `assign(item, assignee?)`: human-only (session role `human`); agent
+  sessions don't list it; called → `role-denied`, zero writes. Invalid
+  role → `rejected`, zero writes. One token-checked save; state, lease
+  unchanged; null/blank unassigns.
+- Reconcile warning `unknown-assignee` (hand-edited invalid role).
+  Warning, not blocking, so `assign` can fix it.
+- `claim_next(role)`: step 1 (held) unchanged. Step 2: an item assigned
+  to another role (or an unknown one) → `not-ready` naming the assignee,
+  listed in `no-ready-task`. Step 3: ready candidates across the role's
+  stages split into assigned-to-role, then unassigned; existing order
+  inside each group.
+- Exclusivity stays with the lease (assignment never blocks a
+  same-role agent beyond the lease).
+- `WorkItemFields.Assignee` (queryable; `JsonLogicTranslator` field).
+
 ### Rejected alternatives
 
 - Children embedded in the parent note: siblings share one token, so
@@ -1137,6 +1394,12 @@ role, so one review type per reviewer role fixes the reviewer.
 ### Open decisions
 
 - None. Gates: F-9 (before T11), F-10 (before T14).
+- F-56 product calls with James: (1) effects may reopen terminal states
+  (only via `[effect]` transitions; needed for re-review `all`, since
+  `passed` is terminal); alternative: `passed` non-terminal + `States`
+  gates. (2) Effect moving a leased target: ignore lease + release it
+  (proposed; like rollup) vs reject the submit. (3) Custom frontmatter
+  fields: deferred (proposed) vs M2.
 - F-51 product calls with James (Review children): review children
   declared at planning vs spawned on entry (Domain); passed reviews not
   rerun after another review's fixes.
@@ -1263,12 +1526,66 @@ T5 decisions — qa to add / amend Test Plan lines
 - [T19] add: one report type; `Versioned<T>.StoreReport` and
   `Reconcile` output share it; TP-08/TP-43 still pass.
 
+F-56 / F-50 — qa to add / amend Test Plan lines
+- Retarget TP-361 → [T20] (+ [T22] parse/allowlist), TP-360 → [T17];
+  drop "pending architect design"; reset wording → effect (selector
+  `siblings`, types, class, `set: {status}`).
+- [T20] load fails, all at once: undeclared type; pair not allowed for
+  selector; `self` with filters or `status`; field ∉ {status, assignee,
+  priority} (`lease`, `owner`, `transitions`, `id`, `type`, `parent`
+  each named); literal status without an `effect` transition from each
+  selected state; `effect` transition with effects or `when`; terminal
+  exit with roles ≠ `[effect]`; stage owned by `effect`; effects on
+  `answer`. Valid effect loads.
+- [T20] `WorkItem.Assign` → `AssigneeSet`; null unassigns; record with
+  `cause`.
+- [T21] planner: each selector (incl. self assignee, siblings exclude
+  self, no match no-op); type/class filter per target type; literal and
+  `if` expressions over `item`/`target`/`output`; bad value (undeclared
+  state, non-integer priority, invalid role) → `rejected`, zero commands;
+  conflicting sets → `rejected`; target gate miss → `rejected` naming
+  target; planned state violating its own/parent gate → rejected; status
+  effect writes `effect` record with `op` + `cause`, releases lease.
+- [T21] reconcile: `uncommitted-effect` warning; `unknown-assignee`
+  warning. Readiness: assigned elsewhere → `not-ready` naming assignee.
+- [T22] YAML `effects` round-trip; operator outside allowlist, unparsable
+  expression, `var` root unknown, over-depth → load fails with YAML path;
+  options allowlist ⊄ supported → options invalid; evaluator: literals,
+  var, if, comparisons, and/or; sample loads with zero effects;
+  fixture (sample + `all` nodes) loads.
+- [T22] fitness: `D`/`A` source names no sample type, state, trigger or
+  field value.
+- [T23] mapper: `assignee` read (absent → null); record `cause`
+  round-trip; `assignee` query translated.
+- [T11] `AssigneeSet`, `PrioritySet`, record `cause` → PATCH; no PUT.
+- [T17] write order reserve → creates → updates → targets → item; target
+  412 → item unsaved, written targets listed; item 412 → targets
+  changed, `uncommitted-effect` on reconcile; re-submit no double move;
+  rollup path applies effects (sample `all` fixture: second review
+  `passed` → `pending`, one `rereview` record, story `done` rejected);
+  cascade: grandparent advance fires; revisit skipped; `MaxCascade`.
+- [T12] claim: assigned-to-role before unassigned (either stage);
+  other-role assigned skipped, reason names assignee; unassigned = old
+  behavior; assigned + foreign live lease → not claimable until expiry.
+- [T24] `assign` by human: one save, state + lease unchanged; unassign;
+  invalid role → `rejected`, zero writes; agent session: not listed,
+  called → `role-denied`, zero writes; 412 → `precondition-failed`.
+
+### Lean plan (user, 2026-09-26: usable before cloud credit runs out)
+
+Supersedes the M2/M3 ordering below until done: T18 → T11 → T12 ∥ T17 (no
+effects) → T14. One dev pass + one combined code/security review per task;
+findings fixed in the same pass. Deferred until after: T20–T24 (F-56
+effects, F-50 assignment), T13, T15, further BA/qa spec passes. F-9 live
+checks run locally before trusting writes.
+
 ### Delivery order (user, 2026-09-26: working system first; gold plating last)
 
 1. **M1 — read-only server works against the vault:** T9 fixes → T7
    (without `MermaidExporter`) → T10 (read MCP tools).
-2. **M2 — enforced writes on typed items:** T18 → T11 (needs F-9 live
-   check, run locally) → T12 ∥ T17.
+2. **M2 — enforced writes on typed items:** T20 → T21 (Domain; effects,
+   assignment) ∥ T18 → T11 (needs F-9 live check, run locally); T22, T23
+   after T20; then T12 ∥ T17 ∥ T24.
 3. **M3 — usable in the pipeline (typed items):** T13 (file-scope hook),
    T14 (client samples; F-10), T15 (integration tests).
 4. **Deferred to end (not required for the intended flow):**
@@ -1288,6 +1605,8 @@ so every commit builds). T3 → T6. T8 reopen is independent.
 {T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11, T18} → T16 (F-47).
 {T5, T7, T9} → T10. {T5, T9, T10, T11} → T18 → T12 ∥ T17. T10 → T13.
 {T12, T13, T17} → T14 (F-10). {T12, T13, T16, T17} → T15.
+T5 → T20 → T21 (Domain chain). T20 → {T22, T23, T11}. {T21, T23} → T12.
+{T21, T22, T23} → T17. {T10, T11, T21, T23} → T24. T24 → {T14, T15}.
 Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 {T12, T13, T16, T17}.
 
@@ -1295,7 +1614,12 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 
 - Format: `TP-NN [task] check`. Tests live in the task's `T/...` scope.
   Ids grouped per task; Rev 6 additions use 150+ blocks, F-45 additions
-  310+, T19 340+, F-51/F-52/F-54/F-55 350+ (gaps intended).
+  310+, T19 340+, F-51/F-52/F-54/F-55 350+, F-57 362+, T10 review fixes
+  390+ (gaps intended).
+- Deferred (lean plan, orchestrator 2026-09-26): F-56/F-50 lines from TD
+  "F-56 / F-50 — qa to add / amend" (T20–T24, T11/T12/T17 effect and
+  assignee parts) and F-58 not yet written; TP-360 → [T17], TP-361 →
+  [T20]/[T22] re-point pending with them.
 - UC-n = nth use case above. AC ids = group letter + position: Q query,
   E enforcement, H types/hierarchy, R rollups, C claiming, F review
   feedback, B review children, G flags, D decisions, S file scope,
@@ -1368,7 +1692,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | H9 stage creates only declared child types; update only own, initial | TP-237, TP-174 |
 | H10 missing parent / disallowed pair on read → blocking | TP-235, TP-79 |
 | R1 gate reject names each child id + state | TP-39, TP-177 |
-| R2 sample story → done blocked by unfinished task / non-terminal finding / review not `passed` | TP-58, TP-245, TP-302, TP-359 |
+| R2 sample story → done blocked by unfinished task / non-terminal finding / review not `passed` | TP-58, TP-245, TP-302, TP-359, TP-362 |
 | R3 direct children only; no rule → never gated | TP-230 |
 | R4 advance fires with record in same operation | TP-178, TP-231, TP-302 |
 | R5 advance fail → child stands, parent `unfired-rollup` | TP-179, TP-236 |
@@ -1452,7 +1776,9 @@ Decisions without an AC
 | F-51 review children (types, pairs, planning-declared, reopen via advance) | TP-50, TP-58, TP-184, TP-262, TP-300, TP-302, TP-351–TP-354, TP-357–TP-359 |
 | F-52 obsolete/cancelled carry no output-schema guard, any role | TP-355 |
 | F-54 architect declares reviews; only the failing review reopens | TP-352, TP-356, TP-359 |
-| F-55 reset effect (pending architect design) | TP-356, TP-360, TP-361 |
+| F-55 reset effect (superseded by F-56; lines deferred) | TP-356, TP-360, TP-361 |
+| F-57 abandoned reviews don't block `done`; ≥ 1 passed per type | TP-362 |
+| T10 review fixes (install-folder settings, `store-unavailable`, actor charset, startup order) | TP-390–TP-393 |
 | Sample status ownership per `.agents/pipeline.md` | TP-350 |
 | F-27 review notes | TP-09, TP-78, TP-182, TP-260, TP-290, TP-295 |
 
@@ -1576,6 +1902,7 @@ T7 — definition adapter
 - [ ] TP-354 [T7] Story derived: `reviewed` = `in-review` ∧ each review type all `{class: satisfies-dependencies}`; `needs-revision` per review type any-in `changes-requested`; direct story finding rules kept.
 - [ ] TP-355 [T7] F-52: transitions targeting a terminal, non-dependency-satisfying state (`obsolete`, `cancelled`) carry no output-schema guard for any role, incl. the stage role; stage role obsoletes from its own stage with empty output → accepted (story `backlog` by business-analyst, task `backlog` by dev, review `pending` by its reviewer); transitions to `done`/other targets still guarded.
 - [ ] TP-356 [T7] F-54/F-55 no reset: sample declares no reset effect; `passed` has no outgoing transition and no advance/gate moves it.
+- [ ] TP-362 [T7] F-57: story → `done` ignores `obsolete`/`cancelled` review children but still needs ≥ 1 `passed` per review type: one code-review obsolete + one passed + security passed → accepted; every code-review abandoned → rejected naming the type; a `pending`/`changes-requested` review still blocks (TP-58).
 
 T8 — transport (+ `T/Architecture`)
 - [x] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
@@ -1623,17 +1950,21 @@ T9 — reader
 - [x] TP-282 [T9] Notes with `next-child`, `migration`, `aw-create-nonce` (typed and legacy) → item equal to the same note without them; no reconcile finding (F-45).
 
 T10 — read path
-- [ ] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
-- [ ] TP-81 [T10] `get_context(item, stage)` → exactly stage projection + declared parent projection; no parent sections without a declaration; unknown item/stage → `not-found`.
-- [ ] TP-82 [T10] `get_work_item` → type, parent, children `{id, type, state}`, reconcile with severity (blocking, warnings, store warnings).
-- [ ] TP-83 [T10] `get_derived_state` returns rule names from definition.
-- [ ] TP-84 [T10] Role → tools from the sample (every stage role, `human`): `claim_next` iff owns a stage of any type; `submit` iff on any transition (`rollup` excluded); `check_file_scope` iff owns a stage on a file-scoped type; `answer_decision` answer roles only; read tools, `raise_flag`, `ask_decision` for agent roles.
-- [ ] TP-85 [T10] CallTool for unlisted tool → `role-denied`; reader substitute `DidNotReceive`.
-- [ ] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
-- [ ] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
-- [ ] TP-88 [T10] Missing/unknown `--role`, `--role rollup`, or missing `--actor` → startup fails, no tools served.
-- [ ] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth` (bound from config, default 8, validated at startup), direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
-- [ ] TP-283 [T10] Query by parent → direct children with type (typed and legacy-embedded), no grandchildren.
+- [x] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
+- [x] TP-81 [T10] `get_context(item, stage)` → exactly stage projection + declared parent projection; no parent sections without a declaration; unknown item/stage → `not-found`.
+- [x] TP-82 [T10] `get_work_item` → type, parent, children `{id, type, state}`, reconcile with severity (blocking, warnings, store warnings).
+- [x] TP-83 [T10] `get_derived_state` returns rule names from definition.
+- [x] TP-84 [T10] Role → tools from the sample (every stage role, `human`): `claim_next` iff owns a stage of any type; `submit` iff on any transition (`rollup` excluded); `check_file_scope` iff owns a stage on a file-scoped type; `answer_decision` answer roles only; read tools, `raise_flag`, `ask_decision` for agent roles.
+- [x] TP-85 [T10] CallTool for unlisted tool → `role-denied`; reader substitute `DidNotReceive`.
+- [x] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
+- [x] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
+- [x] TP-88 [T10] Missing/unknown `--role`, `--role rollup`, or missing `--actor` → startup fails, no tools served.
+- [x] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth` (bound from config, default 8, validated at startup), direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
+- [x] TP-283 [T10] Query by parent → direct children with type (typed and legacy-embedded), no grandchildren.
+- [x] TP-390 [T10] Settings read only from the install folder: `appsettings.json` next to the binary used; one planted in the working directory ignored (no redirect, no key leak).
+- [x] TP-391 [T10] Store refused/DNS/TLS/timeout/401/403/5xx on any read → `store-unavailable` tool error; text carries no store URI, API key or exception type; cause logged.
+- [x] TP-392 [T10] Actor id: plain token (letters, digits, `.`, `_`, `-`; ≤ 64) starts; whitespace, newline, wikilink, path, non-ASCII, 65 chars → `rejected:actor`, no tools served.
+- [x] TP-393 [T10] Definition, role and actor loaded before the stdio transport starts (also with concurrent service start requested); failure → nothing served.
 
 T11 — writer
 - [ ] TP-90 [T11] PATCH order: sections, activities, relations, decisions, lease, transitions, `status` last.
@@ -1905,7 +2236,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
   - scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
   - depends-on: [[AGENTWF-US-001-T3]]
-- **AGENTWF-US-001-T7**: Definition adapter. status: needs-revision (rescoped).
+- **AGENTWF-US-001-T7**: Definition adapter. status: done (reviewed clean incl. security).
   - `I/Workflows/`: `YamlWorkflowDefinitionReader`, `workflow.schema.json`
     (typed model; scalar-or-list unions), `WorkflowOptions`,
     `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter` (per type +
@@ -1971,8 +2302,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Infrastructure/Obsidian/Reading/**`,
     `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
   - depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
-- **AGENTWF-US-001-T10**: Read path end to end. No write tools. status:
-  backlog (rescoped).
+- **AGENTWF-US-001-T10**: Read path end to end. No write tools. status: done (reviewed clean incl. security).
   - `A/`: `IActorContext`, `ItemContextLoader` (parent, ancestors ≤
     `MaxDepth`, children, deps; shared by T12, T13, T17), read use cases,
     role → tools map.
@@ -1986,26 +2316,29 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Application/Context/**`, `T/Mcp/Reading/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T7]],
     [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T11**: Obsidian writer. status: backlog (rescoped). Gate:
+- **AGENTWF-US-001-T11**: Obsidian writer. status: done (writer; lean review fix: section match by level). Gate:
   F-9.
   - `ObsidianWorkItemWriter`: change → PATCH in the layout order; `Created`
     → render + `CreateNoteAsync`; token chaining or re-GET (F-9); legacy
     note → `rejected` (`legacy-format`) until decorated (T16).
+  - F-50/F-56: `AssigneeSet`, `PrioritySet`, record `cause` → PATCH.
   - scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
-  - depends-on: [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status:
-  backlog (rescoped).
+  - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T20]]
+- **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status: done (lean; reviewed clean incl. security; assignment + legacy deferred).
   - `ClaimNext` (any type, held renew, ordering, `no-ready-task`),
     `RaiseFlag` (flag child; id via `ChildIdReservation`, F-45),
     `AskDecision`, `AnswerDecision`; tools.
+  - F-50: `ClaimNext` assigned-to-role group first across the role's
+    stages; other-role assignee skipped via readiness (Technical
+    Direction › Assignment).
   - scope: `A/Enforcement/Claiming/**`, `A/Enforcement/Flags/**`,
     `A/Enforcement/Decisions/**`, `M/Tools/Enforcement/Claiming/**`,
     `M/Tools/Enforcement/Flags/**`, `M/Tools/Enforcement/Decisions/**`,
     `T/Application/Enforcement/{Claiming,Flags,Decisions}/**`.
   - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
-    [[AGENTWF-US-001-T18]]
-- **AGENTWF-US-001-T13**: File scope (item-level). status: backlog
-  (rescoped).
+    [[AGENTWF-US-001-T18]], [[AGENTWF-US-001-T21]],
+    [[AGENTWF-US-001-T23]]
+- **AGENTWF-US-001-T13**: File scope (item-level). status: done (reviewed clean incl. security; case-sensitive match can over-block on case-insensitive filesystems — fail-safe).
   - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`;
     `I/FileScope/GlobMatcher`; `A/FileScope/CheckFileScope`;
     `M/`: `check_file_scope(item, path)`, `hook pre-tool-use` verb,
@@ -2018,12 +2351,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T14**: Client samples (`samples/claude-code/`): per-role
   `.mcp.json` (agent roles + `human`), vault Write/Edit deny, PreToolUse
   hook entry, README residual. Test parses the samples. Gate: F-10.
-  status: backlog.
+  status: done (lean; F-10 fallback = one session per role).
   - scope: `samples/claude-code/**`, `T/Samples/**`.
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
-    [[AGENTWF-US-001-T17]]
+    [[AGENTWF-US-001-T17]], [[AGENTWF-US-001-T24]]
 - **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
-  status: backlog (rescoped).
+  status: done (lean; full flows through the server on FakeVault; found + fixed writer H1 bug).
   - Rev 5 cases, plus: sibling claims concurrently both succeed; review
     creates N findings, one moves alone; last task done advances the
     story; item 412 after child creates → uncommitted children blocked;
@@ -2037,7 +2370,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     zero creates (F-45).
   - scope: `T/Integration/**`.
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
-    [[AGENTWF-US-001-T16]], [[AGENTWF-US-001-T17]]
+    [[AGENTWF-US-001-T16]], [[AGENTWF-US-001-T17]], [[AGENTWF-US-001-T24]]
 - **AGENTWF-US-001-T16**: Legacy micro-migration (F-32). status: backlog.
   - `MigratingWorkItemWriter` (decorator) + `LegacyNoteConverter`: steps
     1–5 of Legacy format; idempotent; registered in the composition root.
@@ -2052,7 +2385,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `M/Composition/ObsidianMigration.cs`.
   - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T10]],
     [[AGENTWF-US-001-T11]], [[AGENTWF-US-001-T18]]
-- **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: backlog.
+- **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: done (lean; review fix: inferred trigger never abandons; partial-write/race tests + Cause persistence deferred).
   - `Submit` (single and multi-note order: reserve with t0 → create →
     commit with t1, F-45; `IOperationIdSource`, review
     feedback modes, uncommitted-child result, lease release),
@@ -2061,12 +2394,18 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - F-51: no new code path; review children exercise generic submit +
     advance (finding commit → review `findings-resolved`). Tests per
     Technical Direction › F-51 qa lines.
+  - F-56: load `EffectScope` (siblings via `ChildOf(parent)`) once the
+    transition is chosen; write targets between updated children and
+    item; rollup cascade worklist + visited set + `RollupOptions`
+    (`MaxCascade`, validated); effects on the rollup path (Technical
+    Direction › Transition effects).
   - scope: `A/Enforcement/Submitting/**`, `A/Enforcement/Rollups/**`,
-    `M/Tools/Enforcement/Submitting/**`,
+    `M/Tools/Enforcement/Submitting/**`, `M/Composition/Rollups.cs`,
     `T/Application/Enforcement/{Submitting,Rollups}/**`.
   - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
-    [[AGENTWF-US-001-T18]]
-- **AGENTWF-US-001-T18**: Child id allocation (F-45). status: backlog.
+    [[AGENTWF-US-001-T18]], [[AGENTWF-US-001-T21]],
+    [[AGENTWF-US-001-T22]], [[AGENTWF-US-001-T23]]
+- **AGENTWF-US-001-T18**: Child id allocation (F-45). status: done (reviewed clean incl. security).
   - `IChildIdAllocator` + `ChildIdBlock` (D/Persistence);
     `ObsidianChildIdAllocator` (GET → children via reader → PATCH
     `next-child` ifMatch); `ChildIdReservation` retry +
@@ -2080,7 +2419,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T9]],
     [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
 - **AGENTWF-US-001-T19**: Unify `ReconcileReport` and `StoreReport`
-  (identical shapes; DRY). status: backlog.
+  (identical shapes; DRY). status: done (StoreReport merged into ReconcileReport).
   - One type in `D/Primitives`; `Versioned<T>`, `ItemContext`,
     `Reconcile` and the T9 reader use it.
   - scope: `D/Primitives/**`, `D/Policy/**`, `I/Obsidian/Reading/**`,
@@ -2088,6 +2427,58 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Infrastructure/Obsidian/Reading/**`,
     `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
   - depends-on: [[AGENTWF-US-001-T9]]
+- **AGENTWF-US-001-T20**: Domain model for effects and assignment
+  (F-56, F-50). status: done (lean; reviewed clean incl. security; reconcile/assignee parts deferred).
+  - `EffectDefinition`, `EffectTarget`, `ItemField`, `IValueExpression`,
+    `TransitionDefinition.Effects`, `WorkflowRoles.Effect`; invariants
+    (Technical Direction › Transition effects › Load invariants),
+    terminal-exit exception for `[effect]` transitions.
+  - `WorkItem.Assignee`, `Assign` → `AssigneeSet`; `SetPriority` →
+    `PrioritySet`; `TransitionRecord.Cause`; `ApplyTransition(.., cause?)`.
+  - `ViolationCode` + `uncommitted-effect`, `unknown-assignee`.
+  - scope: `D/Workflows/**`, `D/WorkItems/**`,
+    `D/Primitives/ViolationCode.cs`, `T/Domain/Workflows/**`,
+    `T/Domain/WorkItems/**`.
+  - depends-on: [[AGENTWF-US-001-T5]]
+- **AGENTWF-US-001-T21**: Domain policy for effects and assignment.
+  status: done (lean; reviewed clean incl. security; reconcile/assignee parts deferred).
+  - `EffectScope`, `EffectPlanner` (targets, evaluation, coercion,
+    conflicts, target gates, planned-state gate check);
+    `WorkflowPolicy.EvaluateEffect`; `SubmitPlan.EffectTargets`;
+    `OutputApplier` hands off to the planner.
+  - Readiness: assigned elsewhere → `not-ready` naming assignee.
+    Reconcile: `uncommitted-effect`, `unknown-assignee` warnings.
+  - `WorkItemFields.Assignee`.
+  - scope: `D/Policy/**`, `D/Persistence/WorkItemFields.cs`,
+    `T/Domain/Policy/**`, `T/Domain/Persistence/**`.
+  - depends-on: [[AGENTWF-US-001-T20]]
+- **AGENTWF-US-001-T22**: Effects in the definition adapter. status: done (lean; reviewed clean incl. security).
+  - `dotnet add` json-everything `JsonLogic`; `JsonLogicExpression`,
+    `JsonLogicExpressionCompiler` (allowlist walk, `var` roots, depth);
+    `WorkflowOptions.ExpressionOperators` + validation; DTO/mapper
+    `effects`; `workflow.schema.json` (`effects`, target enum,
+    scalar-or-list `types`, `states` selector, `set` map).
+  - Sample unchanged (no effect); `all` fixture built from sample YAML
+    tree in tests. Fitness test: `D`/`A` name no sample values.
+  - scope: `I/Workflows/**`, `T/Infrastructure/Workflows/**`,
+    `T/Architecture/ProcessNeutralityFitnessTests.cs`.
+  - depends-on: [[AGENTWF-US-001-T20]], [[AGENTWF-US-001-T7]]
+- **AGENTWF-US-001-T23**: Obsidian mapping for assignee and effect
+  records. status: done (reviewed clean incl. security).
+  - `WorkItemNoteMapper`: `assignee` frontmatter, record `cause`;
+    `JsonLogicTranslator` `assignee` field; capabilities.
+  - scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
+  - depends-on: [[AGENTWF-US-001-T20]]
+- **AGENTWF-US-001-T24**: `assign` tool (F-50). status: done (reviewed clean incl. security; assign = roles that can answer decisions).
+  - `A/Enforcement/Assignment/Assign` (read, validate role, one
+    token-checked save); human-only entry in the role → tools map;
+    `assign` tool.
+  - scope: `A/Enforcement/Assignment/**`,
+    `M/Tools/Enforcement/Assignment/**`, role → tools map file (T10),
+    `T/Application/Enforcement/Assignment/**`,
+    `T/Mcp/Enforcement/Assignment/**`.
+  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
+    [[AGENTWF-US-001-T21]], [[AGENTWF-US-001-T23]]
 
 ## Flags
 
@@ -2343,7 +2734,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `scope:` note) currently block the item as `legacy-unparseable`.
   Options: skip + keep verbatim + non-blocking warning (recommended), or
   keep blocking. Decide when legacy work resumes.
-- **F-50** (open, user, scope-question → BA then architect): human direct
+- **F-50** (resolved (design), user, scope-question → BA then architect): human direct
   assignment. User decision 2026-09-26: `assignee` frontmatter field,
   editable by hand in Obsidian, plus a human-only `assign(item,
   assignee)` MCP tool. Assignee = a role (durable); exclusivity stays with
@@ -2352,6 +2743,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   items). `claim_next(role)` prefers items assigned to that role; other
   roles skip them. Named actors deferred. Needs UC/AC (BA), design + task
   (architect); M2 alongside T12.
+  Resolved 2026-09-26 (architect): TD › Assignment; T20/T21 (Domain), T23 (mapper), T11, T12 (claim order), T24 (`assign`).
 - **F-51** (resolved, user → architect, design-gap): two reviewer roles
   (code + security) on `in-review`; a stage has one role. User decision
   2026-09-26: review child items — entering review creates one `review`
@@ -2376,7 +2768,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   output (min 1 per review type; claimable once the parent is
   `in-review`) — no Domain SpawnRule; after a revision only the review
   with findings reopens, passed reviews stay passed — no reset cascade.
-- **F-55** (open, user → architect, design-gap; M2 with T17): re-review
+- **F-55** (superseded by F-56, user → architect, design-gap; M2 with T17): re-review
   policy is configurable per workflow (user 2026-09-26, amends F-54):
   e.g. `re-review: failing-only | all` on the reviewed type/stage.
   Must be data-driven (user): no review-specific code. Domain provides a
@@ -2388,7 +2780,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   fires on the review child, whose children are findings; the reset must
   target siblings (via parent) or use a story-level trigger. Effect
   target selector must support self/children/siblings/parent generically.
-- **F-56** (open, user → BA + architect, design-gap; M2 with T17,
+  Superseded 2026-09-26 (architect): reset = F-56 `siblings` effect on `findings-resolved` (TD › Transition effects); sample stays `failing-only`.
+- **F-56** (resolved (design), user → BA + architect, design-gap; M2 with T17,
   supersedes the narrow F-55 reset): generic transition effects. User
   decision 2026-09-26: each transition may declare `effects`, each =
   target selector (self | children | siblings | parent, filtered by type
@@ -2401,3 +2794,27 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   ordering. F-55 reset becomes a config example. Use a maintained .NET
   JsonLogic evaluator (json-everything family preferred). BA: UC/AC;
   architect: design, owning task(s), TPs.
+  Resolved 2026-09-26 (architect): TD › Transition effects (port in Domain, json-everything adapter, `effect` role transitions, rollup cascade); T20–T22, T17; product calls in Open decisions.
+- **F-57** (open, code-reviewer, design-gap; sample config, T7 follow-up):
+  an obsoleted review child blocks story `done` forever (no path adds a
+  replacement review after planning). Orchestrator decision 2026-09-26:
+  sample `done` gate ignores abandoned (obsolete/cancelled) reviews but
+  still requires ≥1 passed review per review type. Config only; if the
+  gate selector can't express "exclude class", flag the minimal Domain
+  change.
+- **F-58** (resolved, user, design-gap): M2 effect decisions 2026-09-26:
+  (1) terminal states are left only via transitions whose sole role is
+  `effect` (no agent/human reopens directly); (2) an effect targeting an
+  item leased by another agent applies and releases that lease (as
+  rollups do); the holder's next write fails clearly and it re-claims;
+  (3) custom frontmatter fields deferred — M2 effects set built-in
+  fields only (state via effect transitions, assignee, priority).
+- **F-59** (resolved, user, scope-question): reporting + definition
+  access, user 2026-09-26. Replaces deferred describe_position /
+  workflow_summary / Mermaid export. Two read-only tools for every role:
+  `workflow_state(item_id?, from?, to?)` — with item: type, state, stage,
+  lease, assignee, permitted next moves + blockers, children's states,
+  transition history (filtered by from/to); without item: counts per
+  type/state, live/expired leases, transitions in range (throughput /
+  cycle time). `get_workflow(type?, format: json|mermaid)` — loaded
+  definition as structured data, or Mermaid state diagrams per type.

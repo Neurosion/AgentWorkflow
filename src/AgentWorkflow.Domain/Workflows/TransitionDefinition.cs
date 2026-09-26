@@ -8,4 +8,14 @@ public sealed record TransitionDefinition(
     TriggerName Trigger,
     IReadOnlyList<RoleName> Roles,
     OutputMatch? When,
-    IReadOnlyList<GuardRef> Guards);
+    IReadOnlyList<GuardRef> Guards)
+{
+    public IReadOnlyList<EffectDefinition> Effects { get; init => field = ValueList<EffectDefinition>.From(value); } = ValueList<EffectDefinition>.From([]);
+
+    // How an effect moves a target: a declared transition into the value that the effect role fires.
+    public bool IsEffectInto(StateName to) =>
+        Roles.Contains(WorkflowRoles.Effect) && Target is TransitionTarget.State { Name: var name } && name == to;
+
+    // Fired only by effects: the one way out of a terminal state.
+    public bool IsEffectOnly => Roles.Count > 0 && Roles.All(r => r == WorkflowRoles.Effect);
+}

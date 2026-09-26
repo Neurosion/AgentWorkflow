@@ -28,6 +28,11 @@ public sealed class WorkflowOptionsValidator : IValidateOptions<WorkflowOptions>
             failures.Add("MaxDefinitionDepth must be positive.");
         }
 
+        foreach (var op in (options.ExpressionOperators ?? []).Except(JsonLogicExpressionCompiler.Supported))
+        {
+            failures.Add($"ExpressionOperators: '{op}' is not supported; supported are [{string.Join(", ", JsonLogicExpressionCompiler.Supported)}].");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }

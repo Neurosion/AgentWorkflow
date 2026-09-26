@@ -19,6 +19,71 @@ public class ReconcileTests
     private static (ViolationCode Code, string? Target)[] Pairs(IEnumerable<Violation> violations) =>
         violations.Select(v => (v.Code, v.Target)).ToArray();
 
+    [Theory]
+    [InlineData("ghost")]
+    [InlineData("human")]
+    [InlineData("rollup")]
+    [InlineData("effect")]
+    public void Assignee_owning_no_stage_of_the_type_warns_only(string role)
+    {
+        var item = Item(InProgress, transitions: ToInProgress);
+        item.Assign(new RoleName(role));
+
+        var report = Reconcile(item);
+
+        report.Blocking.ShouldBeEmpty();
+        var warning = report.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Target).ShouldBe((ViolationCode.UnknownAssignee, "AGENTWF-US-001"));
+        warning.Message.ShouldContain(role);
+    }
+
+    [Fact]
+    public void Assignee_owning_a_stage_is_clean()
+    {
+        var item = Item(InProgress, transitions: ToInProgress);
+        item.Assign(Reviewer);
+
+        Reconcile(item).Warnings.ShouldBeEmpty();
+    }
+
+    private static readonly WorkItemId CauseId = new("AGENTWF-US-001-CR1");
+    private static readonly OperationId EffectOp = new("op-7");
+
+    private static WorkItem EffectTarget() =>
+        Item(InProgress, transitions: [Moved(Backlog, Architected), Moved(Architected, InProgress) with { Op = EffectOp, Cause = CauseId }]);
+
+    private static WorkItem Cause(params TransitionRecord[] transitions) => Item(InProgress, transitions: transitions, id: CauseId);
+
+    [Fact]
+    public void Effect_whose_cause_never_committed_warns_naming_op_and_cause()
+    {
+        var report = _policy.Reconcile(Definition(), new ItemContext(EffectTarget(), cause: Cause(ToInProgress)));
+
+        report.Blocking.ShouldBeEmpty();
+        var warning = report.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Target).ShouldBe((ViolationCode.UncommittedEffect, "AGENTWF-US-001"));
+        warning.Message.ShouldContain("op-7");
+        warning.Message.ShouldContain("AGENTWF-US-001-CR1");
+    }
+
+    [Fact]
+    public void Effect_whose_cause_committed_is_clean()
+    {
+        var committed = Cause([Moved(Backlog, Architected), Moved(Architected, InProgress) with { Op = EffectOp }]);
+
+        _policy.Reconcile(Definition(), new ItemContext(EffectTarget(), cause: committed)).Warnings.ShouldBeEmpty();
+    }
+
+    // Only the last record counts: a later move supersedes the torn effect.
+    [Fact]
+    public void Effect_superseded_by_a_later_move_or_with_its_cause_unread_is_clean()
+    {
+        var moved = Item(InReview, transitions: [.. EffectTarget().Transitions, Moved(InProgress, InReview)]);
+
+        _policy.Reconcile(Definition(), new ItemContext(moved, cause: Cause(ToInProgress))).Warnings.ShouldBeEmpty();
+        Reconcile(EffectTarget()).Warnings.ShouldBeEmpty();
+    }
+
     // TP-35
     [Fact]
     public void Consistent_item_is_clean_and_unchanged()

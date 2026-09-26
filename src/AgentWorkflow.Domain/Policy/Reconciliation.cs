@@ -28,7 +28,7 @@ internal static class Reconciliation
             .. Rollups.GateViolations(def, ctx, item.State),
             .. ctx.Store.Blocking,
         ];
-        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. warnings]);
+        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. UnknownAssignee(type, item), .. UncommittedEffect(ctx), .. warnings]);
     }
 
     private static IEnumerable<Violation> ItemState(ItemTypeDefinition type, WorkItem item) =>
@@ -129,6 +129,12 @@ internal static class Reconciliation
             ? [new(ViolationCode.UncommittedChild, $"Created by operation '{origin.Op}', which '{parent.Id}' never committed.", ctx.Item.Id.Value)]
             : [];
 
+    // The cause's record carrying the effect's Op is its commit marker, as for children; a warning since the target's own state is legal.
+    private static IEnumerable<Violation> UncommittedEffect(ItemContext ctx) =>
+        ctx.Item.Transitions is [.., { Op: { } op, Cause: { } cause }] && ctx.Cause is { } item && item.Id == cause && item.Transitions.All(t => t.Op != op)
+            ? [new(ViolationCode.UncommittedEffect, $"Moved by operation '{op}' of '{cause}', which '{cause}' never committed.", ctx.Item.Id.Value)]
+            : [];
+
     private static IEnumerable<Violation> Unfired(WorkflowDefinition def, ItemTypeDefinition type, ItemContext ctx) =>
         def.Advances
             .Where(rule => rule.ParentType == type.Name
@@ -141,6 +147,12 @@ internal static class Reconciliation
     private static IEnumerable<Violation> Untracked(ItemTypeDefinition type, WorkItem item) =>
         item.Transitions.Count == 0 && item.State != type.Initial
             ? [new(ViolationCode.UntrackedHistory, $"No transitions recorded, but state is '{item.State}', not '{type.Initial}'.", item.Id.Value)]
+            : [];
+
+    // A warning, not blocking: blocking would stop assign from repairing it.
+    private static IEnumerable<Violation> UnknownAssignee(ItemTypeDefinition type, WorkItem item) =>
+        item.Assignee is { } role && !type.IsAssignable(role)
+            ? [new(ViolationCode.UnknownAssignee, $"Assignee '{role}' owns no stage of type '{type.Name}'.", item.Id.Value)]
             : [];
 
     private static IEnumerable<Violation> MalformedLease(WorkItem item) =>

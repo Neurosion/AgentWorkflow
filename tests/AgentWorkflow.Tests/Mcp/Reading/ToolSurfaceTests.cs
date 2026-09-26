@@ -10,47 +10,63 @@ namespace AgentWorkflow.Tests.Mcp.Reading;
 
 public class ToolSurfaceTests
 {
-    private static readonly string[] Enforcement =
+    private static readonly string[] Registered =
     [
-        ToolNames.ClaimNext, ToolNames.Submit, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.CheckFileScope, ToolNames.AnswerDecision,
+        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
+        ToolNames.Assign, ToolNames.CheckFileScope,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
 
-    // TP-84, TP-87: the T10 build registers read tools only, so every role lists exactly those.
+    // TP-84, TP-87: every role lists exactly its permitted tools among those this build registers.
     [Theory]
     [MemberData(nameof(SampleRoles))]
-    public async Task Role_lists_its_permitted_tools_and_no_write_tool(string role)
+    public async Task Role_lists_its_permitted_registered_tools(string role)
     {
         await using var server = await TestServer.StartAsync(role);
 
         var listed = await server.ToolNamesAsync();
 
-        listed.ShouldBe(RoleTools.For(WorkflowYaml.Definition, new(role)).Intersect(ToolNames.Read), ignoreOrder: true);
-        listed.ShouldNotContain(t => Enforcement.Contains(t));
+        listed.ShouldBe(RoleTools.For(WorkflowYaml.Definition, new(role)).Intersect(Registered), ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task Dev_lists_claim_flag_and_ask_but_not_answer()
+    {
+        await using var server = await TestServer.StartAsync("dev");
+
+        var listed = await server.ToolNamesAsync();
+
+        listed.ShouldContain(ToolNames.ClaimNext);
+        listed.ShouldContain(ToolNames.RaiseFlag);
+        listed.ShouldContain(ToolNames.AskDecision);
+        listed.ShouldNotContain(ToolNames.AnswerDecision);
+        listed.ShouldNotContain(ToolNames.Assign);
     }
 
     // TP-87
     [Fact]
-    public async Task Build_registers_no_write_or_enforcement_tool()
+    public async Task Build_registers_read_claim_flag_decision_submit_and_scope_tools_only()
     {
         await using var server = await TestServer.StartAsync("dev");
 
-        server.Services.GetServices<McpServerTool>().Select(t => t.ProtocolTool.Name).ShouldBe(ToolNames.Read, ignoreOrder: true);
+        server.Services.GetServices<McpServerTool>().Select(t => t.ProtocolTool.Name).ShouldBe(Registered, ignoreOrder: true);
     }
 
     [Fact]
-    public async Task Every_read_tool_is_marked_read_only()
+    public async Task Read_and_scope_check_tools_are_marked_read_only_and_writes_are_not()
     {
         await using var server = await TestServer.StartAsync("dev");
 
-        server.Services.GetServices<McpServerTool>().ShouldAllBe(t => t.ProtocolTool.Annotations!.ReadOnlyHint == true);
+        server.Services.GetServices<McpServerTool>().ShouldAllBe(t =>
+            (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == (ToolNames.Read.Contains(t.ProtocolTool.Name) || t.ProtocolTool.Name == ToolNames.CheckFileScope));
     }
 
     // TP-85: rejected by the filter, before any tool code touches the store.
     [Theory]
     [InlineData("dev", ToolNames.AnswerDecision)]
-    [InlineData("dev", ToolNames.ClaimNext)]
+    [InlineData("dev", ToolNames.Assign)]
+    [InlineData("human", ToolNames.ClaimNext)]
     [InlineData("human", ToolNames.RaiseFlag)]
     [InlineData("dev", "no_such_tool")]
     public async Task Calling_an_unlisted_tool_is_role_denied_and_reads_nothing(string role, string tool)

@@ -16,7 +16,7 @@ public class HierarchyReconcileTests
     private static TransitionRecord[] ToInProgress(OperationId? op = null) =>
         [Moved(Backlog, Architected), Moved(Architected, TestPlanned, op), Moved(TestPlanned, InProgress)];
 
-    private ReconcileReport Reconcile(WorkItem item, IEnumerable<WorkItem>? ancestors = null, IEnumerable<WorkItem>? children = null, StoreReport? store = null) =>
+    private ReconcileReport Reconcile(WorkItem item, IEnumerable<WorkItem>? ancestors = null, IEnumerable<WorkItem>? children = null, ReconcileReport? store = null) =>
         _policy.Reconcile(Definition, new ItemContext(item, ancestors, children, store));
 
     private static WorkItem TaskUnder(WorkItem parent, string id = "S-T1", Origin? origin = null, IEnumerable<Relation>? relations = null) =>
@@ -166,7 +166,7 @@ public class HierarchyReconcileTests
         var legacy = new Violation(ViolationCode.LegacyFormat, "legacy", "S");
         var incomplete = new Violation(ViolationCode.MigrationIncomplete, "half", "S");
 
-        var report = Reconcile(S, store: new StoreReport([unparseable], [legacy, incomplete]));
+        var report = Reconcile(S, store: new ReconcileReport([unparseable], [legacy, incomplete]));
 
         report.Blocking.ShouldBe([unparseable]);
         report.Warnings.ShouldBe([legacy, incomplete]);
@@ -177,7 +177,7 @@ public class HierarchyReconcileTests
     {
         var legacy = new Violation(ViolationCode.LegacyFormat, "legacy", "E");
 
-        var report = Reconcile(Item("E", new ItemTypeName("epic"), Backlog), store: new StoreReport([], [legacy]));
+        var report = Reconcile(Item("E", new ItemTypeName("epic"), Backlog), store: new ReconcileReport([], [legacy]));
 
         Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
         report.Warnings.ShouldBe([legacy]);

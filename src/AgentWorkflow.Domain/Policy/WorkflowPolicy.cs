@@ -7,6 +7,7 @@ namespace AgentWorkflow.Domain.Policy;
 public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hierarchy = null)
 {
     private static readonly Actor Rollup = new(new ActorId(WorkflowRoles.Rollup.Value), WorkflowRoles.Rollup);
+    private static readonly Actor Effect = new(new ActorId(WorkflowRoles.Effect.Value), WorkflowRoles.Effect);
 
     private readonly HierarchyOptions _hierarchy = hierarchy ?? HierarchyOptions.Default;
 
@@ -17,7 +18,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
                 .Where(t => t.From == ctx.Item.State)
                 .Select(t => t.Trigger)
                 .Distinct()
-                .Where(trigger => Admit(type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
+                .Where(trigger => Admit(def, type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
                     && admitted.Candidates.Any(t => !Landing(def, ctx, t).Any()))
                 .ToList()
             : [];
@@ -27,6 +28,31 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         WorkflowDefinition def, ItemContext ctx, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now) =>
         Evaluate(def, ctx, actor, trigger, output, now, checkLease: true);
 
+    // Evaluate's checks for this transition that no output can change.
+    public IReadOnlyList<Violation> StateBlockers(
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TransitionDefinition transition, DateTimeOffset now)
+    {
+        var typeOf = def.TypeOf(ctx.Item.Type);
+        if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return ((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations;
+        }
+
+        var (_, violations) = Admit(def, type, ctx.Item, actor, transition.Trigger, now, checkLease: true);
+        return [.. violations, .. Chosen(def, ctx, actor, transition, StageOutput.Empty, now, g => !g.ReadsOutput)];
+    }
+
+    // What a submit firing `transition` must carry; a stageless state takes no output.
+    public static SubmitRequirements Requirements(ItemTypeDefinition type, TransitionDefinition transition)
+    {
+        var stage = type.StageAt(transition.From);
+        return new(
+            stage?.OutputSchema,
+            [.. transition.Guards.Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args).Distinct()],
+            transition.When,
+            stage is null ? [] : [.. OutputApplier.KnownKeys(type, stage)]);
+    }
+
     // Rollup fires regardless of who holds the parent; gates and guards still apply. First rule in definition order wins.
     public TriggerName? EvaluateAdvance(WorkflowDefinition def, ItemContext parent, DateTimeOffset now) =>
         def.Advances
@@ -34,6 +60,22 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             .Select(rule => rule.Trigger)
             .FirstOrDefault(trigger =>
                 Evaluate(def, parent, Rollup, trigger, StageOutput.Empty, now, checkLease: false) is Outcome<TransitionDefinition>.Ok);
+
+    // An effect moves a target only through a declared transition into `to` that role effect fires.
+    // The target's holder doesn't stop it; gates and guards (over no output) still apply.
+    public Outcome<TransitionDefinition> EvaluateEffect(WorkflowDefinition def, ItemContext target, StateName to, DateTimeOffset now)
+    {
+        var item = target.Item;
+        if (def.TypeOf(item.Type) is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return Outcome.Fail<TransitionDefinition>(new Violation(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value));
+        }
+
+        return type.Transitions.FirstOrDefault(t => t.From == item.State && t.IsEffectInto(to)) is { } declared
+            ? Evaluate(def, target, Effect, declared.Trigger, StageOutput.Empty, now, checkLease: false)
+            : Outcome.Fail<TransitionDefinition>(new Violation(
+                ViolationCode.IllegalTransition, $"No '{WorkflowRoles.Effect}' transition '{item.State}' -> '{to}' in type '{type.Name}'.", item.Id.Value));
+    }
 
     public IReadOnlyList<Violation> CheckReadiness(
         WorkflowDefinition def, StageDefinition stage, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>
@@ -85,7 +127,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             return Outcome.Fail<TransitionDefinition>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        var (candidates, violations) = Admit(type, item, actor, trigger, now, checkLease);
+        var (candidates, violations) = Admit(def, type, item, actor, trigger, now, checkLease);
         if (candidates.Count == 0)
         {
             return Outcome.Fail<TransitionDefinition>(violations);
@@ -101,12 +143,16 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         }
 
         var transition = matched[0];
-        violations.AddRange(Landing(def, ctx, transition));
-
-        var context = new GuardContext(def, ctx, actor, transition, output, now);
-        violations.AddRange(transition.Guards.SelectMany(g => guards.Resolve(g).Check(context)));
-
+        violations.AddRange(Chosen(def, ctx, actor, transition, output, now, _ => true));
         return violations.Count == 0 ? Outcome.Ok(transition) : Outcome.Fail<TransitionDefinition>(violations);
+    }
+
+    // Landing, then the guards `include` admits, for an already-chosen transition.
+    private IEnumerable<Violation> Chosen(
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TransitionDefinition transition, StageOutput output, DateTimeOffset now, Func<IGuard, bool> include)
+    {
+        var context = new GuardContext(def, ctx, actor, transition, output, now);
+        return Landing(def, ctx, transition).Concat(transition.Guards.Select(guards.Resolve).Where(include).SelectMany(g => g.Check(context)));
     }
 
     // Target resolution, then its gates: output-independent once the transition is chosen.
@@ -120,7 +166,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     // State, trigger, role and lease: the checks that don't depend on output.
     private static (IReadOnlyList<TransitionDefinition> Candidates, List<Violation> Violations) Admit(
-        ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now, bool checkLease)
+        WorkflowDefinition def, ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now, bool checkLease)
     {
         if (!type.IsDeclared(item.State))
         {
@@ -140,8 +186,9 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             violations.Add(new(ViolationCode.RoleDenied, $"Role '{actor.Role}' may not '{trigger}' from '{item.State}'.", actor.Role.Value));
         }
 
-        // Leases guard stage work only; a stageless type's transitions need the role alone.
-        if (checkLease && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
+        // Leases guard stage work only; humans can't claim, so human-only transitions need the role alone.
+        var humanOnly = forRole.Count > 0 && forRole.All(t => t.Roles.All(r => !def.AgentRoles.Contains(r)));
+        if (checkLease && !humanOnly && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
         {
             violations.Add(lease);
         }

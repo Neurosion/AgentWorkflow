@@ -34,7 +34,7 @@ internal sealed class RuleInvariants(
             .. If(gate.ChildTypes.Count == 0, () => Rejected($"{what} names no child type.", gate.ParentType.Value)),
             .. gate.ChildTypes.SelectMany(c => scope.Declared(c, $"{what} child").Concat(scope.Allowed(gate.ParentType, c, what))),
             .. If(gate.Min < 0, () => Rejected($"{what} min must not be negative; was {gate.Min}.", gate.Min.ToString())),
-            .. Selector(gate.Selector, gate.ChildTypes, what),
+            .. scope.Selector(gate.Selector, gate.ChildTypes, what),
         ];
         return violations;
     }
@@ -48,7 +48,7 @@ internal sealed class RuleInvariants(
             .. scope.Declared(advance.ChildType, $"{what} child"),
             .. scope.Declared(advance.ParentType, $"{what} parent"),
             .. scope.Allowed(advance.ParentType, advance.ChildType, what),
-            .. Selector(advance.Selector, [advance.ChildType], what),
+            .. scope.Selector(advance.Selector, [advance.ChildType], what),
             .. parent is null ? [] : Trigger(parent, advance.Trigger, what),
         ];
         return violations;
@@ -92,7 +92,7 @@ internal sealed class RuleInvariants(
                 [
                     .. scope.Declared(c.Type, $"{what} child"),
                     .. scope.Allowed(type.Name, c.Type, what),
-                    .. Selector(c.Selector, [c.Type], what),
+                    .. scope.Selector(c.Selector, [c.Type], what),
                 ],
                 _ => [],
             };
@@ -100,27 +100,6 @@ internal sealed class RuleInvariants(
             {
                 yield return v;
             }
-        }
-    }
-
-    // A States selector can't span types; a Class that matches nothing in a type can never hold there.
-    private IEnumerable<Violation> Selector(StateSelector selector, IReadOnlyList<ItemTypeName> childTypes, string what)
-    {
-        var types = childTypes.Select(scope.Find).OfType<ItemTypeDefinition>().ToList();
-        switch (selector)
-        {
-            case StateSelector.States when childTypes.Count != 1:
-                return [Rejected($"{what}: a states selector needs exactly one child type; use a class across types.", string.Join(",", childTypes))];
-            case StateSelector.States states when states.Names.Count == 0:
-                return [Rejected($"{what}: a states selector needs at least one state.", null)];
-            case StateSelector.States states:
-                return types.SelectMany(t => states.Names.Where(n => !t.IsDeclared(n)).Select(n => State(t, n, $"{what} selector state")));
-            case StateSelector.Class cls:
-                return types
-                    .Where(t => cls.Resolve(t).Count == 0)
-                    .Select(t => Rejected($"{what}: class '{cls.Of}' matches no state of type '{t.Name}'.", t.Name.Value));
-            default:
-                return [];
         }
     }
 }

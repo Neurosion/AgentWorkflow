@@ -1,0 +1,66 @@
+# Claude Code client samples
+
+Per-role wiring for the sample pipeline (`samples/kanban.workflow.yaml`).
+Read `docs/user-guide.md` first (settings, thumbprint, build steps).
+
+## Install (per project)
+
+1. `dotnet build src/AgentWorkflow.Mcp -c Release`.
+2. Copy `mcp.json` → project's `.mcp.json`; replace every `/abs/...` path
+   (dll, `Workflow__Path`) and `<sha256-hex>` thumbprint; set
+   `OBSIDIAN_TOKEN` in the environment (never in the file).
+3. Copy `settings.json` → project's `.claude/settings.json` (or merge);
+   replace `/abs/path/to/vault` with the real vault root.
+   The `PreToolUse` hook (Write|Edit|MultiEdit) runs `hook pre-tool-use
+   --role <role> --actor <actor>` with the server's env: exit 2 blocks any
+   edit outside the actor's claimed item's file scope (fail closed); set
+   role/actor/paths per session, keep `timeout` above `Hook__Timeout` (10s).
+4. Each entry serves one role's tools only (derived from the definition;
+   list: `docs/user-guide.md#roles-and-tools`). Match the entry to the
+   agent/session acting as that role.
+
+## Per-role subagent scoping — F-10 unverified
+
+Whether a single Claude Code session's *subagents* can each be bound to a
+different MCP server entry (one subagent = `workflow-dev`, another =
+`workflow-code-reviewer`, etc., inside one session) is **unverified** —
+not established one way or the other before this sample shipped.
+
+**Fallback (use this until F-10 resolves):** run one Claude Code session per role, each with its own `.mcp.json` containing only that role's
+server entry (or `--mcp-config` pointed at a per-role file built from
+this sample). Do not rely on subagent-level MCP scoping to keep a
+business-analyst subagent off `dev`-role tools inside a shared session.
+
+## F-9 live checks (run first, before trusting writes)
+
+Run against a real Obsidian vault + Local REST API plugin before
+depending on any of this:
+
+- Vault reachable at `Obsidian__BaseAddress` over https (loopback http
+  only), API key accepted.
+- Certificate thumbprint check: confirm a wrong/unset
+  `Obsidian__CertificateThumbprint` behaves as documented (unset = normal
+  chain validation).
+- Confirm no `PUT /vault/` call is ever made by the server — writes are
+  token-checked `PATCH` only (project rule; verify against real traffic,
+  not just code review).
+- Confirm `--role`/`--actor` validation: an unknown role, or `rollup`,
+  fails startup (exit 1, stderr, nothing served).
+- Writer behavior on the live plugin (F-9): whether PATCH returns the
+  new `version`; `replace` with object, list and `null` values; heading
+  targets as the full path incl. the H1; `createTargetIfMissing` puts a
+  new heading at `##` under the H1; newlines in heading `replace`;
+  MOVE create-if-absent (409, rename-onto-existing); `DELETE
+  ?permanent=true`; `_agentworkflow/tmp` is indexed. Use a scratch vault.
+- Confirm the deny rules in `settings.json` actually block a Write/Edit
+  attempt at the vault path in your Claude Code build — deny-rule syntax
+  across Claude Code versions isn't guaranteed stable; re-check after any
+  Claude Code upgrade.
+
+## Spawn-failure residual
+
+The `hook pre-tool-use` verb is fail-closed for the cases
+it runs in. If the hook process itself fails to spawn (missing binary,
+OS-level exec failure), that is a harness-level residual outside the
+hook's control — a manual review item, not something this sample or T13
+automates around.

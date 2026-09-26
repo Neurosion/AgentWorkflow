@@ -10,7 +10,7 @@ namespace AgentWorkflow.Tests.Application.Reading;
 
 public class RoleToolsTests
 {
-    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, RaiseFlag, AskDecision];
+    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, GetWorkflow, RaiseFlag, AskDecision];
 
     // TP-84: sample roles. check_file_scope: dev and code-reviewer own stages on the file-scoped task type.
     public static TheoryData<string, string[]> SampleRoles => new()
@@ -20,8 +20,8 @@ public class RoleToolsTests
         { "qa", [.. AgentBase, ClaimNext, Submit] },
         { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
         { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
-        { "security-reviewer", [.. AgentBase, Submit] },
-        { "human", [.. ToolNames.Read, Submit, AnswerDecision] },
+        { "security-reviewer", [.. AgentBase, ClaimNext, Submit] },
+        { "human", [.. ToolNames.Read, Submit, AnswerDecision, Assign] },
     };
 
     [Theory]
@@ -49,6 +49,7 @@ public class RoleToolsTests
             tools.Contains(Submit).ShouldBe(transitions.Any(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer), role.Value);
             tools.Contains(CheckFileScope).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
             tools.Contains(AnswerDecision).ShouldBe(answers, role.Value);
+            tools.Contains(Assign).ShouldBe(answers, role.Value);
             tools.Contains(RaiseFlag).ShouldBe(!answers, role.Value);
             tools.Contains(AskDecision).ShouldBe(!answers, role.Value);
             ToolNames.Read.ShouldBeSubsetOf(tools);
@@ -74,12 +75,22 @@ public class RoleToolsTests
     [InlineData("dev", null, "rejected:actor")]
     [InlineData("dev", "", "rejected:actor")]
     [InlineData(null, null, "rejected:role|rejected:actor")]
+    [InlineData("dev", "dev 1", "rejected:actor")]
+    [InlineData("dev", "dev-1\nstatus: done", "rejected:actor")]
+    [InlineData("dev", "[[AW-US-1]]", "rejected:actor")]
+    [InlineData("dev", "../x", "rejected:actor")]
+    [InlineData("dev", "ünïcode", "rejected:actor")]
+    [InlineData("dev", "a123456789a123456789a123456789a123456789a123456789a123456789abcde", "rejected:actor")]
     public void Session_without_a_known_role_and_an_actor_does_not_start(string? role, string? actor, string expected) =>
         AgentWorkflow.Application.Session.Start(Definition, role, actor).ShouldBeOfType<Outcome<Actor>.Failed>()
             .Violations.Select(v => $"{v.Code}:{v.Target}").ShouldBe(expected.Split('|'));
 
-    [Fact]
-    public void Session_with_a_declared_role_and_actor_starts() =>
-        AgentWorkflow.Application.Session.Start(Definition, "dev", "dev-1").ShouldBeOfType<Outcome<Actor>.Ok>().Value
-            .ShouldBe(new Actor(new ActorId("dev-1"), new RoleName("dev")));
+    // Actor ids become lease owners written into notes, so only a plain token is accepted.
+    [Theory]
+    [InlineData("dev-1")]
+    [InlineData("James.W_2")]
+    [InlineData("a123456789a123456789a123456789a123456789a123456789a123456789abcd")]
+    public void Session_with_a_declared_role_and_actor_starts(string actor) =>
+        AgentWorkflow.Application.Session.Start(Definition, "dev", actor).ShouldBeOfType<Outcome<Actor>.Ok>().Value
+            .ShouldBe(new Actor(new ActorId(actor), new RoleName("dev")));
 }

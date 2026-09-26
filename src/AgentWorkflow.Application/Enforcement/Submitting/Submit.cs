@@ -1,0 +1,240 @@
+using System.Text.Json;
+using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Ids;
+using AgentWorkflow.Application.Reading;
+using AgentWorkflow.Domain.Persistence;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
+
+namespace AgentWorkflow.Application.Enforcement.Submitting;
+
+public sealed record SubmitView(
+    string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired);
+
+// Policy and output map first (every reason at once, nothing written), then: reserve ids on the item (t0 → t1),
+// new children, updated children, effect targets, item last as the commit, then the rollup cascade.
+public sealed class Submit(
+    IWorkItemReader reader,
+    HierarchyOptions hierarchy,
+    IWriter<WorkItemId, WorkItem> writer,
+    ChildIdReservation ids,
+    IWorkflowRuntime workflow,
+    IActorContext session,
+    TimeProvider time,
+    IOperationIdSource operations,
+    RollupCascade rollups)
+{
+    public async Task<Outcome<SubmitView>> RunAsync(string? id, JsonElement output, string? trigger, CancellationToken ct)
+    {
+        var created = StageOutput.Create(output);
+        if (created is not Outcome<StageOutput>.Ok { Value: var stageOutput })
+        {
+            return Outcome.Fail<SubmitView>(((Outcome<StageOutput>.Failed)created).Violations);
+        }
+
+        if (Blanks(output, "output").ToList() is { Count: > 0 } blanks)
+        {
+            return Outcome.Fail<SubmitView>(blanks);
+        }
+
+        var parsed = WorkItemId.Create(id);
+        if (parsed is not Outcome<WorkItemId>.Ok { Value: var itemId })
+        {
+            return Reads.Fail<SubmitView>(parsed);
+        }
+
+        var ledger = new TokenLedger(reader);
+        var load = await new ItemContextLoader(ledger, hierarchy).LoadAsync(itemId, ct);
+        if (load is not Outcome<LoadedItem>.Ok { Value: var loaded })
+        {
+            return Outcome.Fail<SubmitView>(((Outcome<LoadedItem>.Failed)load).Violations);
+        }
+
+        var (def, ctx, actor, now) = (workflow.Definition, loaded.Context, session.Actor, time.GetUtcNow());
+        if (workflow.Policy.Reconcile(def, ctx).Blocking is { Count: > 0 } blocking)
+        {
+            return Outcome.Fail<SubmitView>(blocking);
+        }
+
+        var planned = await PlanAsync(def, ctx, ledger, actor, stageOutput, trigger, now, ct);
+        if (planned is not Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>.Ok { Value: var (plan, moved, op) })
+        {
+            return Outcome.Fail<SubmitView>(((Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>.Failed)planned).Violations);
+        }
+
+        var written = await WriteAsync(plan, ledger, loaded.Token, ct);
+        if (written is not Outcome<IReadOnlyList<WorkItemId>>.Ok { Value: var children })
+        {
+            return Outcome.Fail<SubmitView>(((Outcome<IReadOnlyList<WorkItemId>>.Failed)written).Violations);
+        }
+
+        var cascade = await rollups.RunAsync(itemId, moved, op, ct);
+        return Outcome.Ok(new SubmitView(
+            itemId.Value,
+            plan.Item.State.Value,
+            [.. children.Select(c => c.Value)],
+            [.. moved.Where(m => m.Id != itemId).Select(m => m.Id).Concat(cascade.Moved).Select(m => m.Value)],
+            ViolationView.Of(cascade.Skipped)));
+    }
+
+    private async Task<Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>> PlanAsync(
+        WorkflowDefinition def, ItemContext ctx, TokenLedger ledger, Actor actor, StageOutput output, string? trigger, DateTimeOffset now, CancellationToken ct)
+    {
+        var item = ctx.Item;
+        var type = ((Outcome<ItemTypeDefinition>.Ok)def.TypeOf(item.Type)).Value;
+        var chosen = Trigger(type, item, actor, output, trigger);
+        if (chosen is not Outcome<TriggerName>.Ok { Value: var name })
+        {
+            return Fail(chosen);
+        }
+
+        var evaluated = workflow.Policy.Evaluate(def, ctx, actor, name, output, now);
+        if (evaluated is not Outcome<TransitionDefinition>.Ok { Value: var transition })
+        {
+            return Fail(evaluated);
+        }
+
+        var target = WorkflowPolicy.TargetOf(item, transition);
+        if (target is not Outcome<StateName>.Ok { Value: var to })
+        {
+            return Fail(target);
+        }
+
+        var op = operations.Next();
+        var applied = type.StageAt(item.State) is { } stage
+            ? OutputApplier.Apply(def, stage, ctx, output, actor.Id, op, now)
+            : output.Root.EnumerateObject().Any()
+                ? Outcome.Fail<SubmitPlan>(new Violation(ViolationCode.SchemaInvalid, $"State '{item.State}' has no stage, so a submit from it takes no output.", "output"))
+                : Outcome.Ok(new SubmitPlan(item, [], []));
+        if (applied is not Outcome<SubmitPlan>.Ok { Value: var plan })
+        {
+            return Fail(applied);
+        }
+
+        var from = item.State;
+        item.ApplyTransition(to, actor.Role, actor.Id, now, op);
+        if (item.Lease is not null)
+        {
+            item.Release();
+        }
+
+        var effects = await Effects.PlanAsync(workflow, ledger, transition, ctx, output, actor.Id, op, now, ct);
+        if (effects is not Outcome<PlannedEffects>.Ok { Value: var planned })
+        {
+            return Fail(effects);
+        }
+
+        IReadOnlyList<WorkItem> moved = from == to ? planned.Moved : [item, .. planned.Moved];
+        return Outcome.Ok<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>((plan with { EffectTargets = planned.Targets }, moved, op));
+    }
+
+    // Omitted: the one trigger whose `when` the output meets, else the one forward (non-abandoning) trigger this role
+    // may fire; otherwise the caller names it. A lone trigger of another role is still chosen, so Evaluate reports why.
+    private static Outcome<TriggerName> Trigger(ItemTypeDefinition type, WorkItem item, Actor actor, StageOutput output, string? requested)
+    {
+        if (!string.IsNullOrWhiteSpace(requested))
+        {
+            return Outcome.Ok(new TriggerName(requested));
+        }
+
+        var leaving = type.Transitions
+            .Where(t => t.From == item.State && !t.Roles.All(WorkflowRoles.Reserved.Contains))
+            .Where(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer)
+            .ToList();
+        var own = leaving.Where(t => t.Roles.Contains(actor.Role)).ToList();
+        var forward = leaving.Where(t => !Abandons(type, t)).ToList();
+        IEnumerable<IEnumerable<TransitionDefinition>> tiers =
+        [
+            own.Intersect(forward).Where(t => t.When is { } when && output.Matches(when.Field, when.Value)),
+            own.Intersect(forward).Where(t => t.When is null || output.Matches(t.When.Field, t.When.Value)),
+            forward,
+        ];
+        foreach (var tier in tiers.Select(t => t.Select(x => x.Trigger).Distinct().ToList()).Where(t => t.Count > 0))
+        {
+            return tier.Count == 1
+                ? Outcome.Ok(tier[0])
+                : Outcome.Fail<TriggerName>(new Violation(
+                    ViolationCode.AmbiguousTransition, $"Name the trigger: one of [{string.Join(", ", tier)}].", "trigger"));
+        }
+
+        return Outcome.Fail<TriggerName>(new Violation(ViolationCode.IllegalTransition, $"No transition leaves '{item.State}' by submit.", item.Id.Value));
+    }
+
+    // Into a terminal state that satisfies nothing (obsolete, cancelled): only ever fired by name.
+    private static bool Abandons(ItemTypeDefinition type, TransitionDefinition t) =>
+        t.Target is TransitionTarget.State { Name: var name }
+        && type.StateOf(name) is { Kind: var kind, SatisfiesDependencies: false }
+        && kind == StateKind.Terminal;
+
+    // Reserve with t0 once (a stale plan never retries); the item commits with the reservation's t1.
+    private async Task<Outcome<IReadOnlyList<WorkItemId>>> WriteAsync(SubmitPlan plan, TokenLedger ledger, ConcurrencyToken t0, CancellationToken ct)
+    {
+        var item = plan.Item;
+        var token = t0;
+        var created = new List<WorkItem>();
+        if (plan.NewChildren.Count > 0)
+        {
+            var suffixes = plan.NewChildren.Select(d => ((Outcome<ItemTypeDefinition>.Ok)workflow.Definition.TypeOf(d.Type)).Value.IdSuffix!).ToList();
+            var reserved = await ids.ReserveAsync(item.Id, suffixes.CountBy(s => s).ToDictionary(), t0, ct);
+            if (reserved is not Outcome<ChildIdBlock>.Ok { Value: var block })
+            {
+                return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<ChildIdBlock>.Failed)reserved).Violations);
+            }
+
+            token = block.ParentToken;
+            var next = new Dictionary<string, int>(block.FirstBySuffix);
+            for (var i = 0; i < plan.NewChildren.Count; i++)
+            {
+                var childId = ChildIds.Format(item.Id, suffixes[i], next[suffixes[i]]++);
+                var materialized = plan.NewChildren[i].Materialize(childId);
+                if (materialized is not Outcome<WorkItem>.Ok { Value: var child })
+                {
+                    return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<WorkItem>.Failed)materialized).Violations);
+                }
+
+                created.Add(child);
+            }
+        }
+
+        foreach (var child in created)
+        {
+            if (await writer.SaveAsync(child, null, ct) is Outcome<ConcurrencyToken>.Failed failed)
+            {
+                return Outcome.Fail<IReadOnlyList<WorkItemId>>(failed.Violations);
+            }
+        }
+
+        var related = await OrderedWrites.SaveAsync(writer, ledger, [.. plan.UpdatedChildren, .. plan.EffectTargets], ct);
+        if (related is Outcome<IReadOnlyList<WorkItemId>>.Failed relatedFailed)
+        {
+            return Outcome.Fail<IReadOnlyList<WorkItemId>>(relatedFailed.Violations);
+        }
+
+        if (await writer.SaveAsync(item, token, ct) is Outcome<ConcurrencyToken>.Failed commit)
+        {
+            var written = ((Outcome<IReadOnlyList<WorkItemId>>.Ok)related).Value;
+            return Outcome.Fail<IReadOnlyList<WorkItemId>>([
+                .. commit.Violations,
+                .. created.Select(c => new Violation(ViolationCode.UncommittedChild, $"Child '{c.Id}' was created but its submit did not commit.", c.Id.Value)),
+                .. written.Count > 0 ? [OrderedWrites.Partial(item.Id, written)] : Array.Empty<Violation>(),
+            ]);
+        }
+
+        return Outcome.Ok<IReadOnlyList<WorkItemId>>([.. created.Select(c => c.Id)]);
+    }
+
+    // F-27: whitespace-only text is caught before any domain command, whatever the stage schema allows.
+    private static IEnumerable<Violation> Blanks(JsonElement node, string path) => node.ValueKind switch
+    {
+        JsonValueKind.String when string.IsNullOrWhiteSpace(node.GetString()) =>
+            [new Violation(ViolationCode.SchemaInvalid, "Output text must not be blank.", path)],
+        JsonValueKind.Object => node.EnumerateObject().SelectMany(p => Blanks(p.Value, $"{path}.{p.Name}")),
+        JsonValueKind.Array => node.EnumerateArray().SelectMany((e, i) => Blanks(e, $"{path}[{i}]")),
+        _ => [],
+    };
+
+    private static Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)> Fail<T>(Outcome<T> failed) =>
+        Outcome.Fail<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>(((Outcome<T>.Failed)failed).Violations);
+}

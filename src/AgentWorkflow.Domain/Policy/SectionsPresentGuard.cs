@@ -8,6 +8,9 @@ public sealed class SectionsPresentGuard(IReadOnlyList<SectionName> sections) : 
 
     public string Name => GuardName;
 
+    // Guards run before output is applied, so only stored sections count.
+    public bool ReadsOutput => false;
+
     public IReadOnlyList<Violation> Check(GuardContext context) =>
         sections
             .Where(s => string.IsNullOrWhiteSpace(context.Item.Sections.GetValueOrDefault(s)))

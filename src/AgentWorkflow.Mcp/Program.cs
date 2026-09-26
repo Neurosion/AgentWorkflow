@@ -1,19 +1,16 @@
+using AgentWorkflow.Mcp.Cli;
 using AgentWorkflow.Mcp.Composition;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-var builder = Host.CreateApplicationBuilder(args);
-
-// Configure all logs to go to stderr (stdout is used for the MCP protocol messages).
-builder.Logging.AddConsole(o => o.LogToStandardErrorThreshold = LogLevel.Trace);
-
-builder.AddAgentWorkflowServer().WithStdioServerTransport();
+if (HookCommand.Matches(args))
+{
+    return await HookCommand.RunAsync(() => HookHost.CreateBuilder(HookCommand.Options(args)).Build(), Console.In, Console.Error, CancellationToken.None);
+}
 
 try
 {
-    await builder.Build().RunAsync();
+    await ServerHost.CreateBuilder(args).Build().RunAsync();
     return 0;
 }
 catch (Exception e) when (e is StartupFailedException or OptionsValidationException)

@@ -33,6 +33,7 @@ public class JsonLogicTranslatorTests
     [InlineData("parent", ParentTask)]
     [InlineData("id", """{"===":[{"var":"path"},"work items/task.md"]}""")]
     [InlineData("priority", "true")]
+    [InlineData("assignee", """{"===":[{"var":"frontmatter.assignee"},"task"]}""")]
     public void Field_equality_translates_per_field(string field, string expected) =>
         Json(new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), "task")).ShouldBe(expected);
 

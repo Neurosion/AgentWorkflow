@@ -24,6 +24,29 @@ public class ReadinessTests
     [Fact]
     public void Ready_task_has_no_violations() => Check(Task(S, "1"), []).ShouldBeEmpty();
 
+    [Fact]
+    public void Assigned_to_the_stage_role_is_ready()
+    {
+        var task = Task(S, "1");
+        task.Assign(Dev);
+
+        Check(task, []).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("code-reviewer")]
+    [InlineData("ghost")]
+    public void Assigned_to_another_role_is_not_ready_naming_the_assignee(string assignee)
+    {
+        var task = Task(S, "1");
+        task.Assign(new RoleName(assignee));
+
+        var violation = Check(task, []).ShouldHaveSingleItem();
+
+        (violation.Code, violation.Target).ShouldBe((ViolationCode.NotReady, assignee));
+        violation.Message.ShouldContain(assignee);
+    }
+
     // TP-37
     [Fact]
     public void Not_in_stage_state_is_not_ready()

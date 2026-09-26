@@ -47,7 +47,8 @@ public static class WorkItemNoteMapper
             read.Activities(),
             read.Transitions(),
             read.Decisions(),
-            note.Get(K.Priority).Integer());
+            note.Get(K.Priority).Integer(),
+            note.Get(K.Assignee).NonBlank() is { } assignee ? new RoleName(assignee) : null);
     }
 
     private static IEnumerable<WorkItemId> References(string body) =>
@@ -246,7 +247,8 @@ public static class WorkItemNoteMapper
             && e.Get(K.Actor).NonBlank() is { } actor && e.Get(K.At).Timestamp() is { } at
                 ? new TransitionRecord(
                     new StateName(from), new StateName(to), new RoleName(role), new ActorId(actor), at,
-                    e.Get(K.Op).NonBlank() is { } op ? new OperationId(op) : null)
+                    e.Get(K.Op).NonBlank() is { } op ? new OperationId(op) : null,
+                    e.Get(K.Cause).NonBlank() is { } cause ? new WorkItemId(cause) : null)
                 : null);
 
         public List<Decision> Decisions() => Entries(K.Decisions, e =>

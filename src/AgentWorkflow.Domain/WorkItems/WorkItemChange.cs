@@ -27,6 +27,10 @@ public abstract record WorkItemChange
 
     public sealed record StateSet(StateName State) : WorkItemChange;
 
+    public sealed record AssigneeSet(RoleName? Assignee) : WorkItemChange;
+
+    public sealed record PrioritySet(int? Priority) : WorkItemChange;
+
     public sealed record TitleSet(string Title) : WorkItemChange;
 
     public sealed record ScopeSet(FileScope Scope) : WorkItemChange;
