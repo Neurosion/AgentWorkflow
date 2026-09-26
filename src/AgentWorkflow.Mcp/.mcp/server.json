@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "description": "Workflow-enforcement MCP server over normalized work-item stores",
+  "description": "Enforces a YAML-defined kanban workflow over work items stored as Obsidian notes; one role per server",
   "name": "io.github.neurosion/agentworkflow",
   "version": "0.1.0-beta",
   "packages": [
@@ -11,8 +11,56 @@
       "transport": {
         "type": "stdio"
       },
-      "packageArguments": [],
-      "environmentVariables": []
+      "packageArguments": [
+        {
+          "type": "named",
+          "name": "--role",
+          "description": "Workflow role this server serves; must be named by the definition",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "type": "named",
+          "name": "--actor",
+          "description": "Lease owner id: 1-64 of A-Z a-z 0-9 . _ -",
+          "isRequired": true,
+          "format": "string"
+        }
+      ],
+      "environmentVariables": [
+        {
+          "name": "Workflow__Path",
+          "description": "Absolute path to the workflow definition YAML",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "Obsidian__BaseAddress",
+          "description": "Obsidian Local REST API URL, trailing slash",
+          "isRequired": false,
+          "format": "string",
+          "default": "https://127.0.0.1:27124/"
+        },
+        {
+          "name": "Obsidian__ApiKey",
+          "description": "Obsidian Local REST API key",
+          "isRequired": true,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "Obsidian__CertificateThumbprint",
+          "description": "SHA-256 hex of the plugin's self-signed certificate; unset = normal chain validation",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "Obsidian__NotesFolder",
+          "description": "Vault-relative folder holding item notes; empty = vault root",
+          "isRequired": false,
+          "format": "string"
+        }
+      ]
     }
   ],
   "repository": {

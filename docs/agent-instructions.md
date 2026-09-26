@@ -1,0 +1,74 @@
+# Agent instructions
+
+For an AI agent working through the AgentWorkflow MCP server. Operator setup: [user-guide.md](user-guide.md).
+
+## Copy-paste block (CLAUDE.md / system prompt)
+
+```markdown
+## Workflow (AgentWorkflow MCP)
+- Work items live in the workflow server. Never read/edit vault notes directly; use its tools only.
+- Loop: `claim_next(role)` → `get_context(item, stage=<item state>)` → do the work → `submit(item, output)`.
+- Before submitting: `workflow_state(item_id)`; your move's `requires` = schema, fields, `when`, allowed keys; `blockers` = what stops it.
+- Only edit files matching the claim's `fileScope`; `check_file_scope(item, path)` when unsure. Edits outside are blocked.
+- Long work: call `claim_next` again before `leaseExpires` to renew (it returns the item you hold).
+- Stuck, out of scope, broken build, missing design: `raise_flag(item, category, text)`, then continue or claim next.
+- Needs human judgement: `ask_decision(item, question, options?)`; the item parks until a human answers. Claim other work meanwhile.
+- Errors return `violations[{code, message, target}]`; every reason at once, nothing written. Fix all, resubmit.
+  - `ambiguous-transition`: pass `trigger`. `precondition-failed`: re-read, retry once.
+  - `lease-held`: re-claim or leave it. `no-ready-task`: stop; report the listed reasons.
+  - `store-unavailable`: stop and tell the human.
+- Never fire abandon triggers (`obsoleted`, `cancelled`) unless told to.
+```
+
+## The loop
+
+1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal the session's `--role`. Held item comes back first (renewal).
+2. `get_context(item, stage)` → sections the stage may read (`stage` = the item's current state) plus declared parent sections.
+3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
+4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).
+5. `submit(item, output, trigger?)` → `{item, state, created[], moved[], unfired[]}`. Lease released. `unfired` lists skipped rollup steps (informational).
+6. Repeat. `no-ready-task` = nothing claimable for this role now.
+
+Rules:
+- Submitting from a stage state requires your lease. Your expired lease still works until someone else claims.
+- Output keys outside `requires.keys` are rejected; blank strings are rejected.
+- Trigger omitted: server picks the one whose `when` matches, else the one forward move; abandon moves only by name.
+- `raise_flag` needs no lease and never changes the item; returns `{flag, item}`.
+- `ask_decision` keeps your lease; the item returns to its prior state on answer.
+
+## Per role (sample workflow)
+
+| Role | Claims | Submit output |
+|---|---|---|
+| `business-analyst` | story `backlog` | `{description, use-cases, acceptance-criteria}` → `defined` |
+| `architect` | story `defined` | `{technical-direction, relations?: {depends-on, blocks}, children: {task: [{title, scope?, depends-on?, sections?}], code-review: [{title}], security-review: [{title}]}}` → `architected`. Needs a `Description` section. |
+| `qa` | story `architected` | `{test-plan}` → `test-planned` (gate: tasks in `backlog`, reviews `pending`, ≥ 1 each) |
+| `dev` | task `backlog` once story `in-progress` (`{}` → `in-review`, resolves open review records); finding `open` (`{}` → `fixed`). Story `test-planned` has no stage: find it (`query_work_items`) and `submit(story, {})` → `in-progress`, no claim. | Code lives in the repo, not the output. |
+| `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: []}` or `{outcome: findings, findings: [{title, text}]}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). |
+| `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
+| `human` | none | `answer_decision`, `assign`; `submit(story, {}, "approved"\|"cancelled")`, `submit(flag, {}, "resolved"\|"superseded")`. From a stage state (e.g. finding `open` → `wont-fix`, story `backlog` → `cancelled`) submit needs a lease the human can't take: `lease-held`. |
+
+`get_workflow(type, "json")` is authoritative for any other definition.
+
+## Tool reference
+
+All results are JSON text; errors are `isError` with `{"violations": [{code, message, target}]}`.
+
+| Tool | Args | Returns | Common errors |
+|---|---|---|---|
+| `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
+| `get_context` | `item`, `stage` | `{id, type, stage, sections, parent?: {id, sections}}` | `not-found` (item, or state is no stage of the type) |
+| `submit` | `item`, `output` (object; `{}` if the state has no stage), `trigger?` | `{item, state, created, moved, unfired}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect` |
+| `workflow_state` | `item_id?`, `from?`, `to?` (ISO 8601, inclusive) | item: `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history}`; store: `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `not-found`, `rejected` (bad range) |
+| `get_work_item` | `item` | `{id, type, title, state, parent, children[{id,type,state}], lease, priority, tags, relations, reconcile{blocking, warnings}}`; no sections, no decisions | `not-found` |
+| `query_work_items` | `fields?` (id, type, parent, title, status, owner, priority, assignee), `tags?`, `relations?` (kind → id), `sections?` (name → regex) | matching items | `not-supported` (never a partial list) |
+| `get_derived_state` | `item` | `{id, state, derived[]}` | `not-found` |
+| `list_permitted_actions` | `item` | `{id, state, role, triggers[]}`; output-dependent checks happen on submit | `not-found` |
+| `get_workflow` | `type?`, `format?` (`json`\|`mermaid`) | definition, or `{id, diagrams[{type, mermaid}]}` | `not-found` (type), `rejected` (format) |
+| `raise_flag` | `item`, `category`, `text` | `{flag, item}` | `schema-invalid` (blank), `not-found`, `precondition-failed` (retry) |
+| `ask_decision` | `item`, `question`, `options?` | `{item, state}` | `lease-held`, `illegal-transition`, `schema-invalid` |
+| `check_file_scope` | `item`, `path` (repo-relative, `/`) | `{item, path}` | `out-of-scope`, `path-outside-root`, `no-file-scope` |
+| `answer_decision` (human) | `item`, `answer` | `{item, state}` | `illegal-transition`, `schema-invalid` |
+| `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role owns no stage of the type) |
+
+Other codes: `store-unavailable` (store down: stop), `legacy-format` (legacy note: read-only), `internal-error` (server log), `malformed-note`, `hierarchy-cycle`, `illegal-child`, `undeclared-state`, `undeclared-type` (store data problems: flag them).
