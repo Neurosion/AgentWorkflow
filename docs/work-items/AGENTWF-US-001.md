@@ -332,9 +332,17 @@ Derived state
 Persistence / concurrency
 - Given an edit to an existing item, when written, then it is a
   token-checked partial update; no write ever replaces a whole note.
-- Given a create for an id that already exists, when written, then it
-  fails `already-exists` and the existing note is unchanged (no overwrite,
-  no append).
+- Given a create for an id whose note exists when the create's MOVE
+  checks the target (hand-made note, or a migrator acting after its
+  successor finished), when written, then it fails `already-exists` and
+  the existing note is unchanged (no overwrite, no append).
+- Given a migrator whose `migration` marker lease a successor took over,
+  when it next writes a migrated child, then its token-checked marker
+  renewal fails and it makes zero further writes.
+- Given a foreign create landing at the same path inside one MOVE's
+  check-then-rename window, then no overwrite guarantee is made: accepted,
+  detection-only residual (create nonce verify, when observable), pending
+  the F-9 live check of rename-onto-existing.
 - Given any delete, then it targets only a temp note the server itself
   created; item notes are never deleted.
 - Given the Obsidian adapter, then (fitness test) it never sends `PUT`;
@@ -348,10 +356,17 @@ Persistence / concurrency
   stale token, then the server re-reads and retries that counter PATCH
   only, up to a configured bounded attempt count with jittered backoff; no
   attempt changes anything on the parent except the counter.
+- Given a child create on a legacy parent (or legacy embedded child), when
+  reserving the id, then the family is first migrated under the
+  `migration` marker lease (per the legacy-migration ACs; not a counter
+  retry), and the counter reservation then runs on the migrated parent
+  note with its post-migration token; a live marker or marker 412 counts
+  as a stale counter token for the token-less retry above.
 - Given that counter retry exhausts its attempts, then the call fails
   `PreconditionFailed` and no child note is created.
-- Given any write other than that counter reservation, then the server
-  performs no automatic retry.
+- Given any write other than that counter reservation (and the
+  migration it may be preceded by), then the server performs no
+  automatic retry.
 
 Structure
 - Given the solution, then projects are `AgentWorkflow.Domain`,
@@ -2030,7 +2045,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   whose children are embedded (no own notes). AC H8 implies the family is
   migrated first; TP-317 pins that. Architect to state it.
   Resolved 2026-09-26 (architect): migrate family under marker, then reserve (Id allocation › Legacy target; T16 decorator, T16 → T18; TP-317 → [T16]). BA: AC P6 "only the counter" excludes the prior migration.
-- **F-48** (open, qa, scope-question): AC P2 says a create never
+- **F-48** (resolved, qa, scope-question): AC P2 says a create never
   overwrites, but the documented F-45 residuals (a hand-made note at the
   target path; a migrator past its lease) still can. Needs a carve-out or
   an accepted residual.
@@ -2039,3 +2054,4 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   unchanged, except when another writer creates the same note inside the
   adapter's non-atomic create window (store limitation, F-9 gate);
   detected by the create nonce when observable."
+  Resolved 2026-09-26 (BA): P2 split into MOVE-check `already-exists`, lease-renewal stop, and accepted detection-only residual pending F-9; P6 now covers pre-reserve legacy migration (F-47).
