@@ -1735,7 +1735,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
   - scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
   - depends-on: [[AGENTWF-US-001-T3]]
-- **AGENTWF-US-001-T7**: Definition adapter. status: backlog (rescoped).
+- **AGENTWF-US-001-T7**: Definition adapter. status: needs-revision (rescoped).
   - `I/Workflows/`: `YamlWorkflowDefinitionReader`, `workflow.schema.json`
     (typed model; scalar-or-list unions), `WorkflowOptions`,
     `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter` (per type +
@@ -1747,6 +1747,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
     `T/Infrastructure/Workflows/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
+  - Review fixes (orchestrator decisions 2026-09-26): output-schema guard
+    only on transitions whose roles include the stage role (no double
+    guard; test obsolete from a staged state); sample kanban follows
+    `.agents/pipeline.md` (dev claim starts `in-progress`, human confirms
+    `done`, code- + security-reviewer on `in-review`, any role may
+    obsolete); reuse T9's shared YAML pre-scan guard (depth/size/complex
+    keys) and catch deep-nesting JSON conversion; keep `output-schema`
+    paths inside the definitions folder.
 - **AGENTWF-US-001-T8**: Obsidian transport. status: done (Rev 6 create path, F-43/F-44, review fixes reviewed clean incl. security) (reopened Rev 6, create path merged c427723; reopened again for F-43/F-44; prior reopens reviewed clean incl. security).
   - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
     DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
