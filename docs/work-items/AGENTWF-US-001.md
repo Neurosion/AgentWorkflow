@@ -107,7 +107,11 @@ passed; F-40–F-42 non-blocking.
   when all its children of a type reach a state, so that no agent pushes the
   parent by hand.
 - As a reviewer, I want each finding filed as its own child item of the
-  reviewed item, so that findings are fixed and verified one by one.
+  item my review stage acts on, so that findings are fixed and verified
+  one by one.
+- As the maintainer, I want one review child item per reviewer role under
+  a story, so that reviewers claim, pass and re-review independently and
+  the story finishes only when every review has passed.
 - As the maintainer, I want to choose per review stage whether findings are
   child items or records on the review activity, so that light workflows
   don't pay for per-finding items.
@@ -199,8 +203,9 @@ Rollups
   transition to that target would violate it, then it is rejected naming
   each offending child id + state, and nothing is written.
 - Given the sample definition, when a story transitions to `done` while a
-  child task isn't in a dependency-satisfying state or a child finding is
-  non-terminal, then it is rejected.
+  child task isn't in a dependency-satisfying state, a child finding is
+  non-terminal, or any child review item isn't `passed`, then it is
+  rejected naming each offending child.
 - Given rollup rules, then they count direct children only; a type with no
   rule is never gated by its children.
 - Given an advance rule (child type, child state, parent trigger), when an
@@ -268,9 +273,9 @@ Review feedback
 - Given a review submit, when outcome is `findings` with no finding, or
   `clean` with any finding, then it is rejected as `schema-invalid`.
 - Given `child-items` mode and an accepted review submit with N findings,
-  then N child items of the finding type are created under the reviewed
-  item, each in its initial state, with the review activity, in the same
-  operation.
+  then N child items of the finding type are created under the item the
+  review stage acts on (sample: the review child, not the story), each in
+  its initial state, with the review activity, in the same operation.
 - Given `child-items` mode, when one finding moves through its type's
   transitions (e.g. fixed, verified), then its siblings and the review
   activity are unchanged.
@@ -278,6 +283,25 @@ Review feedback
   findings, then findings are stored as records on the review activity, no
   child item is created, and the activity stays unresolved until a stage
   that declares it resolves that activity kind is accepted.
+
+Review children (sample; F-51, F-54)
+- Given the sample definition, when the architect's planning submit omits
+  a child of any declared review type, then the story's move to
+  `test-planned` is rejected naming the missing type, and nothing is
+  written.
+- Given a story with review children, when the story isn't `in-review`,
+  then no review child is ready; when it is, then each review child is
+  claimable only by its own reviewer role, and each is claimed and
+  submitted independently of the others.
+- Given a review child submitted `clean` with no open finding, then it
+  moves to `passed`; given `findings`, then it moves to
+  `changes-requested` with the findings as its children, and the story
+  stays `in-review` with derived `needs-revision` true.
+- Given a review child in `changes-requested`, when its last finding
+  reaches a terminal state, then that review returns to `pending` for the
+  same role by rollup; sibling reviews already `passed` stay `passed`.
+- Given a review child with a non-terminal finding, when it is submitted
+  toward `passed`, then it is rejected naming the finding.
 
 Flags
 - Given `raise_flag(item, category, text)` on an item of any type in any
@@ -376,9 +400,12 @@ Structure
   Infrastructure as composition root only. A fitness test enforces this.
 - Given rollout order, when tools ship, then read-only tools ship before any
   write/enforcement tool.
-- Given the sample definition, then it declares story, task, finding and
-  flag types with parent→child pairs story→task, story→finding,
-  task→finding, any→flag, and one review stage in each feedback mode.
+- Given the sample definition, then it declares story, task, finding,
+  flag and one review type per reviewer role (`code-review`,
+  `security-review`), with parent→child pairs story→task,
+  story→finding, task→finding, story→each review type, each review
+  type→finding, any→flag, and at least one review stage in each feedback
+  mode.
 
 ## Definition of Done (item-specific)
 
@@ -2300,14 +2327,21 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   obsoleting/cancelling its item no longer needs the stage output: the
   output-schema guard is not attached to transitions whose target is
   terminal and not dependency-satisfying (obsolete/cancelled). T7.
-- **F-53** (open, architect, scope-question): F-51 sample vs ACs. AC
+- **F-53** (resolved, architect, scope-question): F-51 sample vs ACs. AC
   Review feedback 3 says findings go "under the reviewed item"; sample
   review findings go under the review child (the item the review stage
   acts on). AC Types (sample) lists story, task, finding, flag and "one
   review stage in each feedback mode"; sample adds `code-review`,
   `security-review` and pairs. BA to reword both (TD › Review children).
+  Resolved 2026-09-26 (BA): UC + ACs reworded (findings under the review stage's item; sample types/pairs; story `done` needs all reviews passed; new Review children ACs).
 - **F-54** (resolved, user, design-gap): F-51 open decisions, user
   2026-09-26: review children are declared by the architect's planning
   output (min 1 per review type; claimable once the parent is
   `in-review`) — no Domain SpawnRule; after a revision only the review
   with findings reopens, passed reviews stay passed — no reset cascade.
+- **F-55** (open, user → architect, design-gap; M2 with T17): re-review
+  policy is configurable per workflow (user 2026-09-26, amends F-54):
+  e.g. `re-review: failing-only | all` on the reviewed type/stage.
+  `failing-only` (default) = no Domain change; `all` = a revision resets
+  passed sibling reviews (Domain reset/advance support). Architect:
+  config shape, Domain change + owning task, TPs.
