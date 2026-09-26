@@ -20,6 +20,7 @@ using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
 using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
 using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
+using AgentWorkflow.Mcp.Tools.Scoping;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -53,6 +54,7 @@ public static class ServerComposition
         AddObsidianReader(services, config);
         services.AddChildIdAllocation(config);
         services.AddSubmit(config);
+        services.AddFileScope(config);
 
         services.AddSingleton<YamlWorkflowDefinitionReader>();
         services.AddSingleton<WorkflowRuntime>();
@@ -84,6 +86,7 @@ public static class ServerComposition
             .WithTools<DecisionTools>()
             .WithTools<SubmitTools>()
             .WithTools<AssignTools>()
+            .WithTools<FileScopeTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(ToolAccess.Listed)
                 .AddCallToolFilter(ToolAccess.Contained)

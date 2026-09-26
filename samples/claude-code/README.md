@@ -10,9 +10,11 @@ Read `docs/running.md` first (settings, thumbprint, build steps).
    (dll, `Workflow__Path`) and `<sha256-hex>` thumbprint; set
    `OBSIDIAN_TOKEN` in the environment (never in the file).
 3. Copy `settings.json` → project's `.claude/settings.json` (or merge);
-   replace `/abs/path/to/vault` with the real vault root. This is the
-   only enforced write barrier here — the file-scope `PreToolUse` hook
-   (T13) is deferred and not part of this sample.
+   replace `/abs/path/to/vault` with the real vault root.
+   The `PreToolUse` hook (Write|Edit|MultiEdit) runs `hook pre-tool-use
+   --role <role> --actor <actor>` with the server's env: exit 2 blocks any
+   edit outside the actor's claimed item's file scope (fail closed); set
+   role/actor/paths per session, keep `timeout` above `Hook__Timeout` (10s).
 4. Each entry serves one role's tools only (read tools, `claim_next`,
    `raise_flag`, `ask_decision`; `answer_decision` for `human`; `submit`
    once T17 lands). Match the entry to the agent/session acting as that
@@ -58,7 +60,7 @@ depending on any of this:
 
 ## Spawn-failure residual
 
-The `hook pre-tool-use` verb (T13, deferred) is fail-closed for the cases
+The `hook pre-tool-use` verb is fail-closed for the cases
 it runs in. If the hook process itself fails to spawn (missing binary,
 OS-level exec failure), that is a harness-level residual outside the
 hook's control — a manual review item, not something this sample or T13
