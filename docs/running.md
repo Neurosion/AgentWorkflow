@@ -4,7 +4,7 @@ Read-only server (M1). One server entry per role.
 
 ## Settings
 
-Sources, later wins: `appsettings.json` (content root = working directory), env vars (`__` = `:`), command line.
+Sources, later wins: `appsettings.json` next to the server binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
 | Key | Env var | Notes |
 |---|---|---|
