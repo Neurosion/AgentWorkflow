@@ -120,6 +120,15 @@ passed; F-40–F-42 non-blocking.
 - As an agent working a child item, I want the parent sections my stage
   declares in my context, so that I see direction and plan without reading
   the whole parent.
+- As the maintainer, I want a transition to declare effects that set
+  fields on the item or its related items from expressions, so that
+  process rules (e.g. re-review all on revision) are configuration, not
+  server code (F-56).
+- As a human, I want to assign an item to a role, by hand in the store or
+  via `assign`, so that I direct which role picks it up (F-50).
+- As a pipeline agent, I want `claim_next` to prefer items assigned to my
+  role and skip items assigned to other roles, so that human direction is
+  honored while the lease still gives exclusivity (F-50).
 
 ## Acceptance Criteria
 
@@ -300,19 +309,69 @@ Review children (sample; F-51, F-54, F-55)
 - Given a review child in `changes-requested`, when its last finding
   reaches a terminal state, then that review returns to `pending` for the
   same role by rollup, with a transition record.
-- Given no reset effect declared on the revision trigger (sample:
-  `findings-resolved`), when a review reopens, then only that review
-  returns to `pending`; passed reviews stay `passed`.
-- Given the definition declares a reset effect on trigger X for child
-  types T from state class C to state S, when X fires, then every child
-  of those types in a class-C state moves to S in the same save, each
-  with a transition record, and the parent's gate rejects its move until
-  they pass again.
-- Given a reset effect naming an undeclared type, trigger or state class,
-  or a target state not declared by that type, when loaded, then load
-  fails.
+- Given no effect declared on the revision trigger (sample:
+  `findings-resolved`; re-review `failing-only`), when a review reopens,
+  then only that review returns to `pending`; passed reviews stay
+  `passed`.
+- Given re-review `all` expressed as a transition effect on the revision
+  trigger (selector `siblings`, review types, state class `passed`; set
+  `status` = `pending`), when a review reopens, then every sibling review
+  in a `passed`-class state moves to `pending` in the same submit, each
+  with a transition record, and the story's gate rejects its move until
+  they pass again (F-55 as an instance of F-56).
 - Given a review child with a non-terminal finding, when it is submitted
   toward `passed`, then it is rejected naming the finding.
+
+Transition effects (F-56)
+- Given a transition, then it may declare zero or more effects, each = a
+  target selector (`self` | `children` | `siblings` | `parent`, optionally
+  filtered by type and state class) + field assignments whose values are
+  expressions over the item, its parent, its children and the submitted
+  output.
+- Given an accepted submit whose transition declares effects, when
+  applied, then each matching target's fields are set to the evaluated
+  values in the same submit, targets before the item (child-first,
+  item-last); a selector matching no item is a no-op.
+- Given an effect that sets `status` on a target, then the value must be a
+  state declared by that target's type, and the server writes that
+  target's transition record; the effect itself never writes it.
+- Given an effect assigning lease/owner/lease-expiry, transition history,
+  or any field the target's type doesn't declare, when loaded, then load
+  fails naming the effect and field.
+- Given an effect naming an undeclared type, state class or field, an
+  expression that doesn't parse, or an operator outside the allowlist
+  (initially: variable reference, literals, if, comparisons, and/or), when
+  loaded, then load fails, each error reported.
+- Given an effect whose value evaluates to a type the field doesn't accept
+  (e.g. an undeclared state), when submitted, then the submit is rejected
+  with that reason and nothing is written.
+- Given a target write that fails during a submit (e.g. stale token), then
+  the caller gets that failure naming the target, and nothing on the item
+  (state, transition record, output, lease release) is written.
+- Given the server, then no process-specific effect exists in code (fitness
+  test: effect behavior is only what the definition declares).
+
+Assignment (F-50)
+- Given an item, then it may carry an `assignee` naming a role; it is
+  settable by hand in the store or by `assign(item, assignee)`.
+- Given `assign(item, role)` by a human, when the role is declared, then
+  `assignee` is set in one token-checked write; state and lease unchanged.
+- Given `assign` with an undeclared role, or a hand-edited `assignee`
+  naming one, then the call is rejected with nothing written, and the
+  hand-edited item is read with a reconcile violation.
+- Given an agent role session, when tools are listed, then `assign` is
+  absent; when called anyway, then it is rejected as `role-denied` and
+  nothing is written.
+- Given `claim_next(role)` with ready items assigned to that role and
+  ready unassigned items, then an assigned item is claimed first; the
+  existing order applies within each group.
+- Given a ready item assigned to another role, when `claim_next(role)` is
+  called, then it is skipped, and appears in `no-ready-task` with reason
+  naming its assignee.
+- Given unassigned items, then claiming behaves as without assignment.
+- Given an assigned item leased by one agent of the role, then another
+  agent of the same role can't claim it until the lease expires, then can
+  (assignment never grants exclusivity).
 
 Flags
 - Given `raise_flag(item, category, text)` on an item of any type in any
