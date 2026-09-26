@@ -69,7 +69,7 @@ public class DefinitionSchemaTests
     public void Class_form_parses_to_a_class_selector()
     {
         Definition.Gates[0].Selector.ShouldBe(new StateSelector.Class(StateClass.SatisfiesDependencies));
-        Definition.Gates[3].Selector.ShouldBe(new StateSelector.States([new("backlog")]));
+        Definition.Gates[4].Selector.ShouldBe(new StateSelector.States([new("backlog")]));
     }
 
     // TP-57, TP-260
@@ -97,8 +97,8 @@ public class DefinitionSchemaTests
     {
         var yaml = Mutate(SampleText, "review: {feedback: child-items}", "review: {feedback: {child-items: finding}}");
 
-        Loaded(Parse(yaml)).Definition.TypeOf(new("story")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
-            .StageAt(new("in-review"))!.Review!.Feedback.ShouldBe(new FeedbackMode.ChildItems(new("finding")));
+        Loaded(Parse(yaml)).Definition.TypeOf(new("code-review")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
+            .StageAt(new("pending"))!.Review!.Feedback.ShouldBe(new FeedbackMode.ChildItems(new("finding")));
     }
 
     [Fact]
