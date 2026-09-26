@@ -1,0 +1,50 @@
+using System.Text.Json;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.Workflows;
+using Microsoft.Extensions.Options;
+
+namespace AgentWorkflow.Infrastructure.Workflows;
+
+// Loads the definition all-or-nothing: YAML → schema → DTO → stage schemas and guards → Domain invariants.
+// A missing, unreadable or empty file faults; a definition that fails any check returns every violation.
+public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions> options)
+{
+    public async Task<Outcome<LoadedWorkflow>> ReadAsync(CancellationToken ct)
+    {
+        var current = options.CurrentValue;
+        var path = Path.GetFullPath(current.Path);
+        var yaml = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
+        return Parse(yaml, Path.GetDirectoryName(path)!);
+    }
+
+    // baseDirectory resolves stage output-schema paths.
+    public Outcome<LoadedWorkflow> Parse(string yaml, string baseDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(yaml);
+        var parsed = YamlTree.Parse(yaml);
+        if (parsed is Outcome<YamlTree>.Failed malformed)
+        {
+            return Outcome.Fail<LoadedWorkflow>(malformed.Violations);
+        }
+
+        var tree = ((Outcome<YamlTree>.Ok)parsed).Value;
+        var shape = DefinitionSchema.Check(tree);
+        if (shape.Count > 0)
+        {
+            return Outcome.Fail<LoadedWorkflow>(shape);
+        }
+
+        var dto = tree.Root.Deserialize<WorkflowDto>(WorkflowDto.Json)
+            ?? throw new InvalidOperationException("The definition root deserialized to null.");
+        var (schemas, schemaViolations) = StageSchemas.Compile(dto, tree, baseDirectory);
+        var guards = new GuardResolver(schemas);
+        var mapped = new DefinitionMapper(tree, guards, options.CurrentValue.DefaultLeaseDuration).Map(dto);
+
+        return (schemaViolations, mapped) switch
+        {
+            ({ Count: 0 }, Outcome<WorkflowDefinition>.Ok ok) => Outcome.Ok(new LoadedWorkflow(ok.Value, guards)),
+            (_, Outcome<WorkflowDefinition>.Failed failed) => Outcome.Fail<LoadedWorkflow>([.. schemaViolations, .. failed.Violations]),
+            _ => Outcome.Fail<LoadedWorkflow>(schemaViolations),
+        };
+    }
+}
