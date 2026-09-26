@@ -1370,8 +1370,8 @@ T5 — policy
 - [x] TP-244 [T5] A child's `SubmitPlan` never contains its parent or siblings; child `Evaluate` ignores the parent's lease.
 - [x] TP-245 [T5] Selectors resolve per child type: story → `done` blocked by a `fixed` and by a parked finding (each named); F-33 gate passes with task `obsolete` + finding `wont-fix`, blocked by task `in-review`; advance `{class: satisfies-dependencies}` fires only when all tasks `done`.
 - [x] TP-246 [T5] Stageless type (flag): `Evaluate` checks role only, no lease; wrong role → `role-denied`; never a `Readiness` candidate.
-- [ ] TP-247 [T5] `ItemContext.Parent` = `Ancestors[0]`, null when empty; reconcile warnings include `ctx.StoreReport`; `HierarchyOptions.Default.MaxDepth` = 8, `MaxDepth` < 1 rejected.
-- [ ] TP-248 [T5] Review finding shape per mode: `ChildItems` entry with `id` → `schema-invalid`; `ActivityRecords` entry missing `title` or `text` → `schema-invalid` (target `findings[i].<key>`).
+- [x] TP-247 [T5] `ItemContext.Parent` = `Ancestors[0]`, null when empty; reconcile warnings include `ctx.StoreReport`; `HierarchyOptions.Default.MaxDepth` = 8, `MaxDepth` < 1 rejected.
+- [x] TP-248 [T5] Review finding shape per mode: `ChildItems` entry with `id` → `schema-invalid`; `ActivityRecords` entry missing `title` or `text` → `schema-invalid` (target `findings[i].<key>`).
 
 T6 — ports
 - [x] TP-45 [T6] `IsSatisfiedBy` per node, nested And/Or/Not; empty And = true, empty Or = false.
