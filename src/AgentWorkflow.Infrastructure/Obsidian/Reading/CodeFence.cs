@@ -11,7 +11,13 @@ internal static partial class CodeFence
     [GeneratedRegex(@"`+[^`]*`+")]
     private static partial Regex InlineCode();
 
-    public static IEnumerable<(string Line, int Index)> OutsideFences(IReadOnlyList<string> lines)
+    public static IEnumerable<(string Line, int Index)> OutsideFences(IReadOnlyList<string> lines) =>
+        Walk(lines).Where(l => l.Outside).Select(l => (l.Line, l.Index));
+
+    // The fence still open after the last line, or null: text ending inside one would swallow what follows it.
+    public static string? OpenAtEnd(IReadOnlyList<string> lines) => Walk(lines).LastOrDefault().Open;
+
+    private static IEnumerable<(string Line, int Index, bool Outside, string? Open)> Walk(IReadOnlyList<string> lines)
     {
         string? open = null;
         for (var i = 0; i < lines.Count; i++)
@@ -20,6 +26,7 @@ internal static partial class CodeFence
             if (open is null && fence.Success)
             {
                 open = fence.Groups["fence"].Value;
+                yield return (lines[i], i, false, open);
                 continue;
             }
 
@@ -31,10 +38,11 @@ internal static partial class CodeFence
                     open = null;
                 }
 
+                yield return (lines[i], i, false, open);
                 continue;
             }
 
-            yield return (lines[i], i);
+            yield return (lines[i], i, true, null);
         }
     }
 
