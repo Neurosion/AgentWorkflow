@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace AgentWorkflow.Tests.Domain.Policy;
 
-// Trimmed vault pipeline: item stages (architect, reviewer), one task stage (dev), park with human answer.
+// Trimmed vault pipeline: one story type with architect, dev and reviewer stages, park with human answer; plus a stageless flag type.
 internal static class Kanban
 {
     public static readonly DateTimeOffset Now = new(2026, 9, 25, 12, 0, 0, TimeSpan.Zero);
@@ -17,6 +17,11 @@ internal static class Kanban
     public static readonly StateName InReview = new("in-review");
     public static readonly StateName Done = new("done");
     public static readonly StateName Parked = new("awaiting-human");
+    public static readonly StateName Open = new("open");
+    public static readonly StateName Resolved = new("resolved");
+
+    public static readonly ItemTypeName Story = new("story");
+    public static readonly ItemTypeName FlagType = new("flag");
 
     public static readonly RoleName Architect = new("architect");
     public static readonly RoleName Dev = new("dev");
@@ -40,50 +45,64 @@ internal static class Kanban
     public static readonly WorkItemId ItemId = new("AGENTWF-US-001");
 
     public static readonly GuardRef DesignPresent = new(SectionsPresentGuard.GuardName, [Design.Value]);
-    public static readonly GuardRef AllTasksInReview = new(AllTasksAtGuard.GuardName, ["in-review"]);
 
-    public static StageDefinition ArchitectStage { get; } = new(
-        Architected, Architect, TimeSpan.FromHours(1), [], null,
-        new OutputMap(
-            new Dictionary<string, SectionName> { ["design"] = Design },
-            [], [], [RelationKind.DependsOn, RelationKind.Blocks], Tasks: true));
+    public static StageDefinition ArchitectStage { get; } = Stage(
+        Architected, Architect,
+        new OutputMap(new Dictionary<string, SectionName> { ["design"] = Design }, [], [], [RelationKind.DependsOn, RelationKind.Blocks], []));
 
-    public static StageDefinition DevStage { get; } = new(
-        InProgress, Dev, TimeSpan.FromHours(1), [], null,
-        new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.Build], [ActivityKind.ReviewPass], [], false),
-        new TaskSettings(Backlog, InReview, InReview));
+    public static StageDefinition DevStage { get; } = Stage(
+        InProgress, Dev,
+        new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.Build], [ActivityKind.ReviewPass], [], []));
 
-    public static StageDefinition ReviewStage { get; } = new(
-        InReview, Reviewer, TimeSpan.FromHours(1), [], null,
-        new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.ReviewPass], [], [], false));
+    public static StageDefinition ReviewStage { get; } = Stage(
+        InReview, Reviewer,
+        new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.ReviewPass], [], [], []));
 
     public static WorkflowDefinition Definition(params TransitionDefinition[] extra) =>
         WorkflowDefinition.Create(
             new WorkflowId("kanban"),
             [
-                new(Backlog, StateKind.Normal),
-                new(Architected, StateKind.Normal),
-                new(InProgress, StateKind.Normal),
-                new(InReview, StateKind.Normal),
-                new(Done, StateKind.Terminal),
-                new(Parked, StateKind.Park),
+                new(
+                    Story, null, Backlog,
+                    [
+                        new(Backlog, StateKind.Normal),
+                        new(Architected, StateKind.Normal),
+                        new(InProgress, StateKind.Normal),
+                        new(InReview, StateKind.Normal),
+                        new(Done, StateKind.Terminal, SatisfiesDependencies: true),
+                        new(Parked, StateKind.Park),
+                    ],
+                    [
+                        new(Backlog, To(Architected), Plan, [Architect], null, []),
+                        new(Architected, To(InProgress), Submit, [Architect], null, [DesignPresent]),
+                        new(InProgress, To(InReview), TasksComplete, [Dev], null, []),
+                        new(InReview, To(Done), Submit, [Reviewer], new OutputMatch("result", "clean"), []),
+                        new(InReview, To(InProgress), Submit, [Reviewer], new OutputMatch("result", "findings"), []),
+                        new(Parked, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []),
+                        .. extra,
+                    ],
+                    [ArchitectStage, DevStage, ReviewStage],
+                    [
+                        new(Reviewed, InReview, [new DerivedCondition.Activity(ActivityKind.ReviewPass, ActivityOutcome.Clean, false)]),
+                        new(NeedsRevision, InReview, [new DerivedCondition.Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, true)]),
+                    ],
+                    false),
+                new(
+                    FlagType, "F", Open,
+                    [new(Open, StateKind.Normal), new(Resolved, StateKind.Terminal)],
+                    [new(Open, To(Resolved), new TriggerName("resolve"), [Human], null, [])],
+                    [],
+                    [],
+                    false),
             ],
-            Backlog,
-            new TaskStates([Backlog, InReview, Done]),
-            [ArchitectStage, DevStage, ReviewStage],
-            [
-                new(Backlog, To(Architected), Plan, [Architect], null, []),
-                new(Architected, To(InProgress), Submit, [Architect], null, [DesignPresent]),
-                new(InProgress, To(InReview), TasksComplete, [Dev], null, [AllTasksInReview]),
-                new(InReview, To(Done), Submit, [Reviewer], new OutputMatch("result", "clean"), []),
-                new(InReview, To(InProgress), Submit, [Reviewer], new OutputMatch("result", "findings"), []),
-                new(Parked, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []),
-                .. extra,
-            ],
-            [
-                new(Reviewed, InReview, ActivityKind.ReviewPass, ActivityOutcome.Clean, false),
-                new(NeedsRevision, InReview, ActivityKind.ReviewPass, ActivityOutcome.Findings, true),
-            ]).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
+            FlagType,
+            null,
+            [new(ChildRule.AnyParent, FlagType)],
+            [],
+            []).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
+
+    private static StageDefinition Stage(StateName state, RoleName role, OutputMap output) =>
+        new(state, role, TimeSpan.FromHours(1), [], [], [], null, output);
 
     public static TransitionTarget To(StateName state) => new TransitionTarget.State(state);
 
@@ -91,32 +110,27 @@ internal static class Kanban
 
     public static Lease ExpiredLease(Actor actor) => new(actor.Id, Now.AddMinutes(-1));
 
-    public static TransitionRecord Moved(StateName from, StateName to, TaskId? task = null) =>
-        new(from, to, Architect, ArchitectActor.Id, Now.AddDays(-1), task);
-
-    public static PipelineTask Task(
-        string id, StateName? status = null, Lease? lease = null, params TaskDependency[] dependsOn) =>
-        new(new TaskId(id), $"Task {id}", status ?? Backlog, new FileScope(["src/**"]), dependsOn, lease);
+    public static TransitionRecord Moved(StateName from, StateName to) =>
+        new(from, to, Architect, ArchitectActor.Id, Now.AddDays(-1));
 
     public static WorkItem Item(
         StateName state,
         Lease? lease = null,
-        IEnumerable<PipelineTask>? tasks = null,
         IEnumerable<TransitionRecord>? transitions = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<Decision>? decisions = null,
         IEnumerable<KeyValuePair<SectionName, string>>? sections = null,
         IEnumerable<Relation>? relations = null,
         string? malformedLease = null,
-        WorkItemId? id = null) =>
+        WorkItemId? id = null,
+        ItemTypeName? type = null) =>
         new(
             id ?? ItemId,
-            new ItemTypeName("story"),
+            type ?? Story,
             "Build it",
             state,
             lease: lease,
             malformedLease: malformedLease,
-            tasks: tasks,
             transitions: transitions,
             activities: activities,
             decisions: decisions,
@@ -139,7 +153,6 @@ internal sealed class TestGuards(params IGuard[] extra) : IGuardResolver
         {
             SectionsPresentGuard.GuardName => new SectionsPresentGuard(guard.Args.Select(a => new SectionName(a)).ToList()),
             FieldsPresentGuard.GuardName => new FieldsPresentGuard(guard.Args),
-            AllTasksAtGuard.GuardName => new AllTasksAtGuard(new StateName(guard.Args.Single())),
             _ => throw new InvalidOperationException($"Unknown guard '{guard.Name}'."),
         };
 }

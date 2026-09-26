@@ -5,15 +5,24 @@ using static AgentWorkflow.Tests.Domain.Workflows.DefinitionBuilder;
 
 namespace AgentWorkflow.Tests.Domain.Workflows;
 
+// One type's own state machine, checked per type.
 public class WorkflowDefinitionTests
 {
     private static readonly StateName Reviewed = new("reviewed");
     private static readonly StateName Review = new("review");
-    private static readonly RoleName Reviewer = new("reviewer");
-    private static readonly StateName Backlog = new("backlog");
-    private static readonly StateName InReview = new("in-review");
 
     private static IEnumerable<ViolationCode> Codes(IEnumerable<Violation> violations) => violations.Select(v => v.Code);
+
+    private static DefinitionBuilder WithStory(Func<ItemTypeDefinition, ItemTypeDefinition> edit) =>
+        new DefinitionBuilder().Edit(Story, edit);
+
+    private static ItemTypeDefinition StoryOf(WorkflowDefinition def) =>
+        def.TypeOf(Story).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
+
+    private static DerivedStateRule Rule(string name, StateName? state, params DerivedCondition[] conditions) =>
+        new(new StateName(name), state, conditions);
+
+    private static DerivedCondition.Activity ReviewPass(ActivityOutcome outcome) => new(ActivityKind.ReviewPass, outcome, false);
 
     // TP-25
     [Fact]
@@ -22,20 +31,30 @@ public class WorkflowDefinitionTests
         var def = new DefinitionBuilder().BuildOk();
 
         def.Id.ShouldBe(new WorkflowId("wf"));
-        def.Initial.ShouldBe(Work);
-        def.Park.Name.ShouldBe(Parked);
-        def.States.Select(s => s.Name).ShouldBe([Work, Done, Parked]);
-        def.Stages.ShouldHaveSingleItem().Role.ShouldBe(Dev);
+        def.Types.Select(t => t.Name).ShouldBe([Story, Flag]);
+        def.FlagType.ShouldBe(Flag);
+        var story = StoryOf(def);
+        story.Initial.ShouldBe(Work);
+        story.Park!.Name.ShouldBe(Parked);
+        story.States.Select(s => s.Name).ShouldBe([Work, Done, Parked]);
+        story.Stages.ShouldHaveSingleItem().Role.ShouldBe(Dev);
     }
 
     // TP-20
     [Fact]
     public void Create_returns_every_invariant_violation_at_once()
     {
-        var b = new DefinitionBuilder { Initial = new StateName("nowhere") };
-        b.Transitions.Add(Transition(Work, Reviewed, Submit, Dev, new OutputMatch("outcome", "x")));
-        b.Transitions.Add(new(Work, new TransitionTarget.State(Done), WorkflowTriggers.Ask, [Dev], null, []));
-        b.DerivedRules.Add(new(new StateName("derived"), Reviewed, ActivityKind.ReviewPass, ActivityOutcome.Clean, false));
+        var b = WithStory(t => t with
+        {
+            Initial = new StateName("nowhere"),
+            Transitions =
+            [
+                .. t.Transitions,
+                Transition(Work, Reviewed, Submit, Dev, new OutputMatch("outcome", "x")),
+                new(Work, new TransitionTarget.State(Done), WorkflowTriggers.Ask, [Dev], null, []),
+            ],
+            DerivedRules = [Rule("derived", Reviewed)],
+        });
 
         var violations = b.BuildFailed();
 
@@ -50,8 +69,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Transition_target_undeclared_is_undeclared_state()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(Transition(Work, Reviewed, new TriggerName("approve"), Dev));
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions, Transition(Work, Reviewed, new TriggerName("approve"), Dev)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -63,8 +81,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Transition_from_undeclared_is_undeclared_state()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(Transition(Reviewed, Done, Submit, Dev));
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions, Transition(Reviewed, Done, Submit, Dev)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UndeclaredState);
     }
@@ -73,8 +90,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Stage_on_undeclared_state_is_undeclared_state()
     {
-        var b = new DefinitionBuilder();
-        b.Stages.Add(Stage(Reviewed, Reviewer));
+        var b = WithStory(t => t with { Stages = [.. t.Stages, Stage(Reviewed, Reviewer)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -86,9 +102,11 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Derived_rule_on_undeclared_state_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Stages[0] = Stage(Work, Dev, OutputMap.Empty with { Activities = [ActivityKind.ReviewPass] });
-        b.DerivedRules.Add(new(new StateName("ok"), Reviewed, ActivityKind.ReviewPass, ActivityOutcome.Clean, false));
+        var b = WithStory(t => t with
+        {
+            Stages = [Stage(Work, Dev, OutputMap.Empty with { Activities = [ActivityKind.ReviewPass] })],
+            DerivedRules = [Rule("ok", Reviewed, ReviewPass(ActivityOutcome.Clean))],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UndeclaredState);
     }
@@ -97,8 +115,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Derived_rule_on_activity_no_stage_emits_fails()
     {
-        var b = new DefinitionBuilder();
-        b.DerivedRules.Add(new(new StateName("ok"), Work, ActivityKind.ReviewPass, ActivityOutcome.Clean, false));
+        var b = WithStory(t => t with { DerivedRules = [Rule("ok", Work, ReviewPass(ActivityOutcome.Clean))] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -109,21 +126,37 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Derived_rule_on_emitted_activity_loads()
     {
-        var b = new DefinitionBuilder();
-        b.Stages[0] = Stage(Work, Dev, OutputMap.Empty with { Activities = [ActivityKind.ReviewPass] });
-        var rule = new DerivedStateRule(new StateName("needs-revision"), Work, ActivityKind.ReviewPass, ActivityOutcome.Findings, true);
-        b.DerivedRules.Add(rule);
+        var rule = Rule("needs-revision", Work, new DerivedCondition.Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, true));
+        var b = WithStory(t => t with
+        {
+            Stages = [Stage(Work, Dev, OutputMap.Empty with { Activities = [ActivityKind.ReviewPass] })],
+            DerivedRules = [rule],
+        });
 
-        b.BuildOk().DerivedRules.ShouldBe([rule]);
+        StoryOf(b.BuildOk()).DerivedRules.ShouldBe([rule]);
+    }
+
+    [Fact]
+    public void Review_stage_counts_as_emitting_its_activity_kind()
+    {
+        var b = WithStory(t => t with
+        {
+            Stages = [Stage(Work, Dev, review: new(FeedbackMode.ActivityRecords.Instance))],
+            DerivedRules = [Rule("reviewed", Work, ReviewPass(ActivityOutcome.Clean))],
+        });
+
+        b.BuildOk();
     }
 
     // TP-22
     [Fact]
     public void Same_from_trigger_role_without_when_fails()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(Review, StateKind.Normal));
-        b.Transitions.Add(Transition(Work, Review, Submit, Dev));
+        var b = WithStory(t => t with
+        {
+            States = [.. t.States, new(Review, StateKind.Normal)],
+            Transitions = [.. t.Transitions, Transition(Work, Review, Submit, Dev)],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.AmbiguousTransition);
     }
@@ -132,10 +165,16 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Same_from_trigger_role_with_equal_when_fails()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(Review, StateKind.Normal));
-        b.Transitions[0] = Transition(Work, Done, Submit, Dev, new OutputMatch("outcome", "clean"));
-        b.Transitions.Add(Transition(Work, Review, Submit, Dev, new OutputMatch("outcome", "clean")));
+        var b = WithStory(t => t with
+        {
+            States = [.. t.States, new(Review, StateKind.Normal)],
+            Transitions =
+            [
+                Transition(Work, Done, Submit, Dev, new OutputMatch("outcome", "clean")),
+                Transition(Work, Review, Submit, Dev, new OutputMatch("outcome", "clean")),
+                Answer(Human),
+            ],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.AmbiguousTransition);
     }
@@ -144,10 +183,16 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Same_from_trigger_role_with_distinct_when_loads()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(Review, StateKind.Normal));
-        b.Transitions[0] = Transition(Work, Done, Submit, Dev, new OutputMatch("outcome", "clean"));
-        b.Transitions.Add(Transition(Work, Review, Submit, Dev, new OutputMatch("outcome", "findings")));
+        var b = WithStory(t => t with
+        {
+            States = [.. t.States, new(Review, StateKind.Normal)],
+            Transitions =
+            [
+                Transition(Work, Done, Submit, Dev, new OutputMatch("outcome", "clean")),
+                Transition(Work, Review, Submit, Dev, new OutputMatch("outcome", "findings")),
+                Answer(Human),
+            ],
+        });
 
         b.BuildOk();
     }
@@ -155,10 +200,13 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Same_from_trigger_for_different_roles_loads()
     {
-        var b = new DefinitionBuilder();
-        b.Stages.Add(Stage(new StateName("other"), Reviewer));
-        b.States.Add(new(new StateName("other"), StateKind.Normal));
-        b.Transitions.Add(Transition(Work, Done, Submit, Reviewer));
+        var other = new StateName("other");
+        var b = WithStory(t => t with
+        {
+            States = [.. t.States, new(other, StateKind.Normal)],
+            Stages = [.. t.Stages, Stage(other, Reviewer)],
+            Transitions = [.. t.Transitions, Transition(Work, Done, Submit, Reviewer)],
+        });
 
         b.BuildOk();
     }
@@ -167,9 +215,11 @@ public class WorkflowDefinitionTests
     [Fact]
     public void No_park_state_fails()
     {
-        var b = new DefinitionBuilder();
-        b.States.RemoveAll(s => s.Kind == StateKind.Park);
-        b.Transitions.RemoveAll(t => t.Trigger == WorkflowTriggers.Answer);
+        var b = WithStory(t => t with
+        {
+            States = [.. t.States.Where(s => s.Kind != StateKind.Park)],
+            Transitions = [.. t.Transitions.Where(x => x.Trigger != WorkflowTriggers.Answer)],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -178,8 +228,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Two_park_states_fail()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(new StateName("parked-2"), StateKind.Park));
+        var b = WithStory(t => t with { States = [.. t.States, new(new StateName("parked-2"), StateKind.Park)] });
 
         Codes(b.BuildFailed()).ShouldContain(ViolationCode.Rejected);
     }
@@ -188,8 +237,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Park_exit_not_answer_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(Transition(Parked, Work, new TriggerName("resume"), Human));
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions, Transition(Parked, Work, new TriggerName("resume"), Human)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -201,8 +249,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Park_without_answer_exit_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.RemoveAll(t => t.Trigger == WorkflowTriggers.Answer);
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions.Where(x => x.Trigger != WorkflowTriggers.Answer)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -211,8 +258,10 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Answer_target_not_return_to_origin_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions[1] = new(Parked, new TransitionTarget.State(Work), WorkflowTriggers.Answer, [Human], null, []);
+        var b = WithStory(t => t with
+        {
+            Transitions = [t.Transitions[0], new(Parked, new TransitionTarget.State(Work), WorkflowTriggers.Answer, [Human], null, [])],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -221,8 +270,10 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Answer_from_non_park_state_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(new(Work, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []));
+        var b = WithStory(t => t with
+        {
+            Transitions = [.. t.Transitions, new(Work, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, [])],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -231,8 +282,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Agent_role_on_answer_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions[1] = Answer(Human, Dev);
+        var b = WithStory(t => t with { Transitions = [t.Transitions[0], Answer(Human, Dev)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -241,10 +291,20 @@ public class WorkflowDefinitionTests
     }
 
     [Fact]
+    public void Stage_owner_of_another_type_may_not_answer()
+    {
+        var b = new DefinitionBuilder().AddTask().Edit(Story, t => t with { Transitions = [t.Transitions[0], Answer(Human, Reviewer)] });
+
+        b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.RoleDenied);
+    }
+
+    [Fact]
     public void Return_to_origin_outside_answer_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(new(Work, TransitionTarget.ReturnToOrigin.Instance, new TriggerName("undo"), [Dev], null, []));
+        var b = WithStory(t => t with
+        {
+            Transitions = [.. t.Transitions, new(Work, TransitionTarget.ReturnToOrigin.Instance, new TriggerName("undo"), [Dev], null, [])],
+        });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -252,8 +312,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Declared_transition_into_park_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(Transition(Work, Parked, new TriggerName("hold"), Dev));
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions, Transition(Work, Parked, new TriggerName("hold"), Dev)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -261,8 +320,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Transition_out_of_terminal_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(Transition(Done, Work, new TriggerName("reopen"), Dev));
+        var b = WithStory(t => t with { Transitions = [.. t.Transitions, Transition(Done, Work, new TriggerName("reopen"), Dev)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -270,8 +328,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Transition_without_roles_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions[0] = new(Work, new TransitionTarget.State(Done), Submit, [], null, []);
+        var b = WithStory(t => t with { Transitions = [new(Work, new TransitionTarget.State(Done), Submit, [], null, []), Answer(Human)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -280,8 +337,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Duplicate_state_names_fail()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(Work, StateKind.Normal));
+        var b = WithStory(t => t with { States = [.. t.States, new(Work, StateKind.Normal)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -293,28 +349,30 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Empty_states_fail()
     {
-        var b = new DefinitionBuilder { Initial = null };
-        b.States.Clear();
-        b.Stages.Clear();
-        b.Transitions.Clear();
+        var b = new DefinitionBuilder().Edit(Flag, t => t with { States = [], Transitions = [] });
 
-        Codes(b.BuildFailed()).ShouldContain(ViolationCode.Rejected);
+        var violations = b.BuildFailed();
+
+        violations.ShouldContain(v => v.Code == ViolationCode.Rejected && v.Target == "flag");
     }
 
     // TP-25
     [Fact]
     public void Missing_initial_fails()
     {
-        var b = new DefinitionBuilder { Initial = null };
+        var b = WithStory(t => t with { Initial = null! });
 
-        b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
+        var v = b.BuildFailed().ShouldHaveSingleItem();
+
+        v.Code.ShouldBe(ViolationCode.Rejected);
+        v.Target.ShouldBe("story");
     }
 
     // TP-25
     [Fact]
     public void Undeclared_initial_fails()
     {
-        var b = new DefinitionBuilder { Initial = Reviewed };
+        var b = WithStory(t => t with { Initial = Reviewed });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UndeclaredState);
     }
@@ -324,8 +382,7 @@ public class WorkflowDefinitionTests
     [InlineData("done")]
     public void Stage_on_park_or_terminal_fails(string state)
     {
-        var b = new DefinitionBuilder();
-        b.Stages.Add(Stage(new StateName(state), Reviewer));
+        var b = WithStory(t => t with { Stages = [.. t.Stages, Stage(new StateName(state), Reviewer)] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -333,8 +390,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Two_stages_on_one_state_fail()
     {
-        var b = new DefinitionBuilder();
-        b.Stages.Add(Stage(Work, Reviewer));
+        var b = WithStory(t => t with { Stages = [.. t.Stages, Stage(Work, Reviewer)] });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -347,8 +403,7 @@ public class WorkflowDefinitionTests
     [InlineData(-1)]
     public void Non_positive_lease_duration_fails(int minutes)
     {
-        var b = new DefinitionBuilder();
-        b.Stages[0] = Stage(Work, Dev) with { LeaseDuration = TimeSpan.FromMinutes(minutes) };
+        var b = WithStory(t => t with { Stages = [Stage(Work, Dev) with { LeaseDuration = TimeSpan.FromMinutes(minutes) }] });
 
         b.BuildFailed().ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
     }
@@ -357,8 +412,10 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Declared_ask_transition_fails()
     {
-        var b = new DefinitionBuilder();
-        b.Transitions.Add(new(Work, new TransitionTarget.State(Done), WorkflowTriggers.Ask, [Dev], null, []));
+        var b = WithStory(t => t with
+        {
+            Transitions = [.. t.Transitions, new(Work, new TransitionTarget.State(Done), WorkflowTriggers.Ask, [Dev], null, [])],
+        });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
@@ -370,13 +427,14 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Create_synthesizes_one_ask_per_stage_state_for_its_role()
     {
-        var b = new DefinitionBuilder();
-        b.States.Insert(1, new(Review, StateKind.Normal));
-        b.States.Add(new(new StateName("limbo"), StateKind.Normal));
-        b.Stages.Add(Stage(Review, Reviewer));
-        b.Transitions.Add(Transition(Review, Done, Submit, Reviewer));
+        var b = WithStory(t => t with
+        {
+            States = [t.States[0], new(Review, StateKind.Normal), .. t.States.Skip(1), new(new StateName("limbo"), StateKind.Normal)],
+            Stages = [.. t.Stages, Stage(Review, Reviewer)],
+            Transitions = [.. t.Transitions, Transition(Review, Done, Submit, Reviewer)],
+        });
 
-        var asks = b.BuildOk().Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).ToList();
+        var asks = StoryOf(b.BuildOk()).Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).ToList();
 
         asks.Count.ShouldBe(2);
         asks.Select(t => (t.From, t.Roles.Single())).ShouldBe([(Work, Dev), (Review, Reviewer)], ignoreOrder: true);
@@ -388,10 +446,9 @@ public class WorkflowDefinitionTests
     [Fact]
     public void No_ask_from_park_terminal_or_non_stage_states()
     {
-        var b = new DefinitionBuilder();
-        b.States.Add(new(new StateName("limbo"), StateKind.Normal));
+        var b = WithStory(t => t with { States = [.. t.States, new(new StateName("limbo"), StateKind.Normal)] });
 
-        var asks = b.BuildOk().Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask);
+        var asks = StoryOf(b.BuildOk()).Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask);
 
         asks.Select(t => t.From).ShouldBe([Work]);
     }
@@ -399,67 +456,38 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Declared_transitions_are_kept_alongside_asks()
     {
-        var def = new DefinitionBuilder().BuildOk();
-
-        def.Transitions.Select(t => t.Trigger).ShouldBe([Submit, WorkflowTriggers.Answer, WorkflowTriggers.Ask]);
+        StoryOf(new DefinitionBuilder().BuildOk()).Transitions.Select(t => t.Trigger)
+            .ShouldBe([Submit, WorkflowTriggers.Answer, WorkflowTriggers.Ask]);
     }
 
     // TP-28
-    [Fact]
-    public void Output_map_relations_listing_references_fails()
+    [Theory]
+    [InlineData("references")]
+    [InlineData("parent")]
+    [InlineData("child")]
+    public void Output_map_relations_listing_hierarchy_or_references_fails(string kind)
     {
-        var b = new DefinitionBuilder();
-        b.Stages[0] = Stage(Work, Dev, OutputMap.Empty with { Relations = [RelationKind.DependsOn, RelationKind.References] });
+        var b = WithStory(t => t with
+        {
+            Stages = [Stage(Work, Dev, OutputMap.Empty with { Relations = [RelationKind.DependsOn, new RelationKind(kind)] })],
+        });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 
         v.Code.ShouldBe(ViolationCode.Rejected);
-        v.Target.ShouldBe("references");
-    }
-
-    // TP-28
-    [Fact]
-    public void Task_settings_outside_task_states_fail()
-    {
-        var b = new DefinitionBuilder { TaskStates = new TaskStates([Backlog, InReview]) };
-        b.Stages[0] = Stage(Work, Dev, tasks: new TaskSettings(new StateName("todo"), new StateName("shipped"), new StateName("qa")));
-
-        var violations = b.BuildFailed();
-
-        violations.Count.ShouldBe(3);
-        violations.ShouldAllBe(v => v.Code == ViolationCode.UndeclaredState);
-        violations.Select(v => v.Target).ShouldBe(["todo", "shipped", "qa"]);
-    }
-
-    // TP-28
-    [Fact]
-    public void Task_stage_with_declared_task_states_loads()
-    {
-        var b = new DefinitionBuilder { TaskStates = new TaskStates([Backlog, InReview, Done]) };
-        b.Stages[0] = Stage(Work, Dev, tasks: new TaskSettings(Backlog, InReview, InReview));
-
-        var stage = b.BuildOk().Stages.Single();
-
-        stage.Unit.ShouldBe(WorkUnit.Task);
-        stage.Tasks!.EntryStatus.ShouldBe(Backlog);
-    }
-
-    [Fact]
-    public void Stage_without_task_settings_is_item_unit()
-    {
-        new DefinitionBuilder().BuildOk().Stages.Single().Unit.ShouldBe(WorkUnit.Item);
+        v.Target.ShouldBe(kind);
     }
 
     [Fact]
     public void Lookups_answer_by_state_name()
     {
-        var def = new DefinitionBuilder().BuildOk();
+        var story = StoryOf(new DefinitionBuilder().BuildOk());
 
-        def.IsDeclared(Done).ShouldBeTrue();
-        def.IsDeclared(Reviewed).ShouldBeFalse();
-        def.StateOf(Done)!.Kind.ShouldBe(StateKind.Terminal);
-        def.StateOf(Reviewed).ShouldBeNull();
-        def.StageAt(Work)!.Role.ShouldBe(Dev);
-        def.StageAt(Done).ShouldBeNull();
+        story.IsDeclared(Done).ShouldBeTrue();
+        story.IsDeclared(Reviewed).ShouldBeFalse();
+        story.StateOf(Done)!.Kind.ShouldBe(StateKind.Terminal);
+        story.StateOf(Reviewed).ShouldBeNull();
+        story.StageAt(Work)!.Role.ShouldBe(Dev);
+        story.StageAt(Done).ShouldBeNull();
     }
 }

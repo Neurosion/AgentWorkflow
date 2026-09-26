@@ -8,7 +8,6 @@ public sealed record Activity(
     string? Note,
     ActorId Actor,
     DateTimeOffset At,
-    TaskId? Task = null,
     DateTimeOffset? ResolvedAt = null,
     IReadOnlyList<FindingRecord>? Findings = null)
 {

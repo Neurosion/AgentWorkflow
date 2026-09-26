@@ -8,7 +8,6 @@ namespace AgentWorkflow.Tests.Domain.Policy;
 
 public class ReconcileTests
 {
-    private static readonly TaskId T1 = new("T1");
     private static readonly TransitionRecord[] ToInProgress = [Moved(Backlog, Architected), Moved(Architected, InProgress)];
     private static readonly Decision Pending = new("Which?", ["a"], DevActor.Id, Now);
     private static readonly Decision Answered = Pending with { Answer = "a", AnsweredBy = HumanActor.Id, AnsweredAt = Now };
@@ -24,10 +23,7 @@ public class ReconcileTests
     [Fact]
     public void Consistent_item_is_clean_and_unchanged()
     {
-        var item = Item(
-            InProgress,
-            transitions: [.. ToInProgress, Moved(Backlog, InReview, T1)],
-            tasks: [Task("T1", InReview)]);
+        var item = Item(InProgress, transitions: ToInProgress);
 
         var report = Reconcile(item);
 
@@ -89,32 +85,29 @@ public class ReconcileTests
         Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
     }
 
-    // TP-43
     [Fact]
-    public void Task_status_and_history_inconsistencies_block_per_task()
+    public void Undeclared_type_blocks_and_keeps_lease_warnings()
     {
-        var item = Item(
-            InProgress,
-            transitions:
-            [
-                .. ToInProgress,
-                Moved(Backlog, InReview, T1),
-                Moved(Backlog, new("wip"), new TaskId("T2")),
-                Moved(Backlog, Backlog, new TaskId("T3")),
-            ],
-            tasks: [Task("T1", Backlog), Task("T2", new("wip")), Task("T3", Backlog)]);
+        var report = Reconcile(Item(Backlog, malformedLease: "owner: ?", type: new ItemTypeName("epic")));
 
-        var report = Reconcile(item);
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "AGENTWF-US-001")]);
+        Pairs(report.Warnings).ShouldBe([(ViolationCode.MalformedLease, "AGENTWF-US-001")]);
+    }
 
-        Pairs(report.Blocking).ShouldBe(
-        [
-            (ViolationCode.UndeclaredState, "T2"),
-            (ViolationCode.UnreachableState, "T1"),
-            (ViolationCode.UnreachableState, "T2"),
-            (ViolationCode.UnreachableState, "T3"),
-        ],
-            ignoreOrder: true);
-        report.Warnings.ShouldBeEmpty();
+    [Fact]
+    public void State_is_checked_against_the_items_own_type()
+    {
+        var report = Reconcile(Item(Backlog, type: FlagType));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredState, "AGENTWF-US-001")]);
+    }
+
+    [Fact]
+    public void Pending_decision_on_stageless_type_blocks()
+    {
+        var report = Reconcile(Item(Open, decisions: [Pending], type: FlagType));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
     }
 
     // TP-43
@@ -151,7 +144,7 @@ public class ReconcileTests
     [Fact]
     public void Empty_history_elsewhere_warns_only()
     {
-        var report = Reconcile(Item(InProgress, tasks: [Task("T1", InReview)]));
+        var report = Reconcile(Item(InProgress));
 
         report.Blocking.ShouldBeEmpty();
         Pairs(report.Warnings).ShouldBe([(ViolationCode.UntrackedHistory, "AGENTWF-US-001")]);
@@ -162,15 +155,9 @@ public class ReconcileTests
     [Fact]
     public void Malformed_leases_warn_only()
     {
-        var item = Item(
-            Backlog,
-            malformedLease: "owner: ?",
-            tasks: [Task("T1") with { MalformedLease = "expires: never" }, Task("T2")]);
-
-        var report = Reconcile(item);
+        var report = Reconcile(Item(Backlog, malformedLease: "owner: ?"));
 
         report.Blocking.ShouldBeEmpty();
-        Pairs(report.Warnings).ShouldBe(
-            [(ViolationCode.MalformedLease, "AGENTWF-US-001"), (ViolationCode.MalformedLease, "T1")]);
+        Pairs(report.Warnings).ShouldBe([(ViolationCode.MalformedLease, "AGENTWF-US-001")]);
     }
 }

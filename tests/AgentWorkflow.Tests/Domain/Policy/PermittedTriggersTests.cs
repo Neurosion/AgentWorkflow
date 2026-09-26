@@ -29,9 +29,9 @@ public class PermittedTriggersTests
     }
 
     [Fact]
-    public void Task_lease_holder_gets_task_stage_triggers()
+    public void Dev_stage_lease_holder_gets_its_triggers()
     {
-        var item = Item(InProgress, tasks: [Task("T1", lease: LiveLease(DevActor))]);
+        var item = Item(InProgress, lease: LiveLease(DevActor));
 
         _policy.PermittedTriggers(Definition(), item, DevActor, Now).ShouldBe([TasksComplete, WorkflowTriggers.Ask]);
         _policy.PermittedTriggers(Definition(), item, OtherDev, Now).ShouldBeEmpty();
@@ -50,6 +50,12 @@ public class PermittedTriggersTests
     public void Non_stage_state_needs_no_lease()
     {
         _policy.PermittedTriggers(Definition(), Item(Backlog), ArchitectActor, Now).ShouldBe([Plan]);
+    }
+
+    [Fact]
+    public void Undeclared_type_permits_nothing()
+    {
+        _policy.PermittedTriggers(Definition(), Item(Backlog, type: new ItemTypeName("epic")), ArchitectActor, Now).ShouldBeEmpty();
     }
 
     [Fact]

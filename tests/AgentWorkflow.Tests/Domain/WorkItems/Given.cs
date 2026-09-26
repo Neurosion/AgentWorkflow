@@ -16,9 +16,6 @@ internal static class Given
     public static readonly WorkItemId ItemId = new("AGENTWF-US-001");
     public static readonly ItemTypeName Story = new("story");
 
-    public static PipelineTask Task(string id, Lease? lease = null, IEnumerable<TaskDependency>? dependsOn = null) =>
-        new(new TaskId(id), $"Task {id}", Backlog, new FileScope(["src/**"]), [.. dependsOn ?? []], lease);
-
     public static Decision Asked(string question, string? answer = null) =>
         answer is null
             ? new(question, ["yes", "no"], Actor, Now.AddDays(-1))
@@ -26,8 +23,6 @@ internal static class Given
 
     public static WorkItem Item(
         Lease? lease = null,
-        IEnumerable<PipelineTask>? tasks = null,
-        IEnumerable<Flag>? flags = null,
         IEnumerable<Relation>? relations = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<Decision>? decisions = null,
@@ -40,8 +35,6 @@ internal static class Given
             new StateName("architected"),
             lease: lease,
             malformedLease: malformedLease,
-            tasks: tasks,
-            flags: flags,
             relations: relations,
             activities: activities,
             decisions: decisions,

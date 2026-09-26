@@ -44,10 +44,6 @@ public abstract record WorkItemChange
         public IReadOnlyList<WorkItemId> Targets { get; init => field = ValueList<WorkItemId>.From(value); } = ValueList<WorkItemId>.From(Targets);
     }
 
-    public sealed record FlagAppended(Flag Flag) : WorkItemChange;
-
-    public sealed record TaskUpserted(PipelineTask Task) : WorkItemChange;
-
     // Whole list: the store can't update one list element in place.
     public sealed record DecisionsReplaced(IReadOnlyList<Decision> Decisions) : WorkItemChange
     {

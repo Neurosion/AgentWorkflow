@@ -8,26 +8,19 @@ namespace AgentWorkflow.Tests.Domain.WorkItems;
 
 public class WorkItemChangeTests
 {
-    private static readonly TaskId T1 = new("T1");
-
     private static readonly (string Name, Action<WorkItem> Act, Type[] Expected)[] Rows =
     [
         ("Claim", w => w.Claim(Given.ItemLease), [typeof(LeaseSet)]),
         ("Release", w => w.Release(), [typeof(LeaseSet)]),
         ("Retitle", w => w.Retitle("Renamed"), [typeof(TitleSet)]),
         ("SetScope", w => w.SetScope(new FileScope(["src/**"])), [typeof(ScopeSet)]),
-        ("ClaimTask", w => w.ClaimTask(T1, Given.ItemLease), [typeof(TaskUpserted)]),
-        ("ReleaseTask", w => w.ReleaseTask(T1), [typeof(TaskUpserted)]),
-        ("ApplyTaskTransition", w => w.ApplyTaskTransition(T1, Given.InReview, Given.Role, Given.Actor, Given.Now), [typeof(TaskUpserted), typeof(TransitionAppended)]),
         ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, new OperationId("op-1")), [typeof(TransitionAppended), typeof(StateSet)]),
         ("AppendActivity", w => w.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now), [typeof(ActivityAppended)]),
         ("ResolveActivity", w => w.ResolveActivity(0, Given.Now), [typeof(ActivityResolved)]),
-        ("RaiseFlag", w => w.RaiseFlag(Given.Role, "design-gap", "gap"), [typeof(FlagAppended)]),
         ("AskDecision", w => w.AskDecision("Which?", ["a", "b"], Given.Actor, Given.Now), [typeof(DecisionsReplaced)]),
         ("AnswerDecision", w => w.AnswerDecision("yes", Given.Human, Given.Now), [typeof(DecisionsReplaced)]),
         ("ReplaceSection", w => w.ReplaceSection(new SectionName("Description"), "text"), [typeof(SectionReplaced)]),
         ("SetRelations", w => w.SetRelations(RelationKind.DependsOn, [new WorkItemId("X-1")]), [typeof(RelationsReplaced)]),
-        ("UpsertTask", w => w.UpsertTask(Given.Task("T2")), [typeof(TaskUpserted)]),
     ];
 
     public static TheoryData<string, Action<WorkItem>, Type[]> Commands()
@@ -47,7 +40,6 @@ public class WorkItemChangeTests
     {
         var item = Given.Item(
             lease: Given.ItemLease,
-            tasks: [Given.Task("T1")],
             activities: [new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now)],
             decisions: [Given.Asked("Q?")]);
 
@@ -62,7 +54,7 @@ public class WorkItemChangeTests
 
     [Fact]
     public void Reconstituted_item_has_no_pending_changes() =>
-        Given.Item(tasks: [Given.Task("T1")]).PendingChanges.ShouldBeEmpty();
+        Given.Item().PendingChanges.ShouldBeEmpty();
 
     [Fact]
     public void Changes_are_the_declared_closed_set() =>
@@ -71,7 +63,7 @@ public class WorkItemChangeTests
             .Select(t => t.Name)
             .ShouldBe(
                 ["Created", "LeaseSet", "StateSet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
-                 "ActivityResolved", "SectionReplaced", "RelationsReplaced", "FlagAppended", "TaskUpserted", "DecisionsReplaced"],
+                 "ActivityResolved", "SectionReplaced", "RelationsReplaced", "DecisionsReplaced"],
                 ignoreOrder: true);
 
     [Fact]

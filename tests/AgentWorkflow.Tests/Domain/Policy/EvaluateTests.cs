@@ -120,14 +120,23 @@ public class EvaluateTests
     }
 
     [Fact]
-    public void Task_stage_requires_own_task_lease()
+    public void Undeclared_item_type_is_rejected()
     {
-        var held = Item(InProgress, tasks: [Task("T1", InReview, ExpiredLease(DevActor))]);
-        var foreign = Item(InProgress, tasks: [Task("T1", InReview, LiveLease(OtherDev))]);
+        var item = Item(Architected, lease: LiveLease(ArchitectActor), type: new ItemTypeName("epic"));
 
-        _policy.Evaluate(Definition(), held, DevActor, TasksComplete, Empty, Now).ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
-        Codes(Failures(_policy.Evaluate(Definition(), foreign, DevActor, TasksComplete, Empty, Now)))
-            .ShouldBe([ViolationCode.LeaseHeld]);
+        var violation = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
+
+        violation.Code.ShouldBe(ViolationCode.UndeclaredType);
+        violation.Target.ShouldBe("epic");
+    }
+
+    [Fact]
+    public void Transitions_are_those_of_the_items_own_type()
+    {
+        var flag = Item(Open, type: FlagType);
+
+        Value(_policy.Evaluate(Definition(), flag, HumanActor, new TriggerName("resolve"), Empty, Now)).Target.ShouldBe(To(Resolved));
+        Codes(Failures(_policy.Evaluate(Definition(), flag, ArchitectActor, Plan, Empty, Now))).ShouldBe([ViolationCode.IllegalTransition]);
     }
 
     [Fact]
@@ -155,7 +164,6 @@ public class EvaluateTests
                 Moved(Architected, InProgress),
                 Moved(InProgress, from == InProgress ? Parked : InReview),
                 .. from == InReview ? new[] { Moved(InReview, Parked) } : [],
-                Moved(Backlog, InReview, new TaskId("T1")),
             ],
             decisions: [new("Which?", ["a"], DevActor.Id, Now)]);
 
@@ -186,46 +194,47 @@ public class EvaluateTests
     [Fact]
     public void State_target_resolves_to_its_name()
     {
-        var transition = Definition().Transitions.First(t => t.Trigger == Plan);
+        var transition = Value(Definition().TypeOf(Story)).Transitions.First(t => t.Trigger == Plan);
 
         Value(WorkflowPolicy.TargetOf(Item(Backlog), transition)).ShouldBe(Architected);
     }
 
     // TP-44
-    public static TheoryData<string, Lease?, PipelineTask[]> AskAllowed() => new()
+    public static TheoryData<string, Lease?> AskAllowed() => new()
     {
-        { "architected", LiveLease(ArchitectActor), [] },
-        { "architected", ExpiredLease(ArchitectActor), [] },
-        { "in-progress", null, [Task("T1"), Task("T2", lease: LiveLease(ArchitectActor))] },
-        { "in-progress", null, [Task("T1", lease: ExpiredLease(ArchitectActor))] },
+        { "architected", LiveLease(ArchitectActor) },
+        { "architected", ExpiredLease(ArchitectActor) },
+        { "in-progress", LiveLease(ArchitectActor) },
     };
+
+    private static RoleName StageRole(StateName state) =>
+        Value(Definition().TypeOf(Story)).StageAt(state)!.Role;
 
     [Theory]
     [MemberData(nameof(AskAllowed))]
-    public void Ask_needs_own_lease_for_the_stage_unit(string state, Lease? lease, PipelineTask[] tasks)
+    public void Ask_needs_own_lease(string state, Lease? lease)
     {
         var stateName = new StateName(state);
-        var actor = ArchitectActor with { Role = Definition().StageAt(stateName)!.Role };
-        var item = Item(stateName, lease: lease, tasks: tasks);
+        var actor = ArchitectActor with { Role = StageRole(stateName) };
+        var item = Item(stateName, lease: lease);
 
         Value(_policy.Evaluate(Definition(), item, actor, WorkflowTriggers.Ask, Empty, Now)).Target.ShouldBe(To(Parked));
     }
 
-    public static TheoryData<string, Lease?, PipelineTask[]> AskLeaseHeld() => new()
+    public static TheoryData<string, Lease?> AskLeaseHeld() => new()
     {
-        { "architected", null, [] },
-        { "architected", LiveLease(OtherDev), [] },
-        { "in-progress", LiveLease(ArchitectActor), [Task("T1")] },
-        { "in-progress", null, [Task("T1", lease: LiveLease(OtherDev))] },
+        { "architected", null },
+        { "architected", LiveLease(OtherDev) },
+        { "in-progress", LiveLease(OtherDev) },
     };
 
     [Theory]
     [MemberData(nameof(AskLeaseHeld))]
-    public void Ask_without_own_lease_is_lease_held(string state, Lease? lease, PipelineTask[] tasks)
+    public void Ask_without_own_lease_is_lease_held(string state, Lease? lease)
     {
         var stateName = new StateName(state);
-        var actor = ArchitectActor with { Role = Definition().StageAt(stateName)!.Role };
-        var item = Item(stateName, lease: lease, tasks: tasks);
+        var actor = ArchitectActor with { Role = StageRole(stateName) };
+        var item = Item(stateName, lease: lease);
 
         Codes(Failures(_policy.Evaluate(Definition(), item, actor, WorkflowTriggers.Ask, Empty, Now)))
             .ShouldBe([ViolationCode.LeaseHeld]);

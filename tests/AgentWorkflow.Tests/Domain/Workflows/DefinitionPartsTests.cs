@@ -59,6 +59,37 @@ public class DefinitionPartsTests
         map.Activities.ShouldBeEmpty();
         map.Resolves.ShouldBeEmpty();
         map.Relations.ShouldBeEmpty();
-        map.Tasks.ShouldBeFalse();
+        map.Children.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void State_class_is_closed_to_the_five_classes()
+    {
+        typeof(StateClass).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Select(f => ((StateClass)f.GetValue(null)!).Value)
+            .ShouldBe(["terminal", "non-terminal", "park", "satisfies-dependencies", "satisfies-siblings"], ignoreOrder: true);
+        typeof(StateClass).GetConstructors().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Review_settings_default_to_review_pass_with_unresolved_feedback()
+    {
+        var review = new ReviewSettings();
+
+        review.ActivityKind.ShouldBe(ActivityKind.ReviewPass);
+        review.Feedback.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Feedback_modes_compare_by_value()
+    {
+        new FeedbackMode.ChildItems(new ItemTypeName("finding")).ShouldBe(new FeedbackMode.ChildItems(new ItemTypeName("finding")));
+        FeedbackMode.ActivityRecords.Instance.ShouldNotBe<FeedbackMode>(new FeedbackMode.ChildItems(new ItemTypeName("finding")));
+    }
+
+    [Fact]
+    public void States_selector_compares_names_by_value()
+    {
+        new StateSelector.States([new StateName("a")]).ShouldBe(new StateSelector.States([new StateName("a")]));
     }
 }

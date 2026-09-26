@@ -9,29 +9,29 @@ internal static class Reconciliation
 {
     public static ReconcileReport Of(WorkflowDefinition def, WorkItem item)
     {
-        var itemRecords = item.Transitions.Where(r => r.Task is null).ToList();
+        IReadOnlyList<Violation> warnings = [.. MalformedLease(item)];
+        if (def.TypeOf(item.Type) is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return new([new(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value)], warnings);
+        }
+
         IReadOnlyList<Violation> blocking =
         [
-            .. ItemState(def, item),
-            .. ItemHistory(def, item, itemRecords),
-            .. Decisions(def, item),
-            .. item.Tasks.SelectMany(t => Task(def, item, t)),
+            .. ItemState(type, item),
+            .. ItemHistory(type, item),
+            .. Decisions(type, item),
         ];
-        IReadOnlyList<Violation> warnings =
-        [
-            .. Untracked(def, item, itemRecords),
-            .. MalformedLeases(item),
-        ];
-        return new(blocking, warnings);
+        return new(blocking, [.. Untracked(type, item), .. warnings]);
     }
 
-    private static IEnumerable<Violation> ItemState(WorkflowDefinition def, WorkItem item) =>
-        def.IsDeclared(item.State)
+    private static IEnumerable<Violation> ItemState(ItemTypeDefinition type, WorkItem item) =>
+        type.IsDeclared(item.State)
             ? []
-            : [new(ViolationCode.UndeclaredState, $"State '{item.State}' is not declared.", item.Id.Value)];
+            : [new(ViolationCode.UndeclaredState, $"State '{item.State}' is not declared in type '{type.Name}'.", item.Id.Value)];
 
-    private static IEnumerable<Violation> ItemHistory(WorkflowDefinition def, WorkItem item, List<TransitionRecord> records)
+    private static IEnumerable<Violation> ItemHistory(ItemTypeDefinition type, WorkItem item)
     {
+        var records = item.Transitions;
         if (records.Count > 0 && records[^1].To != item.State)
         {
             yield return Unreachable($"Last transition ends at '{records[^1].To}' but state is '{item.State}'.", item.Id.Value);
@@ -40,8 +40,8 @@ internal static class Reconciliation
         for (var i = 0; i < records.Count; i++)
         {
             var r = records[i];
-            var origin = History.OriginOf(records[..i], r.From);
-            if (!def.Transitions.Any(t => t.From == r.From && Reaches(t.Target, r.To, origin)))
+            var origin = History.OriginOf([.. records.Take(i)], r.From);
+            if (!type.Transitions.Any(t => t.From == r.From && Reaches(t.Target, r.To, origin)))
             {
                 yield return Unreachable($"History step {i} ({r.From} -> {r.To}) is not a declared transition.", item.Id.Value);
             }
@@ -55,9 +55,9 @@ internal static class Reconciliation
         _ => false,
     };
 
-    private static IEnumerable<Violation> Decisions(WorkflowDefinition def, WorkItem item)
+    private static IEnumerable<Violation> Decisions(ItemTypeDefinition type, WorkItem item)
     {
-        var parked = item.State == def.Park.Name;
+        var parked = type.Park is { } park && item.State == park.Name;
         if (parked && item.PendingDecision is null)
         {
             yield return Unreachable($"Item is parked in '{item.State}' without a pending decision.", item.Id.Value);
@@ -65,42 +65,20 @@ internal static class Reconciliation
 
         if (!parked && item.PendingDecision is not null)
         {
-            yield return Unreachable($"Item has a pending decision but is not parked in '{def.Park.Name}'.", item.Id.Value);
-        }
-    }
-
-    // Task moves aren't declared per transition, so legality is: both statuses declared and different.
-    private static IEnumerable<Violation> Task(WorkflowDefinition def, WorkItem item, PipelineTask task)
-    {
-        var states = def.TaskStates;
-        if (!states.Contains(task.Status))
-        {
-            yield return new(ViolationCode.UndeclaredState, $"Task status '{task.Status}' is not declared.", task.Id.Value);
-        }
-
-        var records = item.Transitions.Where(r => r.Task == task.Id).ToList();
-        if (records.Count > 0 && records[^1].To != task.Status)
-        {
-            yield return Unreachable($"Last task transition ends at '{records[^1].To}' but status is '{task.Status}'.", task.Id.Value);
-        }
-
-        foreach (var r in records.Where(r => r.From == r.To || !states.Contains(r.From) || !states.Contains(r.To)))
-        {
-            yield return Unreachable($"Task step {r.From} -> {r.To} is not a legal task move.", task.Id.Value);
+            yield return Unreachable("Item has a pending decision but is not parked in its type's park state.", item.Id.Value);
         }
     }
 
     // Pre-existing items have no history; the first transition starts the chain.
-    private static IEnumerable<Violation> Untracked(WorkflowDefinition def, WorkItem item, List<TransitionRecord> records) =>
-        records.Count == 0 && item.State != def.Initial
-            ? [new(ViolationCode.UntrackedHistory, $"No transitions recorded, but state is '{item.State}', not '{def.Initial}'.", item.Id.Value)]
+    private static IEnumerable<Violation> Untracked(ItemTypeDefinition type, WorkItem item) =>
+        item.Transitions.Count == 0 && item.State != type.Initial
+            ? [new(ViolationCode.UntrackedHistory, $"No transitions recorded, but state is '{item.State}', not '{type.Initial}'.", item.Id.Value)]
             : [];
 
-    private static IEnumerable<Violation> MalformedLeases(WorkItem item) =>
-        new[] { (Raw: item.MalformedLease, Target: item.Id.Value) }
-            .Concat(item.Tasks.Select(t => (Raw: t.MalformedLease, Target: t.Id.Value)))
-            .Where(x => x.Raw is not null)
-            .Select(x => new Violation(ViolationCode.MalformedLease, $"Lease '{x.Raw}' is unreadable; treated as unleased.", x.Target));
+    private static IEnumerable<Violation> MalformedLease(WorkItem item) =>
+        item.MalformedLease is { } raw
+            ? [new(ViolationCode.MalformedLease, $"Lease '{raw}' is unreadable; treated as unleased.", item.Id.Value)]
+            : [];
 
     private static Violation Unreachable(string message, string target) => new(ViolationCode.UnreachableState, message, target);
 }
