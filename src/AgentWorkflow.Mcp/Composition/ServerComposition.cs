@@ -16,6 +16,7 @@ using AgentWorkflow.Infrastructure.Workflows;
 using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
 using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
 using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
+using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -49,6 +50,7 @@ public static class ServerComposition
 
         AddObsidianReader(services, config);
         services.AddChildIdAllocation(config);
+        services.AddSubmit(config);
 
         services.AddSingleton<YamlWorkflowDefinitionReader>();
         services.AddSingleton<WorkflowRuntime>();
@@ -77,6 +79,7 @@ public static class ServerComposition
             .WithTools<ClaimTools>()
             .WithTools<FlagTools>()
             .WithTools<DecisionTools>()
+            .WithTools<SubmitTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(ToolAccess.Listed)
                 .AddCallToolFilter(ToolAccess.Contained)

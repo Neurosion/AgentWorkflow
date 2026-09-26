@@ -38,7 +38,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options("dev")), cancellationToken: Ct);
 
         (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name)
-            .ShouldBe([.. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision], ignoreOrder: true);
+            .ShouldBe([.. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.Submit], ignoreOrder: true);
 
         var result = await client.CallToolAsync(ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" }, cancellationToken: Ct);
         result.IsError.ShouldNotBe(true);
