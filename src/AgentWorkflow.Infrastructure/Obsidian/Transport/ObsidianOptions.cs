@@ -18,6 +18,9 @@ public sealed class ObsidianOptions
 
     public TimeSpan TempSweepInterval { get; set; } = TimeSpan.FromHours(1);
 
+    // Bounds the latency a sweep adds to a create; the rest wait for the next sweep.
+    public int TempSweepMaxDeletes { get; set; } = 10;
+
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
 
     // SHA-256 hex of the plugin's self-signed leaf cert; null = normal chain validation only.

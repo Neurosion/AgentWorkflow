@@ -4,12 +4,14 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgentWorkflow.Domain.Primitives;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace AgentWorkflow.Infrastructure.Obsidian.Transport;
 
 // Store answers (not found, stale token, unsafe id) are Outcomes; transport failures (5xx, timeout) throw.
-public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOptions> options, TimeProvider time, TempNoteSweeper sweeper)
+public sealed partial class ObsidianClient(
+    HttpClient http, IOptionsMonitor<ObsidianOptions> options, TimeProvider time, TempNoteSweeper sweeper, ILogger<ObsidianClient> logger)
     : ITempNoteStore
 {
     private const string DocumentMapMediaType = "application/vnd.olrapi.document-map+json";
@@ -48,7 +50,7 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
 
     // POST creates an absent file with exactly this body, so the unique temp note holds the whole note;
     // MOVE without overwrite then publishes it in one step or answers 409 when the id is taken.
-    // A racing create can slip past that check, so the moved note is re-read for this create's nonce.
+    // A racing create can slip past that check; the nonce re-read detects only some of that. Parent-reserved ids prevent it.
     public async Task<Outcome<WorkItemId>> CreateNoteAsync(WorkItemId id, string markdown, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(markdown);
@@ -93,7 +95,7 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
             return AlreadyExists(id);
         }
 
-        // Missing after a successful MOVE also means this create's note did not survive.
+        // Missing after a successful MOVE also means this create's note did not survive. A later overwrite goes unseen.
         return await GetNoteAsync(id, ct) is Outcome<string>.Ok { Value: var note } && nonce.IsIn(note) ? Outcome.Ok(id) : AlreadyExists(id);
     }
 
@@ -133,7 +135,8 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
     {
         ArgumentNullException.ThrowIfNull(name);
         var current = options.CurrentValue;
-        using var request = new HttpRequestMessage(HttpMethod.Delete, TempNoteUri(name, current));
+        // Default DELETE moves to trash, where every discarded temp note would pile up.
+        using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(TempNoteUri(name, current) + "?permanent=true"));
         using var response = await SendAsync(request, current, ct);
         if (response.StatusCode != HttpStatusCode.NotFound)
         {
@@ -151,8 +154,12 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         }
         catch (Exception e) when (e is HttpRequestException or TimeoutException)
         {
+            LogDiscardFailed(e, name.Value);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not delete temp note {TempNote}; the sweep retries it later.")]
+    private partial void LogDiscardFailed(Exception e, string tempNote);
 
     private async Task<Outcome<T>> SendToNoteAsync<T>(WorkItemId id, Func<Uri, HttpRequestMessage> build, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
     {

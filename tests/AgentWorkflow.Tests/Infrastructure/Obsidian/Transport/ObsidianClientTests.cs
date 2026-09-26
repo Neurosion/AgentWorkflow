@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -30,7 +31,7 @@ public class ObsidianClientTests
     {
         var monitor = Substitute.For<IOptionsMonitor<ObsidianOptions>>();
         monitor.CurrentValue.Returns(_ => _options);
-        return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time));
+        return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time, NullLogger<TempNoteSweeper>.Instance), NullLogger<ObsidianClient>.Instance);
     }
 
     private static PatchInstruction StatusReplace() =>
