@@ -2306,3 +2306,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   acts on). AC Types (sample) lists story, task, finding, flag and "one
   review stage in each feedback mode"; sample adds `code-review`,
   `security-review` and pairs. BA to reword both (TD › Review children).
+- **F-54** (resolved, user, design-gap): F-51 open decisions, user
+  2026-09-26: review children are declared by the architect's planning
+  output (min 1 per review type; claimable once the parent is
+  `in-review`) — no Domain SpawnRule; after a revision only the review
+  with findings reopens, passed reviews stay passed — no reset cascade.
