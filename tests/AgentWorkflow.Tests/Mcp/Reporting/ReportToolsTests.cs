@@ -22,7 +22,11 @@ public class ReportToolsTests
         .Add("AW-US-1-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-1]]\"\nlease:\n  owner: dev-9\n  expires: 2099-01-01T00:00:00Z"))
         .Add("AW-US-1-T2", Notes.Typed("task", "backlog", "parent: \"[[AW-US-1]]\"\nlease:\n  owner: dev-8\n  expires: 2020-01-01T00:00:00Z"));
 
-    private Task<TestServer> Start(string role = "dev", int? maxItems = null)
+    private static FakeVault WithReviewedStory() => new FakeVault()
+        .Add("AW-US-2", Notes.Typed("story", "in-review"))
+        .Add("AW-US-2-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-2]]\""));
+
+    private Task<TestServer> Start(string role = "dev", int? maxItems = null, FakeVault? vault = null)
     {
         var config = TestServer.Config();
         if (maxItems is { } max)
@@ -30,7 +34,7 @@ public class ReportToolsTests
             config["Reporting:MaxItems"] = max.ToString(System.Globalization.CultureInfo.InvariantCulture);
         }
 
-        return TestServer.StartAsync(role, replace: s => s.AddSingleton(new HttpClient(_vault.Handler)), config: config);
+        return TestServer.StartAsync(role, replace: s => s.AddSingleton(new HttpClient((vault ?? _vault).Handler)), config: config);
     }
 
     private static async Task<JsonElement> Ok(Task<CallToolResult> call)
@@ -57,7 +61,10 @@ public class ReportToolsTests
         var submitted = task.GetProperty("moves").EnumerateArray().Single(m => m.GetProperty("trigger").GetString() == "submitted");
         submitted.GetProperty("to").GetString().ShouldBe("in-review");
         submitted.GetProperty("permitted").GetBoolean().ShouldBeFalse();
-        Strings(submitted.GetProperty("blockers"), "code").ShouldContain("lease-held");
+        Strings(submitted.GetProperty("blockers"), "code").ShouldBe(["lease-held"]);
+        var requires = submitted.GetProperty("requires");
+        requires.GetProperty("schema").GetString().ShouldBe("schemas/task-backlog.json");
+        requires.GetProperty("keys").EnumerateArray().Select(k => k.GetString()).ShouldContain("activities");
         Strings(task.GetProperty("claimBlockers"), "code").ShouldContain("lease-held");
 
         var story = await Ok(server.CallAsync(ToolNames.WorkflowState, new() { ["item_id"] = "AW-US-1", ["from"] = "2026-09-05" }));
@@ -65,6 +72,20 @@ public class ReportToolsTests
         Strings(story.GetProperty("history"), "to").ShouldBe(["in-progress"]);
         story.TryGetProperty("claimBlockers", out _).ShouldBeFalse();
         _vault.Writes.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Child_gate_blocks_a_move()
+    {
+        await using var server = await Start("human", vault: WithReviewedStory());
+
+        var story = await Ok(server.CallAsync(ToolNames.WorkflowState, new() { ["item_id"] = "AW-US-2" }));
+
+        var approved = story.GetProperty("moves").EnumerateArray().Single(m => m.GetProperty("trigger").GetString() == "approved");
+        approved.GetProperty("permitted").GetBoolean().ShouldBeFalse();
+        var blocker = approved.GetProperty("blockers").EnumerateArray().ShouldHaveSingleItem();
+        blocker.GetProperty("code").GetString().ShouldBe("rollup-blocked");
+        blocker.GetProperty("target").GetString().ShouldBe("AW-US-2-T1");
     }
 
     [Fact]

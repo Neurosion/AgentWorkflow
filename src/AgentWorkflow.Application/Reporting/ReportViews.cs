@@ -4,7 +4,11 @@ namespace AgentWorkflow.Application.Reporting;
 
 public sealed record ReportLeaseView(string Holder, DateTimeOffset Expires, bool Live);
 
-public sealed record MoveView(string Trigger, string To, IReadOnlyList<string> Roles, bool Permitted, IReadOnlyList<ViolationView> Blockers);
+// Blockers: what the item's current state stops, judged without output. Requires: what the submit itself must carry.
+public sealed record MoveView(
+    string Trigger, string To, IReadOnlyList<string> Roles, bool Permitted, IReadOnlyList<ViolationView> Blockers, RequiresView Requires);
+
+public sealed record RequiresView(string? Schema, IReadOnlyList<string> Fields, WhenView? When, IReadOnlyList<string> Keys);
 
 public sealed record HistoryView(string From, string To, string Role, string Actor, DateTimeOffset At, string? Cause);
 

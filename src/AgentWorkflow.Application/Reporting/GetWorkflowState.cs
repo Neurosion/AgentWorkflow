@@ -1,4 +1,3 @@
-using System.Text.Json;
 using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Domain.Persistence;
@@ -58,31 +57,28 @@ public sealed class GetWorkflowState(
         }, ct);
     }
 
-    // Blockers come from Evaluate over an output that satisfies the move's `when`; output-schema failures
-    // are artefacts of that stand-in output, so they are left to submit.
+    // Submit refuses on reconcile blocks before policy, so they block every move.
     private List<MoveView> Moves(ItemTypeDefinition type, ItemContext ctx, Actor actor, DateTimeOffset now)
     {
         var def = workflow.Definition;
-        var permitted = workflow.Policy.PermittedTriggers(def, ctx, actor, now).ToHashSet();
+        var reconcile = workflow.Policy.Reconcile(def, ctx).Blocking;
         return
         [
             .. type.Transitions
                 .Where(t => t.From == ctx.Item.State && t.Roles.Contains(actor.Role))
-                .Select(t => new MoveView(
-                    t.Trigger.Value,
-                    WorkflowPolicy.TargetOf(ctx.Item, t) is Outcome<StateName>.Ok { Value: var target } ? target.Value : "(unresolved)",
-                    [.. t.Roles.Select(r => r.Value)],
-                    permitted.Contains(t.Trigger),
-                    permitted.Contains(t.Trigger)
-                        ? []
-                        : workflow.Policy.Evaluate(def, ctx, actor, t.Trigger, Satisfying(t.When), now) is Outcome<TransitionDefinition>.Failed failed
-                            ? ViolationView.Of(failed.Violations.Where(v => v.Code != ViolationCode.SchemaInvalid))
-                            : [])),
+                .Select(t => (Transition: t, Blockers: ViolationView.Of([.. reconcile, .. workflow.Policy.StateBlockers(def, ctx, actor, t, now)])))
+                .Select(m => new MoveView(
+                    m.Transition.Trigger.Value,
+                    WorkflowPolicy.TargetOf(ctx.Item, m.Transition) is Outcome<StateName>.Ok { Value: var target } ? target.Value : "(unresolved)",
+                    [.. m.Transition.Roles.Select(r => r.Value)],
+                    m.Blockers.Count == 0,
+                    m.Blockers,
+                    Requires(WorkflowPolicy.Requirements(type, m.Transition)))),
         ];
     }
 
-    private static StageOutput Satisfying(OutputMatch? when) =>
-        when is null ? StageOutput.Empty : StageOutput.Parse(JsonSerializer.Serialize(new Dictionary<string, string> { [when.Field] = when.Value }));
+    private static RequiresView Requires(SubmitRequirements r) =>
+        new(r.Schema?.Value, r.Fields, r.When is { } when ? new WhenView(when.Field, when.Value) : null, r.Keys);
 
     private async Task<Outcome<object>> SummaryAsync(ReportRange range, CancellationToken ct)
     {

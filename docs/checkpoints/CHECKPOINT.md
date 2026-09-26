@@ -23,8 +23,6 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 ski
 ## Deferred
 
 - T16 legacy migration + F-49; custom fields; `check-vault` live-check command.
-- Known limit: `workflow_state` blockers use a synthesized output; guards needing real
-  fields may show as false blockers (submit itself is exact).
 
 ## Process
 

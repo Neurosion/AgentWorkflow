@@ -28,6 +28,31 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         WorkflowDefinition def, ItemContext ctx, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now) =>
         Evaluate(def, ctx, actor, trigger, output, now, checkLease: true);
 
+    // Evaluate's checks for this transition that no output can change.
+    public IReadOnlyList<Violation> StateBlockers(
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TransitionDefinition transition, DateTimeOffset now)
+    {
+        var typeOf = def.TypeOf(ctx.Item.Type);
+        if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return ((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations;
+        }
+
+        var (_, violations) = Admit(type, ctx.Item, actor, transition.Trigger, now, checkLease: true);
+        return [.. violations, .. Chosen(def, ctx, actor, transition, StageOutput.Empty, now, g => !g.ReadsOutput)];
+    }
+
+    // What a submit firing `transition` must carry; a stageless state takes no output.
+    public static SubmitRequirements Requirements(ItemTypeDefinition type, TransitionDefinition transition)
+    {
+        var stage = type.StageAt(transition.From);
+        return new(
+            stage?.OutputSchema,
+            [.. transition.Guards.Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args).Distinct()],
+            transition.When,
+            stage is null ? [] : [.. OutputApplier.KnownKeys(type, stage)]);
+    }
+
     // Rollup fires regardless of who holds the parent; gates and guards still apply. First rule in definition order wins.
     public TriggerName? EvaluateAdvance(WorkflowDefinition def, ItemContext parent, DateTimeOffset now) =>
         def.Advances
@@ -118,12 +143,16 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         }
 
         var transition = matched[0];
-        violations.AddRange(Landing(def, ctx, transition));
-
-        var context = new GuardContext(def, ctx, actor, transition, output, now);
-        violations.AddRange(transition.Guards.SelectMany(g => guards.Resolve(g).Check(context)));
-
+        violations.AddRange(Chosen(def, ctx, actor, transition, output, now, _ => true));
         return violations.Count == 0 ? Outcome.Ok(transition) : Outcome.Fail<TransitionDefinition>(violations);
+    }
+
+    // Landing, then the guards `include` admits, for an already-chosen transition.
+    private IEnumerable<Violation> Chosen(
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TransitionDefinition transition, StageOutput output, DateTimeOffset now, Func<IGuard, bool> include)
+    {
+        var context = new GuardContext(def, ctx, actor, transition, output, now);
+        return Landing(def, ctx, transition).Concat(transition.Guards.Select(guards.Resolve).Where(include).SelectMany(g => g.Check(context)));
     }
 
     // Target resolution, then its gates: output-independent once the transition is chosen.

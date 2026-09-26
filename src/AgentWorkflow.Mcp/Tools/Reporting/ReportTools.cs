@@ -10,7 +10,7 @@ namespace AgentWorkflow.Mcp.Tools.Reporting;
 public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getWorkflow)
 {
     [McpServerTool(Name = ToolNames.WorkflowState, ReadOnly = true, Idempotent = true)]
-    [Description("With item_id: type, state, stage role, lease (holder, expiry, live), assignee, priority, this role's next moves with blockers, claim blockers, children, transition history. Without: per type/state counts, live and expired leases, transitions across items. from/to filter transitions. A capped scan says truncated: true.")]
+    [Description("With item_id: type, state, stage role, lease (holder, expiry, live), assignee, priority, this role's next moves, each with blockers (state checks, no output needed) and requires (output schema, required fields, when, allowed output keys), claim blockers, children, transition history. Without: per type/state counts, live and expired leases, transitions across items. from/to filter transitions. A capped scan says truncated: true.")]
     public async Task<CallToolResult> WorkflowStateAsync(
         [Description("Work item id; omit for the whole store.")] string? item_id = null,
         [Description("Inclusive start, ISO 8601 date or time.")] string? from = null,
