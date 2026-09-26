@@ -46,7 +46,7 @@ Rules:
 | `dev` | task `backlog` once story `in-progress` (`{}` → `in-review`, resolves open review records); finding `open` (`{}` → `fixed`). Story `test-planned` has no stage: find it (`query_work_items`) and `submit(story, {})` → `in-progress`, no claim. | Code lives in the repo, not the output. |
 | `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: []}` or `{outcome: findings, findings: [{title, text}]}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). |
 | `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
-| `human` | none | `answer_decision`, `assign`; `submit(story, {}, "approved"\|"cancelled")`, `submit(flag, {}, "resolved"\|"superseded")`. From a stage state (e.g. finding `open` → `wont-fix`, story `backlog` → `cancelled`) submit needs a lease the human can't take: `lease-held`. |
+| `human` | none | `answer_decision`, `assign`; `submit(story, {}, "approved"\|"cancelled")`, `submit(flag, {}, "resolved"\|"superseded")`. Human-only moves need no lease, even from a stage state (finding `open` → `wont-fix`, story `backlog` → `cancelled`). |
 
 `get_workflow(type, "json")` is authoritative for any other definition.
 
@@ -59,8 +59,8 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
 | `get_context` | `item`, `stage` | `{id, type, stage, sections, parent?: {id, sections}}` | `not-found` (item, or state is no stage of the type) |
 | `submit` | `item`, `output` (object; `{}` if the state has no stage), `trigger?` | `{item, state, created, moved, unfired}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect` |
-| `workflow_state` | `item_id?`, `from?`, `to?` (ISO 8601, inclusive) | item: `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history}`; store: `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `not-found`, `rejected` (bad range) |
-| `get_work_item` | `item` | `{id, type, title, state, parent, children[{id,type,state}], lease, priority, tags, relations, reconcile{blocking, warnings}}`; no sections, no decisions | `not-found` |
+| `workflow_state` | `item_id?`, `from?`, `to?` (ISO 8601, inclusive) | item: `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history, pendingDecision}`; store: `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `not-found`, `rejected` (bad range) |
+| `get_work_item` | `item` | `{id, type, title, state, parent, children[{id,type,state}], lease, priority, tags, relations, reconcile{blocking, warnings}, pendingDecision{question, options, askedBy, askedAt}}`; no sections | `not-found` |
 | `query_work_items` | `fields?` (id, type, parent, title, status, owner, priority, assignee), `tags?`, `relations?` (kind → id), `sections?` (name → regex) | matching items | `not-supported` (never a partial list) |
 | `get_derived_state` | `item` | `{id, state, derived[]}` | `not-found` |
 | `list_permitted_actions` | `item` | `{id, state, role, triggers[]}`; output-dependent checks happen on submit | `not-found` |

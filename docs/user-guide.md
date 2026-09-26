@@ -231,10 +231,10 @@ Check after editing: restart a server (load errors print with YAML paths) and ca
 - **Where things stand**: `workflow_state` (no args) → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
 - **One item**: `workflow_state(item_id)` → state, stage role, lease (holder, expiry, live), assignee, priority, `moves` (per trigger: `permitted`, `blockers` = what stops it now, `requires` = schema/fields/when/keys the submit needs), `claimBlockers`, children, history.
 - **The workflow**: `get_workflow(type?, format?)`; `format: mermaid` → one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block.
-- **Answer decisions**: find parked items (`query_work_items {"fields": {"status": "awaiting-human"}}`), read the question in the note's `decisions` frontmatter in Obsidian (no tool returns it yet), `answer_decision(item, answer)`.
+- **Answer decisions**: find parked items (`query_work_items {"fields": {"status": "awaiting-human"}}`), read `pendingDecision` (question, options, askedBy, askedAt) from `get_work_item` or `workflow_state(item_id)`, `answer_decision(item, answer)`.
 - **Resolve flags**: `query_work_items {"fields": {"type": "flag", "status": "open"}}` → `submit(item, {}, "resolved")` or `"superseded"`.
 - **Approve / cancel**: `submit(story, {}, "approved")`; `cancelled` needs every child terminal (gate).
-- **Limit**: submit from a stage state needs the caller's lease and humans can't claim, so `human` moves out of stage states (finding `open` → `wont-fix`, story `backlog`/`defined`/`architected` → `cancelled`) fail `lease-held`.
+- **Leases**: submit from a stage state needs the caller's lease, unless every role on the transition is human (owns no stage). So `human` moves out of stage states (finding `open` → `wont-fix`, story → `cancelled`) need no lease.
 - **Direct work**: `assign(item, role)`; blank assignee unassigns. State and lease unchanged.
 - **Stale lease**: wait for expiry; the next `claim_next` takes it.
 
