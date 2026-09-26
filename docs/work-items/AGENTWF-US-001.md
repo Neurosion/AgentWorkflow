@@ -1397,7 +1397,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `D/Primitives/**`, `D/Policy/ReconcileReport.cs`,
     `D/WorkItems/ValueList.cs`, `T/Domain/Primitives/**`.
   - depends-on: [[AGENTWF-US-001-T1]]
-- **AGENTWF-US-001-T3**: `WorkItem` aggregate. status: backlog (reopened
+- **AGENTWF-US-001-T3**: `WorkItem` aggregate. status: in-review (reopened
   Rev 6; additive only, deletions are in T4).
   - `Type`, `Parent`, `Scope`, `Origin`; `WorkItem.Create` + `Created`
     change; `Release`, `Retitle`, `SetScope`; `TransitionRecord.Op`;
@@ -1457,8 +1457,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
     `T/Infrastructure/Workflows/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
-- **AGENTWF-US-001-T8**: Obsidian transport. status: backlog (reopened
-  Rev 6; prior reopens reviewed clean incl. security).
+- **AGENTWF-US-001-T8**: Obsidian transport. status: backlog (reopened Rev 6, create path merged c427723; reopened again for F-43/F-44; prior reopens reviewed clean incl. security).
   - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
     DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
   - `TempNoteSweeper`; `ObsidianOptions` `TempFolder`, `TempNoteMaxAge`,
@@ -1469,6 +1468,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
     `T/Architecture/StoreWriteFitnessTests.cs`.
   - depends-on: [[AGENTWF-US-001-T2]]
+  - Reopened for (F-43/F-44): create writes a per-create nonce into the
+    temp note frontmatter; after MOVE re-read the final note and compare —
+    mismatch → `already-exists` (another create won); default `TempFolder`
+    `_agentworkflow/tmp` (non-dot, still excluded from queries/search);
+    validate `TempNoteMaxAge` > `Timeout` (sweep must not delete an
+    in-flight temp note).
 - **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
     `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
@@ -1754,3 +1759,13 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `null`. AC Claiming 3: either has no parent → non-sibling. TP-232 pins
   the AC; align the wording. Non-blocking.
   Resolved 2026-09-26 (architect): Work item model reworded to AC (both have same non-null parent).
+- **F-43** (resolved, dev, design-gap): plugin MOVE is check-then-rename
+  with awaits between (`moveVaultFile`), so create-if-absent isn't atomic.
+  User decision 2026-09-26: keep temp POST + MOVE, add verify-after via a
+  per-create nonce; mismatch → `already-exists`; reconcile flags any
+  overwritten note. Obsidian's rename-onto-existing behavior joins the F-9
+  live gate.
+- **F-44** (resolved, dev, design-gap): dot folders are likely not indexed
+  by Obsidian (medium confidence), breaking MOVE/sweep from
+  `.agentworkflow/tmp`. User decision 2026-09-26: non-dot default
+  `_agentworkflow/tmp`; verify under F-9.
