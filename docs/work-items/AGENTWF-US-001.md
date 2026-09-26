@@ -340,8 +340,18 @@ Persistence / concurrency
 - Given the Obsidian adapter, then (fitness test) it never sends `PUT`;
   edits are `PATCH` with `targetType`/`target`/`operation` and a real
   `ifMatch`; `POST`/`MOVE` occur only in create; `DELETE` only on temp paths.
-- Given a stale concurrency token, when writing, then the write fails with
-  `PreconditionFailed`, nothing changes, and there is no automatic retry.
+- Given a caller-supplied concurrency token that is stale, when writing,
+  then the write fails `PreconditionFailed`, nothing is written, and the
+  server makes exactly one write attempt (never retries a caller's write).
+- Given a child create whose caller supplied no token for the parent
+  (e.g. `raise_flag`), when the parent's child-id counter PATCH hits a
+  stale token, then the server re-reads and retries that counter PATCH
+  only, up to a configured bounded attempt count with jittered backoff; no
+  attempt changes anything on the parent except the counter.
+- Given that counter retry exhausts its attempts, then the call fails
+  `PreconditionFailed` and no child note is created.
+- Given any write other than that counter reservation, then the server
+  performs no automatic retry.
 
 Structure
 - Given the solution, then projects are `AgentWorkflow.Domain`,
@@ -1937,7 +1947,11 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   (per-suffix `next-child`, roots out of scope, migration marker); T18
   new; T5, T8, T9, T12, T15, T16, T17 updated; qa lines under Technical
   tests.
-- **F-46** (open, architect, scope-question): AC Persistence 5 says a
+- **F-46** (resolved, architect, scope-question): AC Persistence 5 says a
   stale token fails with no automatic retry. F-45 (user decision) retries
   the token-less id reservation (`raise_flag`: counter PATCH only, no
   caller data re-applied). AC wording needs a carve-out. Non-blocking.
+  Resolved 2026-09-26 (business-analyst): AC Persistence 5 split into
+  four: caller write never retried; counter-only bounded jittered retry
+  when caller gave no parent token; exhausted → `PreconditionFailed`, no
+  child; no other retry. qa: Traceability P5 row may need the new ACs.
