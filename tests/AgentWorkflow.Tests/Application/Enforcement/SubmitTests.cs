@@ -8,6 +8,7 @@ using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -214,6 +215,195 @@ public class SubmitTests
         (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldBe("fixed");
         (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("changes-requested");
         (await Stored("AW-US-1-SR1")).State.Value.ShouldBe("passed");
+    }
+
+    // A passing security review sends passed sibling code reviews back to pending.
+    private static readonly string ReReviewOnPass = WorkflowYaml.Mutate(
+        WorkflowYaml.Mutate(
+            WorkflowYaml.SampleText,
+            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n",
+            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n"
+            + "         effects: [{target: siblings, types: [code-review], states: {class: satisfies-dependencies}, set: {status: pending}}],\n"),
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}",
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}\n      - {from: passed, to: pending, trigger: rereview, roles: effect}");
+
+    private const string Clean = """{"outcome": "clean", "findings": []}""";
+
+    private static HttpResponseMessage Stale() =>
+        FakeObsidianHandler.Response(System.Net.HttpStatusCode.PreconditionFailed, """{"errorCode":41200}""");
+
+    private bool IsPatchOf(RecordedRequest request, string id) =>
+        request.Method.Method == "PATCH" && Uri.UnescapeDataString(request.Uri.AbsolutePath) == $"/vault/{_vault.Path(id)}";
+
+    private SubmitTests ReviewsAround(string submitted, params string[] passed)
+    {
+        _runtime = Runtime(ReReviewOnPass);
+        Note(Story, "story", "in-review").Note(submitted, "security-review", "pending", Parent(Story), Leased("sr-1"));
+        foreach (var id in passed)
+        {
+            Note(id, "code-review", "passed", Parent(Story));
+        }
+
+        return this;
+    }
+
+    private async Task<ReconcileReport> Reconciled(string id)
+    {
+        var loaded = (await new ItemContextLoader(_vault.Reader(), HierarchyOptions.Default).LoadAsync(new(id), Ct))
+            .ShouldBeOfType<Outcome<LoadedItem>.Ok>().Value;
+        return _runtime.Policy.Reconcile(_runtime.Definition, loaded.Context);
+    }
+
+    // T17: target written, item commit 412 -> caller fails, item untouched, reconcile warns on the target.
+    [Fact]
+    public async Task Item_commit_failing_after_its_effect_leaves_the_target_moved_and_reconcile_warns()
+    {
+        const string review = "AW-US-1-SR1", target = "AW-US-1-CR1";
+        ReviewsAround(review, target);
+        var before = _vault.Markdown(review);
+        _vault.Intercept = r => IsPatchOf(r, review) ? Stale() : null;
+
+        var violations = Failed(await Run(review, "security-reviewer", "sr-1", Clean));
+
+        violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        violations.ShouldContain(v => v.Code == ViolationCode.UncommittedEffect && v.Message.Contains(target));
+        _vault.Markdown(review).ShouldBe(before);
+        var moved = await Stored(target);
+        moved.State.Value.ShouldBe("pending");
+        (moved.Transitions[^1].Op!.Value, moved.Transitions[^1].Cause!.Value).ShouldBe(("op-1", review));
+        var warning = (await Reconciled(target)).Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Target).ShouldBe((ViolationCode.UncommittedEffect, target));
+        warning.Message.ShouldContain("op-1");
+        warning.Message.ShouldContain(review);
+
+        _vault.Intercept = null;
+        Ok(await Run(review, "security-reviewer", "sr-1", Clean)).Moved.ShouldBeEmpty();
+        (await Stored(target)).Transitions.ShouldHaveSingleItem();
+    }
+
+    // T17: a later target 412 stops the submit; earlier targets stay written and are listed; the item is untouched.
+    [Fact]
+    public async Task Target_write_failing_names_it_lists_written_targets_and_leaves_the_item()
+    {
+        const string review = "AW-US-1-SR1";
+        ReviewsAround(review, "AW-US-1-CR1", "AW-US-1-CR2");
+        var before = _vault.Markdown(review);
+        string? first = null;
+        _vault.Intercept = r =>
+        {
+            if (r.Method.Method != "PATCH")
+            {
+                return null;
+            }
+
+            first ??= r.Uri.AbsolutePath;
+            return r.Uri.AbsolutePath == first ? null : Stale();
+        };
+
+        var violations = Failed(await Run(review, "security-reviewer", "sr-1", Clean));
+
+        violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        var written = (await Stored("AW-US-1-CR1")).State.Value == "pending" ? "AW-US-1-CR1" : "AW-US-1-CR2";
+        var failing = written == "AW-US-1-CR1" ? "AW-US-1-CR2" : "AW-US-1-CR1";
+        var partial = violations.Single(v => v.Code == ViolationCode.UncommittedEffect);
+        (partial.Target, partial.Message.Contains(written)).ShouldBe((failing, true));
+        (await Stored(failing)).State.Value.ShouldBe("passed");
+        _vault.Markdown(review).ShouldBe(before);
+    }
+
+    // T17 (TP-170 amend): reserve 412 fails at once on the caller's token; nothing is created or moved.
+    [Fact]
+    public async Task Child_id_reservation_412_fails_the_submit_and_creates_nothing()
+    {
+        Note(Story, "story", "in-review").Note("AW-US-1-CR1", "code-review", "pending", Parent(Story), Leased("cr-1"));
+        var before = _vault.Markdown("AW-US-1-CR1");
+        _vault.Intercept = r => IsPatchOf(r, "AW-US-1-CR1") ? Stale() : null;
+
+        Failed(await Run("AW-US-1-CR1", "code-reviewer", "cr-1", """{"outcome": "findings", "findings": [{"title": "Naming"}]}"""))
+            .ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+
+        _vault.Writes.ShouldAllBe(w => w.Method.Method == "PATCH");
+        _vault.Markdown("AW-US-1-CR1").ShouldBe(before);
+        _vault.Markdown("AW-US-1-CR1-R1").ShouldBeNull();
+    }
+
+    // Claim race: the loser's lease write fails on the token; exactly one lease.
+    [Fact]
+    public async Task Two_claims_racing_for_one_item_lease_it_once()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story));
+        var raced = false;
+        _vault.InterceptAsync = async r =>
+        {
+            if (!raced && IsPatchOf(r, "AW-US-1-T1"))
+            {
+                raced = true;
+                await Claim("dev", "dev-2");
+            }
+
+            return null;
+        };
+
+        var reader = _vault.Reader();
+        var loser = await new ClaimNext(reader, _vault.Writer(), new ItemContextLoader(reader, HierarchyOptions.Default), _runtime, ActorSession("dev", "dev-1"), _time)
+            .RunAsync("dev", Ct);
+
+        loser.ShouldBeOfType<Outcome<ClaimView>.Failed>().Violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
+        (await Stored("AW-US-1-T1")).Lease!.Owner.Value.ShouldBe("dev-2");
+    }
+
+    // TP-180: two last-sibling commits race; the story moves once, the loser's parent save fails on its token.
+    [Fact]
+    public async Task Racing_last_sibling_commits_advance_the_story_once()
+    {
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+        var raced = false;
+        _vault.InterceptAsync = async r =>
+        {
+            if (!raced && IsPatchOf(r, Story))
+            {
+                raced = true;
+                var reader = _vault.Reader();
+                await new RollupCascade(reader, HierarchyOptions.Default, _vault.Writer(), _runtime, _time, RollupOptions.Default)
+                    .RunAsync(new("AW-US-1-T2"), [await Stored("AW-US-1-T2")], new("op-B"), Ct);
+            }
+
+            return null;
+        };
+
+        Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean)).Moved.ShouldBeEmpty();
+
+        var story = await Stored(Story);
+        story.State.Value.ShouldBe("in-review");
+        story.Transitions.ShouldHaveSingleItem().Op!.Value.ShouldBe("op-B");
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
+    }
+
+    // Cascade: an advance whose effect would move the submitted item again is skipped and reported.
+    [Fact]
+    public async Task Rollup_whose_effect_revisits_the_submitted_item_is_skipped()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            WorkflowYaml.Mutate(
+                WorkflowYaml.SampleText,
+                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}",
+                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup,\n"
+                + "         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
+            "      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n",
+            "      - {from: done, to: in-review, trigger: reopened, roles: effect}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+
+        var view = Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean));
+
+        view.Moved.ShouldBeEmpty();
+        var skipped = view.Unfired.ShouldHaveSingleItem();
+        (skipped.Code, skipped.Target).ShouldBe((ViolationCode.UnfiredRollup.Value, "AW-US-1-T1"));
+        (await Stored(Story)).State.Value.ShouldBe("in-progress");
+        (await Stored("AW-US-1-T2")).State.Value.ShouldBe("done");
     }
 
     private static IWorkflowRuntime Runtime(string yaml)

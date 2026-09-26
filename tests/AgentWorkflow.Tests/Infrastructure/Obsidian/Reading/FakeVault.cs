@@ -24,7 +24,8 @@ internal sealed class FakeVault
     public FakeVault(string notesFolder = "notes")
     {
         Options.NotesFolder = notesFolder;
-        Handler = new FakeObsidianHandler((request, _) => Task.FromResult(Respond(request)));
+        Handler = new FakeObsidianHandler(async (request, _) =>
+            !IsSearch(request) && InterceptAsync is { } intercept && await intercept(request) is { } answered ? answered : Respond(request));
     }
 
     public ObsidianOptions Options { get; } = new() { BaseAddress = new Uri("https://obsidian.test/"), Timeout = TimeSpan.FromSeconds(5) };
@@ -45,6 +46,9 @@ internal sealed class FakeVault
 
     // Answers a request instead of the vault when it returns non-null (fault injection).
     public Func<RecordedRequest, HttpResponseMessage?>? Intercept { get; set; }
+
+    // Async fault injection, run before Intercept: lets a test finish a racing operation mid-request.
+    public Func<RecordedRequest, Task<HttpResponseMessage?>>? InterceptAsync { get; set; }
 
     public string? Markdown(string id) => _notes.TryGetValue(Path(id), out var note) ? note.Markdown : null;
 
@@ -84,7 +88,7 @@ internal sealed class FakeVault
 
     private HttpResponseMessage Respond(RecordedRequest request)
     {
-        if (request.Method == HttpMethod.Post && request.Uri.AbsolutePath == "/search/")
+        if (IsSearch(request))
         {
             return FakeObsidianHandler.Response(HttpStatusCode.OK, Search(JsonNode.Parse(request.Body)!));
         }
@@ -163,6 +167,8 @@ internal sealed class FakeVault
                 return FakeObsidianHandler.Response(HttpStatusCode.NotFound, """{"errorCode":40400}""");
         }
     }
+
+    private static bool IsSearch(RecordedRequest request) => request.Method == HttpMethod.Post && request.Uri.AbsolutePath == "/search/";
 
     private string NextVersion() => $"v{++_versions}";
 }
