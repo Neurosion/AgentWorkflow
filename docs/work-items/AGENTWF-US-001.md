@@ -1133,6 +1133,9 @@ T5 decisions — qa to add / amend Test Plan lines
 4. **Deferred to end (not required for the intended flow):**
    `MermaidExporter` (T7 sub-part) and its TPs; T19 (report unify, DRY
    only); T16 legacy micro-migration and open legacy questions (F-49).
+   Reporting tools `describe_position(item)` (workflow + current state +
+   history + next moves/blockers + children) and `workflow_summary(type?)`
+   (per-state counts, live/expired leases) — pair with the Mermaid export.
    Until then legacy notes stay read-only (reader already parses them;
    writes/reservations on legacy items return `legacy-format`). Legacy
    mitigations get patched in as real vault needs show up.
