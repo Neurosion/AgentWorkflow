@@ -11,8 +11,6 @@ public static class ObsidianQueryCapabilities
         WorkItemFields.Status.Name, WorkItemFields.Owner.Name, WorkItemFields.Priority.Name,
     ];
 
-    private static readonly RelationKind[] Relations = [.. NoteKeys.StoredRelations, RelationKind.References];
-
     // Single-hop only; multi-hop and aggregation stay not-supported.
     public static ProviderCapabilities For(ObsidianReadingOptions options)
     {
@@ -21,7 +19,7 @@ public static class ObsidianQueryCapabilities
         [
             .. Scalars.SelectMany(f => new[] { QueryTerm.OnField(f, QueryFeature.Equality), QueryTerm.OnField(f, QueryFeature.Membership) }),
             QueryTerm.OnField(WorkItemFields.Tags.Name, QueryFeature.TagContains),
-            .. Relations.Select(k => QueryTerm.OnRelation(k, QueryFeature.Relation)),
+            .. NoteKeys.ReadableRelations(options.RelationKinds).Append(RelationKind.References).Select(k => QueryTerm.OnRelation(k, QueryFeature.Relation)),
             .. options.QueryableSections.Where(s => !string.IsNullOrWhiteSpace(s))
                 .Select(s => QueryTerm.OnSection(new SectionName(s), QueryFeature.SectionMatch)),
         ]);

@@ -46,7 +46,7 @@ public class NoteFuzzTests
     {
         var options = new LegacyReadingOptions();
         options.TypeByIdPattern.Add(new TypeByIdPattern { Pattern = "-US-", Type = "story" });
-        return new NoteAssembler(new LegacyNoteParser(options));
+        return new NoteAssembler(new LegacyNoteParser(options), new ObsidianReadingOptions());
     }
 
     [Theory]
@@ -58,6 +58,23 @@ public class NoteFuzzTests
         var family = Assembler().Assemble(new WorkItemId("AW-US-1-T2"), new ConcurrencyToken("v1"), markdown, ChildIndex.Empty);
 
         family.Item.Value.Id.Value.ShouldBe("AW-US-1-T2");
+    }
+
+    // Unguarded, each is an uncatchable StackOverflow in YamlDotNet that kills the process.
+    public static TheoryData<string> StackBombs =>
+    [
+        "a: " + new string('[', 100_000),
+        "a: " + string.Concat(Enumerable.Repeat("- ", 50_000)) + "x",
+        "? &x [*x]\n: v",
+    ];
+
+    [Theory]
+    [MemberData(nameof(StackBombs))]
+    public void Stack_bomb_frontmatter_is_blocking_malformed_note(string yaml)
+    {
+        var family = Assembler().Assemble(new WorkItemId("AW-US-1-T2"), new ConcurrencyToken("v1"), Notes.With($"type: task\n{yaml}"), ChildIndex.Empty);
+
+        family.Item.Store.Blocking.ShouldContain(v => v.Code == ViolationCode.MalformedNote);
     }
 
     [Theory]

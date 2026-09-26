@@ -29,7 +29,9 @@ public sealed class ObsidianWorkItemReader(
 
         var index = await ChildIndexAsync(ct);
         var item = Assembler().Assemble(id, note.Token, note.Markdown, index).Item;
-        return item.Value.Parent is { } parent && await EmbeddedInAsync(parent, id, index, ct) is { } embedded ? embedded : item;
+        return item.Value.Parent is { } parent && LegacyNoteParser.CanEmbed(parent, id.Value) && await EmbeddedInAsync(parent, id, index, ct) is { } embedded
+            ? embedded
+            : item;
     }
 
     public async Task<Versioned<IReadOnlyDictionary<SectionName, string>>?> GetSectionsAsync(
@@ -39,7 +41,7 @@ public sealed class ObsidianWorkItemReader(
         ArgumentNullException.ThrowIfNull(sections);
         if (await ReadNoteAsync(id, ct) is { } note)
         {
-            var all = MarkdownNote.Parse(note.Markdown).FirstSections();
+            var all = MarkdownNote.Parse(note.Markdown, reading.CurrentValue).FirstSections();
             return new(Pick(sections, name => all.TryGetValue(name.Value, out var content) ? content : null), note.Token);
         }
 
@@ -89,7 +91,7 @@ public sealed class ObsidianWorkItemReader(
         }
     }
 
-    private NoteAssembler Assembler() => new(new LegacyNoteParser(legacy.CurrentValue));
+    private NoteAssembler Assembler() => new(new LegacyNoteParser(legacy.CurrentValue), reading.CurrentValue);
 
     // Version first: an edit between the two GETs leaves the token older than the content, so a later write gets 412.
     private async Task<(ConcurrencyToken Token, string Markdown)?> ReadNoteAsync(WorkItemId id, CancellationToken ct) =>
@@ -103,10 +105,18 @@ public sealed class ObsidianWorkItemReader(
         var folder = obsidian.CurrentValue.NotesFolder;
         var hits = await client.SearchAsync(JsonLogicTranslator.ParentLinks.DeepClone(), ct);
         return new(hits
-            .Select(h => (Child: NotePaths.IdOf(h.Filename, folder), Parent: h.Result.ValueKind == JsonValueKind.String ? Wikilink.TryParse(h.Result.GetString()) : null))
-            .Where(p => p.Child is not null && p.Parent is not null)
-            .Select(p => (p.Child!, p.Parent!)));
+            .Select(h => (Child: NotePaths.IdOf(h.Filename, folder), h.Result))
+            .Where(h => h.Child is not null)
+            .SelectMany(h => Links(h.Result).Select(parent => (h.Child!, parent))));
     }
+
+    // Every listed value counts: the mapper keeps extras as parent relations, so none may lose its child.
+    private static IEnumerable<WorkItemId> Links(JsonElement parent) => parent.ValueKind switch
+    {
+        JsonValueKind.String => Wikilink.TryParse(parent.GetString()) is { } id ? [id] : [],
+        JsonValueKind.Array => parent.EnumerateArray().SelectMany(Links),
+        _ => [],
+    };
 
     // No note of its own: the id may be a child still embedded in its legacy parent.
     private async Task<Versioned<WorkItem>?> EmbeddedAsync(WorkItemId id, CancellationToken ct) =>

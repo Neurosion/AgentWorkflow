@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
@@ -44,14 +45,13 @@ public sealed class LegacyReadingOptionsValidator : IValidateOptions<LegacyReadi
 
 internal static class LegacyIdPatterns
 {
-    // Ids come from the vault; NonBacktracking keeps matching linear.
-    public static Regex? Compile(string? pattern)
-    {
-        if (string.IsNullOrEmpty(pattern))
-        {
-            return null;
-        }
+    private static readonly ConcurrentDictionary<string, Regex?> Cache = new(StringComparer.Ordinal);
 
+    // Ids come from the vault; NonBacktracking keeps matching linear. Patterns come from config, so the cache is bounded.
+    public static Regex? Compile(string? pattern) => string.IsNullOrEmpty(pattern) ? null : Cache.GetOrAdd(pattern, Build);
+
+    private static Regex? Build(string pattern)
+    {
         try
         {
             return new Regex(pattern, RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);

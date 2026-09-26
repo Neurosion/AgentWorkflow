@@ -12,12 +12,14 @@ public static class WorkItemNoteMapper
     // WorkItem needs a title and state; these stand in when the note has none, alongside a blocking malformed-note.
     public static readonly StateName MissingState = new("missing-status");
 
-    public static WorkItem Map(WorkItemId id, ItemTypeName type, MarkdownNote note, IEnumerable<WorkItemId> children, StoreFindings findings)
+    public static WorkItem Map(
+        WorkItemId id, ItemTypeName type, MarkdownNote note, IEnumerable<WorkItemId> children, IReadOnlySet<RelationKind> relations, StoreFindings findings)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(note);
+        ArgumentNullException.ThrowIfNull(relations);
         ArgumentNullException.ThrowIfNull(findings);
-        var read = new NoteReading(id, note, findings);
+        var read = new NoteReading(id, note, relations, findings);
         foreach (var problem in note.Problems)
         {
             read.Malformed(problem);
@@ -51,7 +53,7 @@ public static class WorkItemNoteMapper
     private static IEnumerable<WorkItemId> References(string body) =>
         Wikilink.FindAll(CodeFence.WithoutCode(body)).Select(Wikilink.TryParse).OfType<WorkItemId>();
 
-    private sealed class NoteReading(WorkItemId id, MarkdownNote note, StoreFindings findings)
+    private sealed class NoteReading(WorkItemId id, MarkdownNote note, IReadOnlySet<RelationKind> readable, StoreFindings findings)
     {
         public void Malformed(string message) => findings.Block(ViolationCode.MalformedNote, message, id.Value);
 
@@ -182,25 +184,20 @@ public static class WorkItemNoteMapper
             var relations = new List<Relation>();
             foreach (var (keyNode, value) in note.Frontmatter.Children)
             {
-                if (keyNode is not YamlScalarNode { Value: { } key } || K.Reserved.Contains(key)
-                    || RelationKind.Create(key) is not Outcome<RelationKind>.Ok { Value: var kind } || kind.IsHierarchy || kind == RelationKind.References)
+                if (keyNode is not YamlScalarNode { Value: { } key }
+                    || RelationKind.Create(key) is not Outcome<RelationKind>.Ok { Value: var kind } || !readable.Contains(kind))
                 {
                     continue;
                 }
 
-                var known = K.StoredRelations.Contains(kind);
-                var links = Links(value);
-                if (links is null)
+                if (Links(value) is { } links)
                 {
-                    if (known)
-                    {
-                        Malformed($"'{key}' must be \"[[id]]\" links, found '{value.Raw()}'.");
-                    }
-
-                    continue;
+                    relations.AddRange(links.Distinct().Select(t => new Relation(kind, t)));
                 }
-
-                relations.AddRange(links.Distinct().Select(t => new Relation(kind, t)));
+                else
+                {
+                    Malformed($"'{key}' must be \"[[id]]\" links, found '{value.Raw()}'.");
+                }
             }
 
             return relations;

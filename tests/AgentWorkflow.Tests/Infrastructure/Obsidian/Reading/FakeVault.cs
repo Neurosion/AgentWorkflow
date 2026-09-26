@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
@@ -13,9 +12,8 @@ using NSubstitute;
 
 namespace AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 
-// Serves notes by vault path. Search can't run JsonLogic here, so the translated query returns every note
-// (a legal superset); the legacy and parent-link searches are answered from the notes themselves.
-internal sealed partial class FakeVault
+// Serves notes by vault path; search runs the JsonLogic query against each note like the plugin.
+internal sealed class FakeVault
 {
     private readonly Dictionary<string, (string Version, string Markdown)> _notes = new(StringComparer.Ordinal);
 
@@ -37,12 +35,6 @@ internal sealed partial class FakeVault
     public List<string> ExtraHits { get; } = [];
 
     public IEnumerable<RecordedRequest> Writes => Handler.Requests.Where(r => r.Method != HttpMethod.Get && !r.Uri.AbsolutePath.EndsWith("/search/", StringComparison.Ordinal));
-
-    [GeneratedRegex(@"^parent:\s*""(?<link>\[\[[^\]]+\]\])""", RegexOptions.Multiline)]
-    private static partial Regex ParentLine();
-
-    [GeneratedRegex(@"^type:", RegexOptions.Multiline)]
-    private static partial Regex TypeLine();
 
     public FakeVault Add(string id, string markdown, string version = "v1") => AddPath(Path(id), markdown, version);
 
@@ -88,29 +80,13 @@ internal sealed partial class FakeVault
             : FakeObsidianHandler.Response(HttpStatusCode.OK, note.Markdown, "text/markdown");
     }
 
+    // Plugin semantics: every note evaluated against {frontmatter, path}; truthy results only.
     private string Search(JsonNode query)
     {
-        IEnumerable<(string Filename, JsonNode? Result)> hits;
-        if (JsonNode.DeepEquals(query, JsonLogicTranslator.ParentLinks))
-        {
-            hits = _notes.Select(n => (n.Key, ParentLine().Match(Frontmatter(n.Value.Markdown)) is { Success: true } m ? (JsonNode?)JsonValue.Create(m.Groups["link"].Value) : null))
-                .Where(h => h.Item2 is not null);
-        }
-        else if (JsonNode.DeepEquals(query, JsonLogicTranslator.LegacyNotes))
-        {
-            hits = _notes.Where(n => !TypeLine().IsMatch(Frontmatter(n.Value.Markdown))).Select(n => (n.Key, (JsonNode?)JsonValue.Create(true)));
-        }
-        else
-        {
-            hits = _notes.Keys.Concat(ExtraHits).Select(k => (k, (JsonNode?)JsonValue.Create(true)));
-        }
-
-        return new JsonArray([.. hits.Select(h => new JsonObject { ["filename"] = h.Filename, ["result"] = h.Result })]).ToJsonString();
-    }
-
-    private static string Frontmatter(string markdown)
-    {
-        var end = markdown.IndexOf("\n---", 3, StringComparison.Ordinal);
-        return markdown.StartsWith("---", StringComparison.Ordinal) && end > 0 ? markdown[..end] : "";
+        var hits = _notes
+            .Select(n => (Filename: n.Key, Result: JsonLogic.Apply(query, PluginNote.Context(n.Key, n.Value.Markdown, yaml11: false))))
+            .Where(h => JsonLogic.Truthy(h.Result))
+            .Concat(ExtraHits.Select(k => (Filename: k, Result: (JsonNode?)JsonValue.Create(true))));
+        return new JsonArray([.. hits.Select(h => new JsonObject { ["filename"] = h.Filename, ["result"] = h.Result?.DeepClone() })]).ToJsonString();
     }
 }

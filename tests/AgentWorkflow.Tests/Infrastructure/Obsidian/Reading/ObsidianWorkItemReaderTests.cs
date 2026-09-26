@@ -242,6 +242,51 @@ public class ObsidianWorkItemReaderTests
         items.Select(i => i.Value.Id.Value).ShouldBe(["AW-US-1-T1", "AW-US-1-T2", "AW-US-1-T7"], ignoreOrder: true);
     }
 
+    // TP-79: every parent value counts, so neither parent loses the child or reports its link bullet as unparseable.
+    [Fact]
+    public async Task List_valued_parent_is_a_child_of_every_listed_parent()
+    {
+        const string halfMigrated = "---\ntitle: Half migrated\nstatus: architected\n---\n## Tasks\n\n- [[AW-US-1-T9]]\n";
+        _vault.Add("AW-US-1", halfMigrated)
+            .Add("AW-US-2", Notes.Typed("story", "backlog"))
+            .Add("AW-US-1-T9", Notes.Typed("task", "backlog", "parent:\n  - \"[[AW-US-2]]\"\n  - \"[[AW-US-1]]\""));
+        var reader = _vault.Reader();
+
+        var legacy = (await reader.GetAsync(Id("AW-US-1"), Ct)).ShouldNotBeNull();
+        var typed = (await reader.GetAsync(Id("AW-US-2"), Ct)).ShouldNotBeNull();
+        var queried = await reader.QueryAsync(WorkItemQuery.ChildOf(Id("AW-US-2")), Ct).ToListAsync(Ct);
+
+        legacy.Value.Relations.ShouldContain(new Relation(RelationKind.Child, Id("AW-US-1-T9")));
+        legacy.Store.Blocking.ShouldBeEmpty();
+        typed.Value.Relations.ShouldContain(new Relation(RelationKind.Child, Id("AW-US-1-T9")));
+        queried.ShouldHaveSingleItem().Value.Id.ShouldBe(Id("AW-US-1-T9"));
+    }
+
+    [Fact]
+    public async Task Get_rereads_the_parent_only_when_it_could_embed_the_child()
+    {
+        _vault.Add("AW-US-2", Notes.Typed("story", "backlog")).Add("AW-X-5", Task("AW-US-2"));
+
+        (await _vault.Reader().GetAsync(Id("AW-X-5"), Ct)).ShouldNotBeNull();
+
+        _vault.Handler.Requests.Where(r => r.Method == HttpMethod.Get).Select(r => Uri.UnescapeDataString(r.Uri.AbsolutePath))
+            .ShouldAllBe(p => p == "/vault/notes/AW-X-5.md");
+    }
+
+    [Fact]
+    public async Task Declared_relation_kinds_are_read_and_queryable()
+    {
+        _vault.Reading.RelationKinds.Add("supersedes");
+        _vault.Add("AW-US-2", Notes.Typed("story", "backlog", "supersedes: \"[[AW-US-1]]\"\nup: \"[[AW-US-1]]\""));
+        var reader = _vault.Reader();
+        var spec = new RelationTo(new RelationKind("supersedes"), Id("AW-US-1"));
+
+        var items = await reader.QueryAsync(spec, Ct).ToListAsync(Ct);
+
+        items.ShouldHaveSingleItem().Value.Relations.ShouldBe([new Relation(new RelationKind("supersedes"), Id("AW-US-1"))]);
+        reader.Capabilities.Check(new RelationTo(new RelationKind("up"), Id("AW-US-1"))).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.NotSupported);
+    }
+
     [Theory]
     [InlineData("notes")]
     [InlineData("")]

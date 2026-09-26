@@ -7,8 +7,10 @@ namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
 // Embedded = children held inside a legacy note; they share its token.
 public sealed record NoteFamily(Versioned<WorkItem> Item, IReadOnlyList<Versioned<WorkItem>> Embedded);
 
-public sealed class NoteAssembler(LegacyNoteParser legacy)
+public sealed class NoteAssembler(LegacyNoteParser legacy, ObsidianReadingOptions reading)
 {
+    private readonly IReadOnlySet<RelationKind> _relations = NoteKeys.ReadableRelations(reading.RelationKinds);
+
     // WorkItem needs a type; stands in when none is readable, alongside a blocking violation.
     public static readonly ItemTypeName MissingType = new("missing-type");
 
@@ -16,13 +18,13 @@ public sealed class NoteAssembler(LegacyNoteParser legacy)
     {
         ArgumentNullException.ThrowIfNull(id);
         ArgumentNullException.ThrowIfNull(index);
-        var note = MarkdownNote.Parse(markdown);
+        var note = MarkdownNote.Parse(markdown, reading);
         var findings = new StoreFindings();
         var noted = index.ChildrenOf(id);
         if (note.Get(NoteKeys.Type) is { } typeNode)
         {
             var type = typeNode.NonBlank() is { } t ? new ItemTypeName(t) : Missing(findings, ViolationCode.MalformedNote, $"'{NoteKeys.Type}' is not text.", id);
-            var item = WorkItemNoteMapper.Map(id, type, note, noted, findings);
+            var item = WorkItemNoteMapper.Map(id, type, note, noted, _relations, findings);
             return new(new(item, token, findings.ToReport()), []);
         }
 
@@ -50,7 +52,7 @@ public sealed class NoteAssembler(LegacyNoteParser legacy)
             findings.Warn(ViolationCode.MigrationIncomplete, "Child is both embedded and a note; the embedded entry is read.", child.Value);
         }
 
-        var item = WorkItemNoteMapper.Map(id, type, note, [.. children.Embedded.Select(c => c.Id), .. noted], findings);
+        var item = WorkItemNoteMapper.Map(id, type, note, [.. children.Embedded.Select(c => c.Id), .. noted], _relations, findings);
         var embedded = children.Embedded.Select(c => new Versioned<WorkItem>(c, token, ChildReport(id, c.Id, duplicated))).ToList();
         return new(new(item, token, findings.ToReport()), embedded);
     }
