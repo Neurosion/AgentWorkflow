@@ -12,7 +12,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
 public partial class ObsidianClientCreateTests
 {
     private const string Markdown = "---\ntype: task\nstatus: backlog\n---\n# Title\n";
-    private const string TempBase = "https://obsidian.test:27124/vault/.agentworkflow/tmp/";
+    private const string TempBase = "https://obsidian.test:27124/vault/_agentworkflow/tmp/";
     private static readonly WorkItemId Item = new("AGENTWF-US-001-T1");
     private static readonly HttpMethod Move = new("MOVE");
     private static readonly ViolationCode AlreadyExists = new("already-exists");
@@ -26,7 +26,12 @@ public partial class ObsidianClientCreateTests
 
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
 
-    [GeneratedRegex(@"^https://obsidian\.test:27124/vault/\.agentworkflow/tmp/(\d+)-[0-9a-f]{32}\.md$")]
+    private const string NoteUri = "https://obsidian.test:27124/vault/work%20items/AGENTWF-US-001-T1.md";
+
+    [GeneratedRegex(@"^---\naw-create-nonce: ([0-9a-f]{32})\n")]
+    private static partial Regex StampedFrontmatter();
+
+    [GeneratedRegex(@"^https://obsidian\.test:27124/vault/_agentworkflow/tmp/(\d+)-[0-9a-f]{32}\.md$")]
     private static partial Regex TempUri();
 
     private ObsidianClient Client(FakeObsidianHandler handler)
@@ -36,15 +41,34 @@ public partial class ObsidianClientCreateTests
         return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time));
     }
 
-    private static FakeObsidianHandler Vault(HttpStatusCode post = HttpStatusCode.NoContent, HttpStatusCode move = HttpStatusCode.NoContent, HttpStatusCode delete = HttpStatusCode.NoContent, string listing = "") =>
-        new((request, _) => Task.FromResult(FakeObsidianHandler.Response(request.Method.Method switch
+    // finalNote null: the note GET after MOVE serves the body this create POSTed, i.e. this create won.
+    private static FakeObsidianHandler Vault(
+        HttpStatusCode post = HttpStatusCode.NoContent,
+        HttpStatusCode move = HttpStatusCode.NoContent,
+        HttpStatusCode delete = HttpStatusCode.NoContent,
+        string listing = "",
+        Func<string, HttpResponseMessage>? finalNote = null)
+    {
+        var posted = "";
+        return new((request, _) =>
         {
-            "GET" => listing.Length == 0 ? HttpStatusCode.NotFound : HttpStatusCode.OK,
-            "POST" => post,
-            "MOVE" => move,
-            "DELETE" => delete,
-            _ => HttpStatusCode.MethodNotAllowed,
-        }, request.Method == HttpMethod.Get ? listing : "")));
+            if (request.Method == HttpMethod.Post)
+            {
+                posted = request.Body;
+            }
+
+            return Task.FromResult(request.Method.Method switch
+            {
+                "GET" when request.Uri.AbsoluteUri == NoteUri =>
+                    finalNote?.Invoke(posted) ?? FakeObsidianHandler.Response(HttpStatusCode.OK, posted, "text/markdown"),
+                "GET" => FakeObsidianHandler.Response(listing.Length == 0 ? HttpStatusCode.NotFound : HttpStatusCode.OK, listing),
+                "POST" => FakeObsidianHandler.Response(post),
+                "MOVE" => FakeObsidianHandler.Response(move),
+                "DELETE" => FakeObsidianHandler.Response(delete),
+                _ => FakeObsidianHandler.Response(HttpStatusCode.MethodNotAllowed),
+            });
+        });
+    }
 
     private static IReadOnlyList<RecordedRequest> Writes(FakeObsidianHandler handler) =>
         [.. handler.Requests.Where(r => r.Method != HttpMethod.Get)];
@@ -67,7 +91,8 @@ public partial class ObsidianClientCreateTests
         match.Success.ShouldBeTrue(post.Uri.AbsoluteUri);
         long.Parse(match.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture).ShouldBe(_time.GetUtcNow().UtcTicks);
         post.ContentType.ShouldBe("text/markdown");
-        post.Body.ShouldBe(Markdown);
+        var nonce = StampedFrontmatter().Match(post.Body).Groups[1].Value;
+        post.Body.ShouldBe($"---\naw-create-nonce: {nonce}\n" + Markdown[4..]);
         post.Headers["Authorization"].ShouldBe("Bearer secret");
         var move = writes[1];
         move.Uri.ShouldBe(post.Uri);
@@ -221,7 +246,7 @@ public partial class ObsidianClientCreateTests
         var outcome = await Create(handler);
 
         outcome.ShouldBe(Outcome.Ok(Item));
-        handler.Requests.Select(r => r.Method).ShouldBe([HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post, Move]);
+        handler.Requests.Select(r => r.Method).ShouldBe([HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post, Move, HttpMethod.Get]);
         handler.Requests[0].Uri.AbsoluteUri.ShouldBe(TempBase);
         handler.Requests[0].Headers["Accept"].ShouldBe("application/json");
         handler.Requests[1].Uri.AbsoluteUri.ShouldBe(TempBase + expired.Value);
@@ -239,6 +264,99 @@ public partial class ObsidianClientCreateTests
         _time.Advance(TimeSpan.FromTicks(1));
         await client.CreateNoteAsync(Item, Markdown, TestContext.Current.CancellationToken);
 
-        handler.Requests.Count(r => r.Method == HttpMethod.Get).ShouldBe(2);
+        handler.Requests.Count(r => r.Method == HttpMethod.Get && r.Uri.AbsoluteUri == TempBase).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task Each_create_stamps_a_fresh_nonce()
+    {
+        var handler = Vault();
+        var client = Client(handler);
+
+        await client.CreateNoteAsync(Item, Markdown, TestContext.Current.CancellationToken);
+        await client.CreateNoteAsync(Item, Markdown, TestContext.Current.CancellationToken);
+
+        var nonces = handler.Requests.Where(r => r.Method == HttpMethod.Post).Select(r => StampedFrontmatter().Match(r.Body).Groups[1].Value).ToList();
+        nonces.ShouldAllBe(n => n.Length == 32);
+        nonces.Distinct().Count().ShouldBe(2);
+    }
+
+    [Theory]
+    [InlineData("# Title\n")]
+    [InlineData("")]
+    [InlineData("---not frontmatter\n")]
+    public async Task Markdown_without_frontmatter_gets_one_holding_the_nonce(string markdown)
+    {
+        var handler = Vault();
+
+        var outcome = await Client(handler).CreateNoteAsync(Item, markdown, TestContext.Current.CancellationToken);
+
+        outcome.ShouldBe(Outcome.Ok(Item));
+        var body = Writes(handler)[0].Body;
+        var nonce = StampedFrontmatter().Match(body).Groups[1].Value;
+        body.ShouldBe($"---\naw-create-nonce: {nonce}\n---\n" + markdown);
+    }
+
+    [Fact]
+    public async Task Crlf_frontmatter_keeps_its_line_endings()
+    {
+        var handler = Vault();
+
+        await Client(handler).CreateNoteAsync(Item, "---\r\ntype: task\r\n---\r\n", TestContext.Current.CancellationToken);
+
+        Writes(handler)[0].Body.ShouldMatch(@"\A---\r\naw-create-nonce: [0-9a-f]{32}\r\ntype: task\r\n---\r\n\z");
+    }
+
+    [Fact]
+    public async Task Create_verifies_the_moved_note_carries_its_nonce()
+    {
+        var handler = Vault();
+
+        await Create(handler);
+
+        var verify = handler.Requests[^1];
+        verify.Method.ShouldBe(HttpMethod.Get);
+        verify.Uri.AbsoluteUri.ShouldBe(NoteUri);
+        verify.Headers["Accept"].ShouldBe("text/markdown");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.OK, "---\naw-create-nonce: 0123456789abcdef0123456789abcdef\ntype: task\n---\n")]
+    [InlineData(HttpStatusCode.OK, "---\ntype: task\n---\n")]
+    [InlineData(HttpStatusCode.NotFound, "")]
+    public async Task Moved_note_without_this_creates_nonce_is_already_exists(HttpStatusCode status, string body)
+    {
+        var handler = Vault(finalNote: _ => FakeObsidianHandler.Response(status, body, "text/markdown"));
+
+        var outcome = await Create(handler);
+
+        var violation = outcome.ShouldBeOfType<Outcome<WorkItemId>.Failed>().Violations.ShouldHaveSingleItem();
+        violation.Code.ShouldBe(AlreadyExists);
+        violation.Target.ShouldBe(Item.Value);
+        Writes(handler).Select(r => r.Method).ShouldBe([HttpMethod.Post, Move]);
+    }
+
+    [Fact]
+    public async Task Nonce_only_in_the_body_is_not_a_match()
+    {
+        var handler = Vault(finalNote: posted =>
+        {
+            var nonce = StampedFrontmatter().Match(posted).Groups[1].Value;
+            return FakeObsidianHandler.Response(HttpStatusCode.OK, $"---\ntype: task\n---\naw-create-nonce: {nonce}\n", "text/markdown");
+        });
+
+        var outcome = await Create(handler);
+
+        outcome.ShouldBeOfType<Outcome<WorkItemId>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(AlreadyExists);
+    }
+
+    [Fact]
+    public async Task Verify_failure_faults()
+    {
+        var handler = Vault(finalNote: _ => FakeObsidianHandler.Response(HttpStatusCode.InternalServerError));
+
+        var thrown = await Should.ThrowAsync<HttpRequestException>(() => Create(handler));
+
+        thrown.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
     }
 }

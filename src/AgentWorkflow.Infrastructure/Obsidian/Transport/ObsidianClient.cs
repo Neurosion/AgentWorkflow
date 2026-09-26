@@ -48,6 +48,7 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
 
     // POST creates an absent file with exactly this body, so the unique temp note holds the whole note;
     // MOVE without overwrite then publishes it in one step or answers 409 when the id is taken.
+    // A racing create can slip past that check, so the moved note is re-read for this create's nonce.
     public async Task<Outcome<WorkItemId>> CreateNoteAsync(WorkItemId id, string markdown, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(markdown);
@@ -58,9 +59,10 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         }
 
         await sweeper.SweepIfDueAsync(this, ct);
+        var nonce = new CreateNonce();
         var temp = TempNoteName.New(time.GetUtcNow());
         var tempUri = TempNoteUri(temp, current);
-        using (var post = new HttpRequestMessage(HttpMethod.Post, tempUri) { Content = new StringContent(markdown, Encoding.UTF8, MarkdownMediaType) })
+        using (var post = new HttpRequestMessage(HttpMethod.Post, tempUri) { Content = new StringContent(nonce.Stamp(markdown), Encoding.UTF8, MarkdownMediaType) })
         using (var posted = await SendAsync(post, current, ct))
         {
             posted.EnsureSuccessStatusCode();
@@ -88,10 +90,11 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         if (status == HttpStatusCode.Conflict)
         {
             await DiscardTempNoteAsync(temp);
-            return Outcome.Fail<WorkItemId>(new Violation(ViolationCode.AlreadyExists, $"Note for '{id}' already exists.", id.Value));
+            return AlreadyExists(id);
         }
 
-        return Outcome.Ok(id);
+        // Missing after a successful MOVE also means this create's note did not survive.
+        return await GetNoteAsync(id, ct) is Outcome<string>.Ok { Value: var note } && nonce.IsIn(note) ? Outcome.Ok(id) : AlreadyExists(id);
     }
 
     public async Task<IReadOnlyList<SearchHit>> SearchAsync(JsonNode jsonLogic, CancellationToken ct)
@@ -224,6 +227,9 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
     // Vault-relative and percent-encoded per segment: the form both URLs and the MOVE Destination header take.
     private static string VaultPath(string folder, params string[] names) =>
         string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Concat(names).Select(Uri.EscapeDataString));
+
+    private static Outcome<WorkItemId> AlreadyExists(WorkItemId id) =>
+        Outcome.Fail<WorkItemId>(new Violation(ViolationCode.AlreadyExists, $"Note for '{id}' already exists.", id.Value));
 
     private static Violation Unsafe(WorkItemId id) =>
         new(ViolationCode.Rejected, "Item id is not a safe note name.", id.Value);

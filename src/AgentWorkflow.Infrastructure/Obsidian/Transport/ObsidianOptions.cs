@@ -10,9 +10,10 @@ public sealed class ObsidianOptions
     public string NotesFolder { get; set; } = "";
 
     // Vault-relative staging folder for create (POST here, then MOVE into NotesFolder).
-    public string TempFolder { get; set; } = ".agentworkflow/tmp";
+    // Not a dot folder: Obsidian doesn't index those, so MOVE and sweep could miss the temp notes.
+    public string TempFolder { get; set; } = "_agentworkflow/tmp";
 
-    // Must outlast a create's POST→MOVE window, or a sweep can delete a temp note mid-create.
+    // Must outlast a create's POST→MOVE window (2 × Timeout), or a sweep can delete a temp note mid-create.
     public TimeSpan TempNoteMaxAge { get; set; } = TimeSpan.FromHours(1);
 
     public TimeSpan TempSweepInterval { get; set; } = TimeSpan.FromHours(1);
