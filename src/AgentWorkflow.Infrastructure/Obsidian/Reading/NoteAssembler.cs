@@ -21,6 +21,11 @@ public sealed class NoteAssembler(LegacyNoteParser legacy, ObsidianReadingOption
         var note = MarkdownNote.Parse(markdown, reading);
         var findings = new StoreFindings();
         var noted = index.ChildrenOf(id);
+        foreach (var child in index.Unreadable)
+        {
+            findings.Warn(ViolationCode.MalformedNote, $"Parent of '{child}' is unreadable; it may be a missing child of this item.", child.Value);
+        }
+
         if (note.Get(NoteKeys.Type) is { } typeNode)
         {
             var type = typeNode.NonBlank() is { } t ? new ItemTypeName(t) : Missing(findings, ViolationCode.MalformedNote, $"'{NoteKeys.Type}' is not text.", id);

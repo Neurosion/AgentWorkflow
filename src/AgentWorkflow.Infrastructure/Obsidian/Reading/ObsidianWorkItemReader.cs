@@ -103,11 +103,13 @@ public sealed class ObsidianWorkItemReader(
     private async Task<ChildIndex> ChildIndexAsync(CancellationToken ct)
     {
         var folder = obsidian.CurrentValue.NotesFolder;
-        var hits = await client.SearchAsync(JsonLogicTranslator.ParentLinks.DeepClone(), ct);
-        return new(hits
-            .Select(h => (Child: NotePaths.IdOf(h.Filename, folder), h.Result))
+        var hits = (await client.SearchAsync(JsonLogicTranslator.ParentLinks.DeepClone(), ct))
+            .Select(h => (Child: NotePaths.IdOf(h.Filename, folder), Hit: h))
             .Where(h => h.Child is not null)
-            .SelectMany(h => Links(h.Result).Select(parent => (h.Child!, parent))));
+            .ToList();
+        return new(
+            hits.Where(h => h.Hit.IsReadable).SelectMany(h => Links(h.Hit.Result).Select(parent => (h.Child!, parent))),
+            hits.Where(h => !h.Hit.IsReadable).Select(h => h.Child!));
     }
 
     // Every listed value counts: the mapper keeps extras as parent relations, so none may lose its child.

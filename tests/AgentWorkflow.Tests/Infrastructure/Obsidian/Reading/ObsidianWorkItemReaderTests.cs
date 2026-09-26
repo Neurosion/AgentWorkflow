@@ -2,6 +2,7 @@ using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
 using Shouldly;
 
 namespace AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
@@ -260,6 +261,29 @@ public class ObsidianWorkItemReaderTests
         legacy.Store.Blocking.ShouldBeEmpty();
         typed.Value.Relations.ShouldContain(new Relation(RelationKind.Child, Id("AW-US-1-T9")));
         queried.ShouldHaveSingleItem().Value.Id.ShouldBe(Id("AW-US-1-T9"));
+    }
+
+    // Unreadable parent could name any item, so every read flags that a child may be missing instead of failing.
+    [Theory]
+    [InlineData(65, 0)]
+    [InlineData(5_000, 1)]
+    [InlineData(100_000, 2)]
+    public async Task Parent_value_nested_past_the_limit_warns_instead_of_failing_reads(int depth, int seed)
+    {
+        _vault.Add("AW-US-2", Notes.Typed("story", "backlog")).Add("AW-US-2-T1", Task("AW-US-2"));
+        _vault.RawHits.Add((_vault.Path("AW-US-2-T2"), DeepJson.Nested(depth, seed)));
+        var reader = _vault.Reader();
+
+        var read = (await reader.GetAsync(Id("AW-US-2"), Ct)).ShouldNotBeNull();
+        var queried = await reader.QueryAsync(new FieldEquals<WorkItem>(WorkItemFields.Status, "backlog"), Ct).ToListAsync(Ct);
+
+        read.Value.Relations.ShouldBe([new Relation(RelationKind.Child, Id("AW-US-2-T1"))]);
+        read.Store.IsBlocking.ShouldBeFalse();
+        read.Store.Warnings.ShouldHaveSingleItem().ShouldSatisfyAllConditions(
+            v => v.Code.ShouldBe(ViolationCode.MalformedNote),
+            v => v.Target.ShouldBe("AW-US-2-T2"));
+        queried.Select(i => i.Value.Id.Value).ShouldBe(["AW-US-2", "AW-US-2-T1"], ignoreOrder: true);
+        queried.ShouldAllBe(i => i.Store.Warnings.Any(v => v.Target == "AW-US-2-T2"));
     }
 
     [Fact]

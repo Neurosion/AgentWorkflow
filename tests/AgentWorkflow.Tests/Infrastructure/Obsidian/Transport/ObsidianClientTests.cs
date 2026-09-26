@@ -203,6 +203,34 @@ public class ObsidianClientTests
         JsonNode.DeepEquals(JsonNode.Parse(request.Body), query).ShouldBeTrue();
     }
 
+    // One note's frontmatter must not fail the whole search: its hit keeps its filename, only the result is unreadable.
+    [Theory]
+    [InlineData(65, 0)]
+    [InlineData(1_000, 1)]
+    [InlineData(20_000, 2)]
+    [InlineData(100_000, 3)]
+    public async Task Search_hit_nested_past_the_limit_is_unreadable_and_the_rest_are_kept(int depth, int seed)
+    {
+        var body = $$"""[{"filename":"a.md","result":"[[X]]"},{"filename":"deep.md","result":{{DeepJson.Nested(depth, seed)}}},{"filename":"b.md","result":["[[Y]]"]}]""";
+        var handler = new FakeObsidianHandler(HttpStatusCode.OK, body);
+
+        var hits = await Client(handler).SearchAsync(new JsonObject(), TestContext.Current.CancellationToken);
+
+        hits.Select(h => (h.Filename, h.IsReadable)).ShouldBe([("a.md", true), ("deep.md", false), ("b.md", true)]);
+        hits[0].Result.GetString().ShouldBe("[[X]]");
+        hits[2].Result[0].GetString().ShouldBe("[[Y]]");
+    }
+
+    [Fact]
+    public async Task Search_hit_nested_within_the_limit_is_readable()
+    {
+        var handler = new FakeObsidianHandler(HttpStatusCode.OK, $$"""[{"filename":"a.md","result":{{DeepJson.Nested(32)}}}]""");
+
+        var hits = await Client(handler).SearchAsync(new JsonObject(), TestContext.Current.CancellationToken);
+
+        hits.ShouldHaveSingleItem().IsReadable.ShouldBeTrue();
+    }
+
     public static TheoryData<string> Operations => ["get", "note", "patch", "search"];
 
     private Task Invoke(ObsidianClient client, string operation) => operation switch

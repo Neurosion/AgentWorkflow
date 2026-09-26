@@ -109,9 +109,7 @@ public sealed partial class ObsidianClient(
         };
         using var response = await SendAsync(request, current, ct);
         response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(ct);
-        return await JsonSerializer.DeserializeAsync<List<SearchHit>>(stream, JsonSerializerOptions.Web, ct)
-            ?? throw new InvalidOperationException("Search returned null.");
+        return SearchHit.ParseAll(await response.Content.ReadAsByteArrayAsync(ct));
     }
 
     async Task<IReadOnlyList<string>> ITempNoteStore.ListTempNotesAsync(CancellationToken ct)

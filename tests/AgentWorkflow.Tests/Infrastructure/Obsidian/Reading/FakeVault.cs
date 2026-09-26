@@ -34,6 +34,9 @@ internal sealed class FakeVault
     // Search hits that aren't notes (other folders, temp notes, hostile names).
     public List<string> ExtraHits { get; } = [];
 
+    // Hits served verbatim for every query: result JSON the serializer would refuse to build.
+    public List<(string Filename, string ResultJson)> RawHits { get; } = [];
+
     public IEnumerable<RecordedRequest> Writes => Handler.Requests.Where(r => r.Method != HttpMethod.Get && !r.Uri.AbsolutePath.EndsWith("/search/", StringComparison.Ordinal));
 
     public FakeVault Add(string id, string markdown, string version = "v1") => AddPath(Path(id), markdown, version);
@@ -87,6 +90,7 @@ internal sealed class FakeVault
             .Select(n => (Filename: n.Key, Result: JsonLogic.Apply(query, PluginNote.Context(n.Key, n.Value.Markdown, yaml11: false))))
             .Where(h => JsonLogic.Truthy(h.Result))
             .Concat(ExtraHits.Select(k => (Filename: k, Result: (JsonNode?)JsonValue.Create(true))));
-        return new JsonArray([.. hits.Select(h => new JsonObject { ["filename"] = h.Filename, ["result"] = h.Result?.DeepClone() })]).ToJsonString();
+        var raw = RawHits.Select(h => $"{{\"filename\":{JsonSerializer.Serialize(h.Filename)},\"result\":{h.ResultJson}}}");
+        return $"[{string.Join(',', hits.Select(h => new JsonObject { ["filename"] = h.Filename, ["result"] = h.Result?.DeepClone() }.ToJsonString()).Concat(raw))}]";
     }
 }
