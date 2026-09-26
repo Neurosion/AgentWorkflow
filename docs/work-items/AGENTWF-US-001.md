@@ -299,7 +299,16 @@ Review children (sample; F-51, F-54)
   stays `in-review` with derived `needs-revision` true.
 - Given a review child in `changes-requested`, when its last finding
   reaches a terminal state, then that review returns to `pending` for the
-  same role by rollup; sibling reviews already `passed` stay `passed`.
+  same role by rollup, with a transition record.
+- Given re-review policy `failing-only` (or none declared), when a review
+  reopens after revision, then sibling reviews already `passed` stay
+  `passed` and are not re-claimable.
+- Given re-review policy `all`, when a review reopens after revision, then
+  every sibling review in `passed` returns to `pending` in the same
+  operation, each with a transition record, and is claimable again by its
+  own role; the story's move to `done` is rejected until all pass again.
+- Given a re-review policy value not declared by the definition schema,
+  when loaded, then load fails.
 - Given a review child with a non-terminal finding, when it is submitted
   toward `passed`, then it is rejected naming the finding.
 
@@ -2342,6 +2351,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-55** (open, user → architect, design-gap; M2 with T17): re-review
   policy is configurable per workflow (user 2026-09-26, amends F-54):
   e.g. `re-review: failing-only | all` on the reviewed type/stage.
-  `failing-only` (default) = no Domain change; `all` = a revision resets
-  passed sibling reviews (Domain reset/advance support). Architect:
-  config shape, Domain change + owning task, TPs.
+  Must be data-driven (user): no review-specific code. Domain provides a
+  generic transition effect (e.g. on trigger X, move children of types
+  [..] in state class C to state S); the workflow YAML composes it.
+  `failing-only` = no rule; `all` = a reset rule. Architect: generic
+  effect shape, load invariants, owning task (M2, with T17), TPs.
