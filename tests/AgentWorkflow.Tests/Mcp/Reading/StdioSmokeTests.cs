@@ -16,7 +16,10 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 
     private static readonly string ServerDll = Path.Combine(AppContext.BaseDirectory, "AgentWorkflow.Mcp.dll");
 
-    private readonly FakeVault _vault = new FakeVault().Add("AW-US-1", Notes.Typed("story", "backlog"));
+    private readonly FakeVault _vault = new FakeVault()
+        .Add("AW-US-1", Notes.Typed("story", "backlog"))
+        .Add("AW-US-2", Notes.Typed("story", "in-progress"))
+        .Add("AW-US-2-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-2]]\""));
     private readonly HttpListener _listener = new();
     private readonly Uri _baseAddress;
     private readonly Task _serving;
@@ -34,11 +37,26 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     {
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options("dev")), cancellationToken: Ct);
 
-        (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name).ShouldBe(ToolNames.Read, ignoreOrder: true);
+        (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name)
+            .ShouldBe([.. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision], ignoreOrder: true);
 
         var result = await client.CallToolAsync(ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" }, cancellationToken: Ct);
         result.IsError.ShouldNotBe(true);
         TestServer.Json(result).GetProperty("type").GetString().ShouldBe("story");
+    }
+
+    [Fact]
+    public async Task Claim_next_over_stdio_leases_the_ready_task_in_the_vault()
+    {
+        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options("dev")), cancellationToken: Ct);
+
+        var result = await client.CallToolAsync(ToolNames.ClaimNext, new Dictionary<string, object?> { ["role"] = "dev" }, cancellationToken: Ct);
+
+        result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
+        TestServer.Json(result).GetProperty("item").GetString().ShouldBe("AW-US-2-T1");
+        var stored = (await _vault.Reader().GetAsync(new("AW-US-2-T1"), Ct))!.Value;
+        stored.Lease!.Owner.Value.ShouldBe("dev-1");
+        stored.State.Value.ShouldBe("backlog");
     }
 
     // A settings file planted in the client's working directory (e.g. a cloned repo) must not reconfigure the server.
