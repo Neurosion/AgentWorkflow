@@ -18,6 +18,7 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
             .Concat(PositiveFailures(nameof(options.TempNoteMaxAge), options.TempNoteMaxAge))
             .Concat(PositiveFailures(nameof(options.TempSweepInterval), options.TempSweepInterval))
             .Concat(TimeoutFailures(options.Timeout))
+            .Concat(TempNoteMaxAgeFailures(options.TempNoteMaxAge, options.Timeout))
             .Concat(ThumbprintFailures(options.CertificateThumbprint))
             .ToList();
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
@@ -99,6 +100,15 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
         if (timeout <= TimeSpan.Zero || timeout > MaxTimeout)
         {
             yield return $"Timeout must be positive and at most {MaxTimeout}.";
+        }
+    }
+
+    // A temp note is aged from before its POST, and POST and MOVE each run up to Timeout.
+    private static IEnumerable<string> TempNoteMaxAgeFailures(TimeSpan maxAge, TimeSpan timeout)
+    {
+        if (timeout > TimeSpan.Zero && timeout <= MaxTimeout && maxAge <= timeout * 2)
+        {
+            yield return "TempNoteMaxAge must exceed twice Timeout (a create's POST plus MOVE).";
         }
     }
 

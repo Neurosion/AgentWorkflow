@@ -73,12 +73,12 @@ public class ObsidianOptionsValidatorTests
     {
         var options = new ObsidianOptions();
 
-        options.TempFolder.ShouldBe(".agentworkflow/tmp");
+        options.TempFolder.ShouldBe("_agentworkflow/tmp");
         options.NotesFolder.ShouldBe("");
     }
 
     [Theory]
-    [InlineData("", ".agentworkflow/tmp")]
+    [InlineData("", "_agentworkflow/tmp")]
     [InlineData("work items", "work items/tmp")]
     [InlineData("work items", "tmp")]
     [InlineData("a/b", "a/c")]
@@ -110,6 +110,17 @@ public class ObsidianOptionsValidatorTests
     [MemberData(nameof(NonPositive))]
     public void Rejected_temp_note_max_age(TimeSpan age) =>
         Validate(o => o.TempNoteMaxAge = age).Failed.ShouldBeTrue();
+
+    [Theory]
+    [InlineData(10, 10)]
+    [InlineData(10, 20)]
+    [InlineData(10, 5)]
+    public void Temp_note_max_age_within_a_create_window_is_rejected(int timeoutSeconds, int maxAgeSeconds) =>
+        Validate(o => (o.Timeout, o.TempNoteMaxAge) = (TimeSpan.FromSeconds(timeoutSeconds), TimeSpan.FromSeconds(maxAgeSeconds))).Failed.ShouldBeTrue();
+
+    [Fact]
+    public void Temp_note_max_age_beyond_a_create_window_is_accepted() =>
+        Validate(o => (o.Timeout, o.TempNoteMaxAge) = (TimeSpan.FromSeconds(10), TimeSpan.FromSeconds(20) + TimeSpan.FromTicks(1))).Succeeded.ShouldBeTrue();
 
     [Theory]
     [MemberData(nameof(NonPositive))]
