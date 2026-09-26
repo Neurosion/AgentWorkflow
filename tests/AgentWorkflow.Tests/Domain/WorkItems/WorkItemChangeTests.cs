@@ -13,6 +13,8 @@ public class WorkItemChangeTests
         ("Claim", w => w.Claim(Given.ItemLease), [typeof(LeaseSet)]),
         ("Release", w => w.Release(), [typeof(LeaseSet)]),
         ("Retitle", w => w.Retitle("Renamed"), [typeof(TitleSet)]),
+        ("Assign", w => w.Assign(Given.Role), [typeof(AssigneeSet)]),
+        ("SetPriority", w => w.SetPriority(1), [typeof(PrioritySet)]),
         ("SetScope", w => w.SetScope(new FileScope(["src/**"])), [typeof(ScopeSet)]),
         ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, new OperationId("op-1")), [typeof(TransitionAppended), typeof(StateSet)]),
         ("AppendActivity", w => w.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now), [typeof(ActivityAppended)]),
@@ -62,7 +64,7 @@ public class WorkItemChangeTests
             .Where(t => t.IsSubclassOf(typeof(WorkItemChange)))
             .Select(t => t.Name)
             .ShouldBe(
-                ["Created", "LeaseSet", "StateSet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
+                ["Created", "LeaseSet", "StateSet", "AssigneeSet", "PrioritySet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
                  "ActivityResolved", "SectionReplaced", "RelationsReplaced", "DecisionsReplaced"],
                 ignoreOrder: true);
 

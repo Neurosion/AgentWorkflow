@@ -22,6 +22,7 @@ internal sealed class DefinitionInvariants(
             .. scope.Types.SelectMany(t => new TypeInvariants(t, agentRoles).Check()),
             .. new HierarchyInvariants(scope, declaredRules, flagType, findingType).Check(),
             .. new RuleInvariants(scope, gates, advances).Check(),
+            .. new EffectInvariants(scope).Check(),
         ];
     }
 

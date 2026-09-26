@@ -72,7 +72,7 @@ public class KindTests
             "undeclared-type", "illegal-child", "hierarchy-cycle",
             "rollup-blocked", "unfired-rollup", "uncommitted-child",
             "legacy-format", "legacy-unparseable", "migration-incomplete",
-            "malformed-note", "already-exists", "not-ready", "store-unavailable",
+            "malformed-note", "already-exists", "not-ready", "store-unavailable", "uncommitted-effect", "unknown-assignee",
         ]);
     }
 

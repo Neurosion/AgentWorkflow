@@ -90,9 +90,9 @@ internal sealed class TypeInvariants
                 yield return Rejected($"Stage '{stage.State}' of {Name} lease duration must be positive.", stage.State.Value);
             }
 
-            if (stage.Role == WorkflowRoles.Rollup)
+            if (WorkflowRoles.Reserved.Contains(stage.Role))
             {
-                yield return Rejected($"Stage '{stage.State}' of {Name} may not be owned by the reserved role '{WorkflowRoles.Rollup}'.", stage.Role.Value);
+                yield return Rejected($"Stage '{stage.State}' of {Name} may not be owned by the reserved role '{stage.Role}'.", stage.Role.Value);
             }
 
             // `references` is derived from prose; the hierarchy is fixed at creation.
@@ -150,9 +150,10 @@ internal sealed class TypeInvariants
         }
 
         var fromKind = KindOf(t.From);
-        if (fromKind == StateKind.Terminal)
+        // Agents and humans never reopen finished work; only an effect may (e.g. re-review on revision).
+        if (fromKind == StateKind.Terminal && !t.IsEffectOnly)
         {
-            yield return Rejected($"Terminal state '{t.From}' of {Name} has an outgoing transition.", t.From.Value);
+            yield return Rejected($"Terminal state '{t.From}' of {Name} may be left only by a transition whose roles are exactly ['{WorkflowRoles.Effect}'].", t.From.Value);
         }
 
         var isAnswer = t.Trigger == WorkflowTriggers.Answer;

@@ -8,7 +8,7 @@ namespace AgentWorkflow.Infrastructure.Workflows;
 
 // DTO → Domain inputs. Shape and closed values are already schema-checked; only guard names and lease
 // values need the loaded context, and the Domain checks every cross-reference itself.
-internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, TimeSpan defaultLease)
+internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, JsonLogicExpressionCompiler expressions, TimeSpan defaultLease)
 {
     private readonly List<Violation> _violations = [];
 
@@ -62,11 +62,13 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
         TransitionTarget target = dto.ReturnToOrigin ? TransitionTarget.ReturnToOrigin.Instance : new TransitionTarget.State(new(Required(dto.To)));
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
+        var effects = dto.Effects.Select((e, j) => Effect(e, YamlPath.Index(YamlPath.Key(path, "effects"), j))).ToList();
         var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
         return dto.From.SelectMany<string, TransitionDefinition>(from =>
         {
             var state = new StateName(from);
-            TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) => new(state, target, new(dto.Trigger), by, when, checks);
+            TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) =>
+                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects };
 
             if (asDeclared || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
             {
@@ -83,6 +85,27 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
         target is TransitionTarget.State { Name: var name }
         && states.FirstOrDefault(s => s.Name == name) is { Kind: var kind, SatisfiesDependencies: false }
         && kind == StateKind.Terminal;
+
+    private EffectDefinition Effect(EffectDto dto, string path) =>
+        new(
+            ClosedValues<EffectTarget>.Parse(dto.Target),
+            [.. dto.Types.Select(t => new ItemTypeName(t))],
+            dto.States is { } states ? Selector(states) : null,
+            dto.Set.ToDictionary(p => new ItemField(p.Key), p => Expression(p.Value, YamlPath.Key(YamlPath.Key(path, "set"), p.Key))));
+
+    private IValueExpression Expression(JsonElement value, string path)
+    {
+        switch (expressions.Compile(JsonSerializer.SerializeToNode(value)))
+        {
+            case Outcome<IValueExpression>.Ok ok:
+                return ok.Value;
+            case Outcome<IValueExpression>.Failed failed:
+                _violations.AddRange(failed.Violations.Select(v => tree.At(path, v.Code, v.Message)));
+                return new LiteralExpression(null);
+            default:
+                throw new InvalidOperationException("Unknown outcome.");
+        }
+    }
 
     private GuardRef Guard(GuardDto dto, string path)
     {

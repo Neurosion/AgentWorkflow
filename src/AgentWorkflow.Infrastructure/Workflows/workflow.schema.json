@@ -38,6 +38,7 @@
       "enum": ["terminal", "non-terminal", "park", "satisfies-dependencies", "satisfies-siblings"]
     },
     "feedback-mode": { "enum": ["child-items", "activity-records"] },
+    "effect-target": { "enum": ["self", "children", "siblings", "parent"] },
     "selector": {
       "$comment": "A state, a list of states of one type, or {class: <state-class>}.",
       "type": ["string", "array", "object"],
@@ -92,9 +93,26 @@
           "maxProperties": 1,
           "additionalProperties": { "type": ["string", "number", "boolean"] }
         },
-        "guards": { "type": "array", "items": { "$ref": "#/$defs/guard" } }
+        "guards": { "type": "array", "items": { "$ref": "#/$defs/guard" } },
+        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } }
       },
       "oneOf": [{ "required": ["to"] }, { "required": ["return-to-origin"] }]
+    },
+    "effect": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target", "set"],
+      "properties": {
+        "target": { "$ref": "#/$defs/effect-target" },
+        "types": { "$ref": "#/$defs/names" },
+        "states": { "$ref": "#/$defs/selector" },
+        "set": {
+          "$comment": "Field -> JsonLogic expression; a scalar is a literal.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "pattern": "\\S" }
+        }
+      }
     },
     "guard": {
       "type": "object",
