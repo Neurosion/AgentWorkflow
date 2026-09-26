@@ -17,7 +17,6 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
     private const string JsonMediaType = "application/json";
     private const string MarkdownMediaType = "text/markdown";
 
-    private static readonly ViolationCode AlreadyExists = new("already-exists");
 
     public Task<Outcome<ConcurrencyToken>> GetVersionAsync(WorkItemId id, CancellationToken ct) =>
         SendToNoteAsync(id, uri => Get(uri, DocumentMapMediaType), async response =>
@@ -90,7 +89,7 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         if (status == HttpStatusCode.Conflict)
         {
             await DiscardTempNoteAsync(temp);
-            return Outcome.Fail<WorkItemId>(new Violation(AlreadyExists, $"Note for '{id}' already exists.", id.Value));
+            return Outcome.Fail<WorkItemId>(new Violation(ViolationCode.AlreadyExists, $"Note for '{id}' already exists.", id.Value));
         }
 
         return Outcome.Ok(id);
