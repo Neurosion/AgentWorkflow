@@ -53,7 +53,9 @@ public class ObsidianWorkItemWriterTests
         item.SetRelations(RelationKind.DependsOn, [Task1, new WorkItemId("AW-US-1-T4")]);
         item.AskDecision("Which store?", ["a", "b"], Dev, Now);
         item.Claim(new Lease(Dev, Now.AddHours(1)));
-        item.ApplyTransition(new StateName("done"), new RoleName("dev"), Dev, Now, new OperationId("op-9"));
+        item.SetPriority(5);
+        item.Assign(new RoleName("code-reviewer"));
+        item.ApplyTransition(new StateName("done"), new RoleName("dev"), Dev, Now, new OperationId("op-9"), new WorkItemId("AW-US-1-T1"));
     }
 
     // TP-90
@@ -66,7 +68,37 @@ public class ObsidianWorkItemWriterTests
         (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
 
         Patches().Select(Target).ShouldBe(
-            ["#AW-US-1-T2 - Build the reader/Plan", "title", "scope", "activities", "depends-on", "decisions", "lease", "transitions", "status"]);
+            ["#AW-US-1-T2 - Build the reader/Plan", "title", "scope", "priority", "assignee", "activities", "depends-on", "decisions", "lease", "transitions", "status"]);
+    }
+
+    [Fact]
+    public async Task Assignee_priority_and_record_cause_read_back()
+    {
+        var read = await Seeded();
+        ChangeEverything(read.Value);
+
+        await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
+
+        var back = await Read(Task2);
+        back.Store.ShouldBe(StoreReport.Empty);
+        back.Value.Assignee.ShouldBe(new RoleName("code-reviewer"));
+        back.Value.Priority.ShouldBe(5);
+        back.Value.Transitions.ShouldBe(read.Value.Transitions);
+        back.Value.Transitions[^1].Cause.ShouldBe(new WorkItemId("AW-US-1-T1"));
+    }
+
+    [Fact]
+    public async Task Unassign_clears_the_assignee()
+    {
+        var read = await Seeded();
+        read.Value.Assign(new RoleName("dev"));
+        await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
+        var assigned = await Read(Task2);
+
+        assigned.Value.Assign(null);
+        await _vault.Writer().SaveAsync(assigned.Value, assigned.Token, Ct);
+
+        (await Read(Task2)).Value.Assignee.ShouldBeNull();
     }
 
     // TP-91
@@ -272,7 +304,8 @@ public class ObsidianWorkItemWriterTests
     {
         var item = NewTask(Hostile);
         item.Claim(new Lease(Dev, Now));
-        item.ApplyTransition(new StateName("in-progress"), new RoleName("dev"), Dev, Now);
+        item.Assign(new RoleName("dev"));
+        item.ApplyTransition(new StateName("in-progress"), new RoleName("dev"), Dev, Now, cause: Story);
 
         await _vault.Writer().SaveAsync(item, null, Ct);
 
@@ -281,6 +314,7 @@ public class ObsidianWorkItemWriterTests
         read.Value.Lease.ShouldBe(new Lease(Dev, Now));
         read.Value.State.ShouldBe(new StateName("in-progress"));
         read.Value.Transitions.ShouldBe(item.Transitions);
+        read.Value.Assignee.ShouldBe(new RoleName("dev"));
         read.Value.Sections.Keys.ShouldBe([new SectionName("Description"), new SectionName("Plan")], ignoreOrder: true);
     }
 

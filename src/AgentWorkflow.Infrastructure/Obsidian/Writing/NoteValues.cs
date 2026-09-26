@@ -39,7 +39,8 @@ internal static class NoteValues
         (K.Role, t.Role.Value),
         (K.Actor, t.Actor.Value),
         (K.At, Time(t.At)),
-        (K.Op, t.Op?.Value)))]);
+        (K.Op, t.Op?.Value),
+        (K.Cause, t.Cause?.Value)))]);
 
     public static JsonNode Decisions(IEnumerable<Decision> decisions) => new JsonArray([.. decisions.Select(d => Entry(
         (K.Question, d.Question),

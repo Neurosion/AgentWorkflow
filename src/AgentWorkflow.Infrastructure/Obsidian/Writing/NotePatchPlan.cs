@@ -17,6 +17,8 @@ internal static class NotePatchPlan
         Section,
         Title,
         Scope,
+        Priority,
+        Assignee,
         Activities,
         Relations,
         Decisions,
@@ -45,6 +47,8 @@ internal static class NotePatchPlan
     {
         TitleSet => (Rank.Title, K.Title, item.Title),
         ScopeSet => (Rank.Scope, K.Scope, NoteValues.Scope(item.Scope)),
+        PrioritySet => (Rank.Priority, K.Priority, item.Priority),
+        AssigneeSet => (Rank.Assignee, K.Assignee, item.Assignee?.Value),
         ActivityAppended or ActivityResolved => (Rank.Activities, K.Activities, NoteValues.Activities(item.Activities)),
         RelationsReplaced r => (Rank.Relations, r.Kind.Value, NoteValues.Links(item.Relations.Where(x => x.Kind == r.Kind).Select(x => x.Target))),
         DecisionsReplaced => (Rank.Decisions, K.Decisions, NoteValues.Decisions(item.Decisions)),

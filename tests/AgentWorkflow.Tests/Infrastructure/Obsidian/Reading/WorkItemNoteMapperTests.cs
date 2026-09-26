@@ -200,6 +200,33 @@ public class WorkItemNoteMapperTests
         item.MalformedLease.ShouldBeNull();
     }
 
+    [Fact]
+    public void Assignee_is_read_as_a_role() =>
+        Map(Notes.Typed("task", "backlog", "assignee: code-reviewer")).Item.Assignee.ShouldBe(new RoleName("code-reviewer"));
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("assignee:")]
+    [InlineData("assignee: \"  \"")]
+    [InlineData("assignee: [dev]")]
+    public void Missing_or_non_text_assignee_is_unassigned_without_violation(string assignee)
+    {
+        var (item, store) = Map(Notes.Typed("task", "backlog", assignee));
+
+        item.Assignee.ShouldBeNull();
+        store.ShouldBe(StoreReport.Empty);
+    }
+
+    [Fact]
+    public void Transition_cause_is_read()
+    {
+        var (item, store) = Map(Notes.Typed("task", "done", "transitions:\n  - {from: backlog, to: done, role: effect, actor: effect, at: 2026-09-26T09:00:00Z, op: op-1, cause: \"AW-US-1-T1\"}"));
+
+        store.ShouldBe(StoreReport.Empty);
+        item.Transitions.ShouldHaveSingleItem().ShouldBe(new TransitionRecord(
+            new StateName("backlog"), new StateName("done"), new RoleName("effect"), new ActorId("effect"), Nine, new OperationId("op-1"), new WorkItemId("AW-US-1-T1")));
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("priority: high")]

@@ -14,6 +14,8 @@ public static class NoteKeys
     public const string Owner = "owner";
     public const string Expires = "expires";
     public const string Priority = "priority";
+    public const string Assignee = "assignee";
+    public const string Cause = "cause";
     public const string Scope = "scope";
     public const string Origin = "origin";
     public const string Op = "op";
@@ -46,7 +48,7 @@ public static class NoteKeys
     // Never relation lists, even when a value happens to look like a link.
     public static IReadOnlySet<string> Reserved { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        Type, Parent, Status, Title, Lease, Priority, Scope, Origin, Tags, Activities, Transitions, Decisions,
+        Type, Parent, Status, Title, Lease, Priority, Assignee, Scope, Origin, Tags, Activities, Transitions, Decisions,
         NextChild, Migration, CreateNonce.Key,
     };
 

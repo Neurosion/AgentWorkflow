@@ -37,6 +37,7 @@ internal static partial class NoteRenderer
             (K.Title, item.Title),
             (K.Lease, NoteValues.Lease(item.Lease)),
             (K.Priority, item.Priority),
+            (K.Assignee, item.Assignee?.Value),
             (K.Scope, item.Scope.IsEmpty ? null : NoteValues.Scope(item.Scope)),
             (K.Origin, NoteValues.Origin(item.Origin)),
         };
