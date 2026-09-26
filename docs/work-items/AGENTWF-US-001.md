@@ -506,7 +506,9 @@ derived:                         # story
 
 Parts
 - `ItemTypeDefinition(Name, IdSuffix?, Initial, States, Transitions, Stages,
-  DerivedRules, HasFileScope)`. `Park` = its single park state.
+  DerivedRules, HasFileScope)`. `Park` = its single park state. `Initial`
+  non-null (loaded shape); nullable only in T7's YAML DTO, where a missing
+  `initial` fails load.
 - `StateDefinition(Name, Kind, SatisfiesDependencies, SatisfiesSiblings)`.
   `Kind` stays the closed `StateKind`.
 - `TransitionDefinition`, `TransitionTarget`, `GuardRef`, `SchemaRef`,
@@ -609,8 +611,11 @@ Load invariants (`Create` returns all at once)
 
 - Every lookup goes through `def.TypeOf(item.Type)`; missing or undeclared
   type → `undeclared-type`.
-- `ItemContext(Item, Parent?, Ancestors, Children)`: pre-fetched by the use
-  case, so policy stays sync and pure. `GuardContext` carries it.
+- `ItemContext(Item, Ancestors, Children, StoreReport)`: pre-fetched by
+  the use case, so policy stays sync and pure. `Parent` = `Ancestors[0]`
+  (none → null). `StoreReport` = the item read's store warnings, surfaced
+  by `Reconcile`. `GuardContext` carries it.
+- `HierarchyOptions.MaxDepth`: default 8; bound from config at T10.
 - `Evaluate(def, ctx, actor, trigger, output, now)`: role, lease (stage
   states only), `when`, gate rules for the target (selector resolved per
   child type), then guards; accumulates. A gate miss is
@@ -618,10 +623,13 @@ Load invariants (`Create` returns all at once)
   child state + rule), or one naming `Min`.
 - `EvaluateAdvance(def, parentCtx, now) → TriggerName?`: role `rollup`,
   lease skipped; gates and guards still apply.
-- `PermittedTriggers`: unchanged semantics, type-scoped.
-- `Readiness.Check(def, stage, ctx, deps, actor, now) → Violation[]`
-  (replaces `TaskReadiness`): state = stage state; no foreign live lease;
-  parent state ∈ `ParentStates` when declared; each non-sibling
+- `PermittedTriggers(def, ctx, actor, now)`: takes `ItemContext`;
+  type-scoped; gate rules apply to transitions without `when` (a trigger
+  whose gate fails isn't listed).
+- `WorkflowPolicy.CheckReadiness(def, stage, ctx, deps, actor, now,
+  HierarchyOptions) → Violation[]` (replaces `TaskReadiness`): state =
+  stage state; no foreign live lease; parent state ∈ `ParentStates` when
+  declared (wrong state/stage/parent state → `not-ready`); each non-sibling
   `depends-on` of the item and its ancestors is at a
   `satisfies-dependencies` state of its own type; each sibling dependency
   is at a `satisfies-siblings` state (F-34); a missing dep is unmet; an
@@ -631,7 +639,9 @@ Load invariants (`Create` returns all at once)
   - Blocking: `undeclared-type`; `undeclared-state` (not in its type);
     `unreachable-state` (last `to` ≠ state; undeclared step; chain break
     `records[i].From ≠ records[i-1].To`; park/decision mismatch);
-    `illegal-child` (parent missing, pair not allowed, >1 parent value);
+    `illegal-child` (parent missing, pair not allowed, >1 parent value:
+    reader contract, T9 — `Parent` = first value, each extra value emitted
+    as a `parent` relation, which reconcile flags);
     `hierarchy-cycle` (ancestor walk revisits, or exceeds
     `HierarchyOptions.MaxDepth`); `rollup-blocked` (persisted state
     violates a gate on its type/state); `uncommitted-child` (stage origin
@@ -652,7 +662,9 @@ Load invariants (`Create` returns all at once)
   - Review stages: `outcome` + `findings`. `findings` with none, or `clean`
     with some → `schema-invalid`. Appends the review activity;
     `ChildItems` → finding children; `ActivityRecords` →
-    `Activity.Findings`.
+    `Activity.Findings`. Finding shape per mode: `ChildItems` = child-entry
+    fields minus `id` (`title`, `scope?`, `depends-on?`, `sections?`);
+    `ActivityRecords` = `{title, text}`.
   - Wire keys (`activities`, `relations`, `children`, `outcome`,
     `findings`, `kind`, `note`, `id`, `title`, `scope`, `depends-on`,
     `sections`) are consts in one `OutputKeys` (T5 review).
@@ -702,7 +714,7 @@ unchanged (AC Flags 1). Create collision → `precondition-failed`.
 1. Held: query `owner == actor` → an item in a stage state of the role →
    return it and renew (own expired, unstolen counts).
 2. Candidates per stage, definition order: query `type == T ∧ status ==
-   stage.State`; load context + deps; `Readiness.Check`.
+   stage.State`; load context + deps; `WorkflowPolicy.CheckReadiness`.
 3. Order: top-level items by own `priority`; children by parent `priority`
    (unset last), then natural child-id order.
 4. Lease the first ready one in one token-checked save; loser →
@@ -731,7 +743,8 @@ public interface IWriter<TId, TAggregate>
   id)`. `RelationTo` covers stored kinds only; `parent`/`child` →
   `not-supported`.
 - `Versioned<T>(Value, Token, StoreReport)`: adapter read annotations
-  (legacy). `ReconcileReport` moves to Primitives.
+  (legacy). `ReconcileReport` moves to Primitives. `ReconcileReport` and
+  `StoreReport` are identical → unify after T9 (T19).
 - Multi-hop (ancestors, descendants) and aggregation stay
   `not-supported`. Use cases walk parents by `GetAsync` up to `MaxDepth`
   and count children in memory.
