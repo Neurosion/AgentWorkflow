@@ -69,6 +69,19 @@ public class KindTests
             "unreachable-state", "no-file-scope", "out-of-scope",
             "path-outside-root", "no-ready-task", "dependency-unmet",
             "untracked-history", "malformed-lease",
+            "undeclared-type", "illegal-child", "hierarchy-cycle",
+            "rollup-blocked", "unfired-rollup", "uncommitted-child",
+            "legacy-format", "legacy-unparseable", "migration-incomplete",
+            "malformed-note", "already-exists",
         ]);
+    }
+
+    [Fact]
+    public void Every_kind_shares_one_IsCustom()
+    {
+        Type[] kinds = [typeof(ActivityKind), typeof(ActivityOutcome), typeof(RelationKind), typeof(ViolationCode)];
+
+        kinds.Select(k => k.GetProperty(nameof(ActivityKind.IsCustom))!.DeclaringType)
+            .Distinct().ShouldHaveSingleItem();
     }
 }

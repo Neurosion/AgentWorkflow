@@ -1,3 +1,4 @@
+using System.Reflection;
 using AgentWorkflow.Domain.Primitives;
 using AutoFixture;
 using Shouldly;
@@ -24,6 +25,8 @@ public class NameTests
         [nameof(ActivityOutcome)] = Factory.Of(v => new ActivityOutcome(v), ActivityOutcome.Create),
         [nameof(RelationKind)] = Factory.Of(v => new RelationKind(v), RelationKind.Create),
         [nameof(ViolationCode)] = Factory.Of(v => new ViolationCode(v), ViolationCode.Create),
+        [nameof(ItemTypeName)] = Factory.Of(v => new ItemTypeName(v), ItemTypeName.Create),
+        [nameof(OperationId)] = Factory.Of(v => new OperationId(v), OperationId.Create),
     };
 
     public static TheoryData<string, string?> TypesAndBlanks()
@@ -86,6 +89,15 @@ public class NameTests
     public void Different_types_with_same_value_are_not_equal()
     {
         ((object)new WorkItemId("x")).ShouldNotBe(new TaskId("x"));
+    }
+
+    [Fact]
+    public void Base_constructor_is_private_protected()
+    {
+        var ctor = typeof(NonBlankString).GetConstructor(
+            BindingFlags.Instance | BindingFlags.NonPublic, [typeof(string)]);
+
+        ctor.ShouldNotBeNull().IsFamilyAndAssembly.ShouldBeTrue();
     }
 
     private sealed record Factory(Func<string, object> New, Func<string?, (object? Value, IReadOnlyList<Violation> Violations)> Create)

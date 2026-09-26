@@ -18,15 +18,10 @@ public abstract record Outcome<T>
                 throw new ArgumentException("Failed needs at least one violation.", nameof(violations));
             }
 
-            Violations = list.AsReadOnly();
+            Violations = ValueList<Violation>.From(list);
         }
 
         public IReadOnlyList<Violation> Violations { get; }
-
-        public bool Equals(Failed? other) => other is not null && Violations.SequenceEqual(other.Violations);
-
-        public override int GetHashCode() =>
-            Violations.Aggregate(new HashCode(), (h, v) => { h.Add(v); return h; }).ToHashCode();
     }
 }
 
@@ -41,6 +36,7 @@ public static class Outcome
     // Accumulates rather than short-circuits so callers report every reason at once.
     public static Outcome<IReadOnlyList<T>> Combine<T>(IEnumerable<Outcome<T>> outcomes)
     {
+        ArgumentNullException.ThrowIfNull(outcomes);
         var values = new List<T>();
         var violations = new List<Violation>();
         foreach (var outcome in outcomes)
@@ -53,6 +49,8 @@ public static class Outcome
                 case Outcome<T>.Failed failed:
                     violations.AddRange(failed.Violations);
                     break;
+                case null:
+                    throw new ArgumentNullException(nameof(outcomes), "Outcome sequence contains null.");
             }
         }
 

@@ -1,6 +1,6 @@
 namespace AgentWorkflow.Domain.Primitives;
 
-public sealed record RelationKind : NonBlankString
+public sealed record RelationKind : KindValue
 {
     public static readonly RelationKind DependsOn = new("depends-on");
     public static readonly RelationKind Blocks = new("blocks");
@@ -12,7 +12,7 @@ public sealed record RelationKind : NonBlankString
 
     public RelationKind(string value) : base(value) { }
 
-    public bool IsCustom => !WellKnown.Contains(this);
+    private protected override IEnumerable<KindValue> Known => WellKnown;
 
     public static Outcome<RelationKind> Create(string? value) => Create(value, v => new RelationKind(v));
 }

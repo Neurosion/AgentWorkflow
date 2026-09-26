@@ -2,7 +2,7 @@ namespace AgentWorkflow.Domain.Primitives;
 
 public abstract record NonBlankString
 {
-    protected NonBlankString(string value)
+    private protected NonBlankString(string value)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(value);
         Value = value;

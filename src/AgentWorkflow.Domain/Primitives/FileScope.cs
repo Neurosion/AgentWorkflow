@@ -14,7 +14,7 @@ public sealed record FileScope
             throw new ArgumentException(string.Join(" ", violations.Select(v => v.Message)), nameof(globs));
         }
 
-        Globs = list.AsReadOnly();
+        Globs = ValueList<string>.From(list);
     }
 
     public IReadOnlyList<string> Globs { get; }
@@ -27,11 +27,6 @@ public sealed record FileScope
         var violations = Validate(list);
         return violations.Count == 0 ? Outcome.Ok(new FileScope(list)) : Outcome.Fail<FileScope>(violations);
     }
-
-    public bool Equals(FileScope? other) => other is not null && Globs.SequenceEqual(other.Globs);
-
-    public override int GetHashCode() =>
-        Globs.Aggregate(new HashCode(), (h, g) => { h.Add(g); return h; }).ToHashCode();
 
     private static List<Violation> Validate(IEnumerable<string?> globs) =>
         globs.Select(Check).OfType<Violation>().ToList();

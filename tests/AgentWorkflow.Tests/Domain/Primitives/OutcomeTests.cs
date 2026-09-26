@@ -46,6 +46,10 @@ public class OutcomeTests
     }
 
     [Fact]
+    public void Combine_rejects_null_element() =>
+        Should.Throw<ArgumentNullException>(() => Outcome.Combine([Outcome.Ok(1), null!]));
+
+    [Fact]
     public void Failed_with_zero_violations_is_not_constructible()
     {
         Should.Throw<ArgumentException>(() => Outcome.Fail<int>());

@@ -1,9 +1,9 @@
 using System.Collections;
 
-namespace AgentWorkflow.Domain.WorkItems;
+namespace AgentWorkflow.Domain.Primitives;
 
-// Records compare list members by reference; this gives entity records value equality.
-internal sealed class ValueList<T> : IReadOnlyList<T>, IEquatable<ValueList<T>>
+// Records compare list members by reference; this gives owning records value equality.
+public sealed class ValueList<T> : IReadOnlyList<T>, IEquatable<ValueList<T>>
 {
     private readonly T[] _items;
 
