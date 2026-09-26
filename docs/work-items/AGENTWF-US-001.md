@@ -2338,8 +2338,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
     [[AGENTWF-US-001-T18]], [[AGENTWF-US-001-T21]],
     [[AGENTWF-US-001-T23]]
-- **AGENTWF-US-001-T13**: File scope (item-level). status: backlog
-  (rescoped).
+- **AGENTWF-US-001-T13**: File scope (item-level). status: done (reviewed clean incl. security; case-sensitive match can over-block on case-insensitive filesystems — fail-safe).
   - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`;
     `I/FileScope/GlobMatcher`; `A/FileScope/CheckFileScope`;
     `M/`: `check_file_scope(item, path)`, `hook pre-tool-use` verb,
@@ -2465,12 +2464,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Architecture/ProcessNeutralityFitnessTests.cs`.
   - depends-on: [[AGENTWF-US-001-T20]], [[AGENTWF-US-001-T7]]
 - **AGENTWF-US-001-T23**: Obsidian mapping for assignee and effect
-  records. status: backlog.
+  records. status: done (reviewed clean incl. security).
   - `WorkItemNoteMapper`: `assignee` frontmatter, record `cause`;
     `JsonLogicTranslator` `assignee` field; capabilities.
   - scope: `I/Obsidian/Reading/**`, `T/Infrastructure/Obsidian/Reading/**`.
   - depends-on: [[AGENTWF-US-001-T20]]
-- **AGENTWF-US-001-T24**: `assign` tool (F-50). status: backlog.
+- **AGENTWF-US-001-T24**: `assign` tool (F-50). status: done (reviewed clean incl. security; assign = roles that can answer decisions).
   - `A/Enforcement/Assignment/Assign` (read, validate role, one
     token-checked save); human-only entry in the role → tools map;
     `assign` tool.
