@@ -1,7 +1,7 @@
 # Claude Code client samples
 
 Per-role wiring for the sample pipeline (`samples/kanban.workflow.yaml`).
-Read `docs/running.md` first (settings, thumbprint, build steps).
+Read `docs/user-guide.md` first (settings, thumbprint, build steps).
 
 ## Install (per project)
 
@@ -15,10 +15,9 @@ Read `docs/running.md` first (settings, thumbprint, build steps).
    --role <role> --actor <actor>` with the server's env: exit 2 blocks any
    edit outside the actor's claimed item's file scope (fail closed); set
    role/actor/paths per session, keep `timeout` above `Hook__Timeout` (10s).
-4. Each entry serves one role's tools only (read tools, `claim_next`,
-   `raise_flag`, `ask_decision`; `answer_decision` for `human`; `submit`
-   once T17 lands). Match the entry to the agent/session acting as that
-   role.
+4. Each entry serves one role's tools only (derived from the definition;
+   list: `docs/user-guide.md#roles-and-tools`). Match the entry to the
+   agent/session acting as that role.
 
 ## Per-role subagent scoping — F-10 unverified
 
