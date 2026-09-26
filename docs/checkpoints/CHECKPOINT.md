@@ -1,6 +1,6 @@
 # Checkpoint — AGENTWF-US-001 (2026-09-26, end of cloud budget)
 
-Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 skipped
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2893 tests, 0 failed, 1 skipped
 (on-disk casing test needs a case-insensitive filesystem).
 
 ## Built
@@ -10,19 +10,24 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 ski
   data-driven transition effects (T20–T22), assignment (T23/T24), file-scope hook
   (T13), client samples (T14), reliability pass (uncommitted-effect warning,
   partial-write/race tests), reporting (`workflow_state`, `get_workflow` json|mermaid,
-  F-59), integration tests (T15), report unify (T19), file-scope on-disk casing.
-- Setup: `docs/running.md`, `samples/claude-code/` (mcp.json, settings.json with vault
-  deny + PreToolUse hook, README with live checks).
+  F-59), integration tests (T15), report unify (T19), file-scope on-disk casing,
+  `workflow_state` per-move blockers/requires.
+- Docs: `README.md`, `docs/user-guide.md` (setup, YAML, ops), `docs/agent-instructions.md`,
+  `docs/dev-guide.md`; `samples/claude-code/` (mcp.json, settings.json with vault deny +
+  PreToolUse hook, README with live checks).
 
 ## Before real use
 
 - Run the F-9 live checks on a scratch vault (samples/claude-code/README.md).
 - F-10 unverified: use one Claude Code session per role.
 - Existing (legacy-format) notes are read-only until T16.
+- Human-only triggers out of stage states (sample: finding `wont-fix`, story `cancelled`
+  from backlog/defined/architected) fail `lease-held`: submit there needs a lease.
+- No tool returns a pending decision's question; read it in the note.
 
 ## Deferred
 
-- T16 legacy migration + F-49; custom fields; `check-vault` live-check command.
+- T16 legacy migration + F-49; custom fields; `check-vault` live-check command (F-9).
 
 ## Process
 
