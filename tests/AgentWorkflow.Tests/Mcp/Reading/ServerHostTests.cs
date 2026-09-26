@@ -1,4 +1,7 @@
 using AgentWorkflow.Mcp.Composition;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 using Shouldly;
 
 namespace AgentWorkflow.Tests.Mcp.Reading;
@@ -25,5 +28,22 @@ public class ServerHostTests
         {
             File.Delete(settings);
         }
+    }
+
+    // The host starts hosted services one by one in registration order: the definition, role and actor are
+    // in place (or the host has failed) before the stdio transport reads its first request.
+    [Theory]
+    [InlineData]
+    [InlineData("--servicesStartConcurrently", "true")]
+    public void Session_startup_finishes_before_the_transport_starts(params string[] extra)
+    {
+        using var host = ServerHost.CreateBuilder(["--role", "dev", "--actor", "dev-1", .. extra]).Build();
+
+        host.Services.GetRequiredService<IOptions<HostOptions>>().Value.ServicesStartConcurrently.ShouldBeFalse();
+        var hosted = host.Services.GetServices<IHostedService>().Select(s => s.GetType()).ToList();
+        var startup = hosted.FindIndex(t => t.Name == "SessionStartup");
+        var transport = hosted.FindIndex(t => t.Namespace?.StartsWith("ModelContextProtocol", StringComparison.Ordinal) == true);
+        startup.ShouldBeGreaterThanOrEqualTo(0);
+        transport.ShouldBeGreaterThan(startup);
     }
 }

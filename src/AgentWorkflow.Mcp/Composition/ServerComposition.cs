@@ -47,6 +47,9 @@ public static class ServerComposition
         services.AddSingleton<IActorContext>(sp => sp.GetRequiredService<ActorContext>());
         services.AddHostedService<SessionStartup>();
 
+        // Sequential start is what keeps SessionStartup ahead of the transport; config (servicesStartConcurrently) must not undo it.
+        services.Configure<HostOptions>(o => o.ServicesStartConcurrently = false);
+
         services.AddSingleton<ItemContextLoader>();
         services.AddSingleton<GetWorkItem>();
         services.AddSingleton<QueryWorkItems>();
