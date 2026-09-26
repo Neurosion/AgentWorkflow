@@ -1,6 +1,6 @@
 # Checkpoint — AGENTWF-US-001 (2026-09-26)
 
-Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2554 tests, 0 failed.
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2744 tests, 0 failed (94f87fc+).
 
 ## State
 
@@ -12,7 +12,11 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2554 tests, 0 failed.
   extends T11/T12/T17. Decisions F-58. Pending: BA aligns effect ACs with the `effect`
   transition requirement; qa adds/amends TPs (TP-360/361 + list under "F-56 / F-50").
 - Small follow-ups: F-57 sample `done` gate ignores abandoned reviews (T7 config).
-- **Lean plan active** (spec › Lean plan): T18 → T11 → T12 ∥ T17 (no effects) → T14.
+- **Lean plan built:** T11 writer, T18 ids, T12 claim/flags/decisions, T20–T22 effects,
+  T17 submit+rollups+effects, T14 client samples. T17 lean review pending.
+  Deferred: T23/T24 assignment (+ TransitionRecord.Cause persistence), reconcile
+  effect warnings, T13, T15, T16/F-49 legacy, T19, Mermaid/reporting.
+  **Before real use: run F-9 live checks on a scratch vault** (samples/claude-code/README.md).
 - Next: T10 re-review → BA/qa spec sync → M2 build: T18, T20 → T21 ∥ T22 → T11 (F-9
   live check, local) → T12 ∥ T17 → T23/T24.
 - M3: T13, T14 (F-10), T15. Deferred to end: Mermaid export, describe_position /

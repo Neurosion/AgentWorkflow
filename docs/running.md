@@ -1,6 +1,6 @@
 # Running against a real vault
 
-Read-only server (M1). One server entry per role.
+Workflow server: reads plus enforced writes (claim, submit, flags, decisions). One server entry per role. Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault before pointing it at a real one.
 
 ## Settings
 
@@ -64,7 +64,7 @@ Build once (`dotnet build src/AgentWorkflow.Mcp -c Release`), then point each en
 }
 ```
 
-Sample roles: `business-analyst`, `architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`, `human`. Each lists only its permitted tools; this build serves the read tools (`get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`).
+Sample roles: `business-analyst`, `architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`, `human`. Each lists only its permitted tools; tools: read (`get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`) for every role; `claim_next`, `raise_flag`, `ask_decision` for agent roles; `answer_decision` for `human`; `submit` for any role with a legal move. `submit` takes an optional `trigger`; without it the server infers the move only when unambiguous, else `ambiguous-transition`.
 
 ## Claude Code samples
 
