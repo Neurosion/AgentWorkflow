@@ -300,14 +300,15 @@ Review children (sample; F-51, F-54, F-55)
 - Given a review child in `changes-requested`, when its last finding
   reaches a terminal state, then that review returns to `pending` for the
   same role by rollup, with a transition record.
-- Given re-review policy `failing-only` (or none declared), when a review
-  reopens after revision, then sibling reviews already `passed` stay
-  `passed` and are not re-claimable.
-- Given re-review policy `all`, when a review reopens after revision, then
-  every sibling review in `passed` returns to `pending` in the same
-  operation, each with a transition record, and is claimable again by its
-  own role; the story's move to `done` is rejected until all pass again.
-- Given a re-review policy value not declared by the definition schema,
+- Given a definition that declares no reset rule on the revision trigger
+  (sample: `findings-resolved`), when a review reopens, then only that
+  review returns to `pending`; sibling reviews in `passed` stay `passed`.
+- Given a definition that declares a reset rule (trigger, child types,
+  from-states, target state) on the revision trigger, when that trigger
+  fires, then every sibling of the declared types in a from-state moves to
+  the rule's target state in the same operation, each with a transition
+  record, and is claimable again by its own role.
+- Given a reset rule referencing an undeclared trigger, type or state,
   when loaded, then load fails.
 - Given a review child with a non-terminal finding, when it is submitted
   toward `passed`, then it is rejected naming the finding.
