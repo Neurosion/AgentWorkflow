@@ -25,12 +25,6 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2893 tests, 0 failed, 1 ski
   from backlog/defined/architected) fail `lease-held`: submit there needs a lease.
 - No tool returns a pending decision's question; read it in the note.
 
-## In flight at session end
-
-- Docs pass (may be lost): clean stale docs (src/AgentWorkflow.Mcp/README.md, .mcp/server.json,
-  CLAUDE.md), write README.md, docs/user-guide.md, docs/dev-guide.md,
-  docs/agent-instructions.md (AI usage guidance + paste-ready block). Re-run if absent.
-
 ## Deferred
 
 - T16 legacy migration + F-49; custom fields; `check-vault` live-check command (F-9).
