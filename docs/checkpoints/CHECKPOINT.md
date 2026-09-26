@@ -1,6 +1,6 @@
 # Checkpoint — AGENTWF-US-001 (2026-09-26, end of cloud budget)
 
-Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 skipped
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2893 tests, 0 failed, 1 skipped
 (on-disk casing test needs a case-insensitive filesystem).
 
 ## Built
@@ -19,6 +19,12 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 ski
 - Run the F-9 live checks on a scratch vault (samples/claude-code/README.md).
 - F-10 unverified: use one Claude Code session per role.
 - Existing (legacy-format) notes are read-only until T16.
+
+## In flight at session end
+
+- Docs pass (may be lost): clean stale docs (src/AgentWorkflow.Mcp/README.md, .mcp/server.json,
+  CLAUDE.md), write README.md, docs/user-guide.md, docs/dev-guide.md,
+  docs/agent-instructions.md (AI usage guidance + paste-ready block). Re-run if absent.
 
 ## Deferred
 
