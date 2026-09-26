@@ -18,6 +18,16 @@ public sealed class WorkflowOptionsValidator : IValidateOptions<WorkflowOptions>
             failures.Add("DefaultLeaseDuration must be positive.");
         }
 
+        if (options.MaxDefinitionLength <= 0)
+        {
+            failures.Add("MaxDefinitionLength must be positive.");
+        }
+
+        if (options.MaxDefinitionDepth <= 0)
+        {
+            failures.Add("MaxDefinitionDepth must be positive.");
+        }
+
         return failures.Count == 0 ? ValidateOptionsResult.Success : ValidateOptionsResult.Fail(failures);
     }
 }

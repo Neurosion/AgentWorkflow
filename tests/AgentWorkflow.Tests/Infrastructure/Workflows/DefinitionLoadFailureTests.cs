@@ -84,6 +84,46 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     public void Malformed_yaml_fails_load_without_a_partial_definition(string yaml, string message) =>
         Failures(Parse(yaml)).ShouldContain(v => v.Code == ViolationCode.SchemaInvalid && v.Message.Contains(message));
 
+    // Pre-scan before YamlDotNet's recursive loader: nesting, size and complex keys can't overflow the stack.
+    [Theory]
+    [InlineData(40, "nested deeper than")]
+    [InlineData(0, "key that is not plain text")]
+    public void Hostile_yaml_shape_fails_load(int depth, string message)
+    {
+        var yaml = depth > 0 ? $"id: {new string('[', depth)}{new string(']', depth)}\n" : "? [a]\n: b\n";
+
+        Failures(Parse(yaml)).ShouldHaveSingleItem().Message.ShouldContain(message);
+    }
+
+    [Fact]
+    public void Oversized_definition_fails_load() =>
+        Failures(Reader(maxLength: 10).Parse(Minimal, _dir)).ShouldHaveSingleItem().Message.ShouldContain("longer than 10");
+
+    // Nesting the pre-scan allows can still exceed the JSON conversion's own depth limit.
+    [Fact]
+    public void Nesting_past_the_json_depth_limit_fails_load()
+    {
+        var yaml = $"id: {new string('[', 100)}{new string(']', 100)}\n";
+
+        Failures(Reader(maxDepth: 1000).Parse(yaml, _dir)).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.SchemaInvalid);
+    }
+
+    [Theory]
+    [InlineData("../out.json")]
+    [InlineData("sub/../../out.json")]
+    [InlineData("ABSOLUTE")]
+    public void Output_schema_outside_the_definitions_folder_fails_load(string reference)
+    {
+        var inner = Directory.CreateDirectory(Path.Combine(_dir, "defs")).FullName;
+        var outside = Path.Combine(_dir, "out.json");
+        File.WriteAllText(outside, """{"type": "object"}""");
+        var yaml = Mutate(Minimal, "{state: open, role: dev}", $"{{state: open, role: dev, output-schema: '{(reference == "ABSOLUTE" ? outside : reference)}'}}");
+
+        var violation = Failures(Parse(yaml, inner)).ShouldHaveSingleItem();
+        violation.Target.ShouldBe("types.story.stages[0].output-schema");
+        violation.Message.ShouldContain("outside");
+    }
+
     private static readonly (string Code, string From, string To)[] Broken =
     [
         ("illegal-child", "  - {parent: \"*\", child: flag}", "  - {parent: story, child: flag}\n  - {parent: task, child: flag}\n  - {parent: finding, child: flag}"),

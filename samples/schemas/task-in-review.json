@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "task in-review: code-reviewer output, findings as activity records",
+  "title": "task in-review: code- or security-reviewer output, findings as activity records",
   "type": "object",
   "additionalProperties": false,
   "required": ["outcome", "findings"],

@@ -4,7 +4,7 @@ using Json.Schema;
 
 namespace AgentWorkflow.Infrastructure.Workflows;
 
-// Stage output against the stage's JSON Schema; the loader attaches it to every transition leaving that stage.
+// Stage output against the stage's JSON Schema; the loader attaches it to the stage role's transitions leaving that stage.
 public sealed class OutputSchemaGuard(JsonSchema schema) : IGuard
 {
     public const string GuardName = "output-schema";

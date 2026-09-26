@@ -46,13 +46,16 @@ internal static class WorkflowYaml
           - {parent: "*", child: flag}
         """;
 
-    public static YamlWorkflowDefinitionReader Reader(string? path = null, TimeSpan? lease = null)
+    public static YamlWorkflowDefinitionReader Reader(string? path = null, TimeSpan? lease = null, int? maxLength = null, int? maxDepth = null)
     {
+        var defaults = new WorkflowOptions();
         var options = Substitute.For<IOptionsMonitor<WorkflowOptions>>();
         options.CurrentValue.Returns(new WorkflowOptions
         {
             Path = path ?? SamplePath,
             DefaultLeaseDuration = lease ?? TimeSpan.FromHours(1),
+            MaxDefinitionLength = maxLength ?? defaults.MaxDefinitionLength,
+            MaxDefinitionDepth = maxDepth ?? defaults.MaxDefinitionDepth,
         });
         return new YamlWorkflowDefinitionReader(options);
     }

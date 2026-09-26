@@ -101,14 +101,44 @@ public class SampleDefinitionTests
     [InlineData("verified")]
     public void Story_transition_to_an_undeclared_state_fails_load(string target)
     {
-        var yaml = Mutate(SampleText, "to: done, trigger: approved, roles: code-reviewer,\n         when: {outcome: clean}}\n      - {from: in-review, to: in-progress",
-            $"to: {target}, trigger: approved, roles: code-reviewer,\n         when: {{outcome: clean}}}}\n      - {{from: in-review, to: in-progress");
+        var yaml = Mutate(SampleText, "to: done, trigger: approved, roles: human}", $"to: {target}, trigger: approved, roles: human}}");
 
         var violation = Failures(Parse(yaml)).ShouldHaveSingleItem();
         violation.Code.ShouldBe(ViolationCode.UndeclaredState);
         violation.Target.ShouldBe(target);
         violation.Message.ShouldContain("'story'");
     }
+
+    // .agents/pipeline.md status ownership.
+    [Fact]
+    public void Story_follows_pipeline_status_ownership()
+    {
+        var story = TypeOf("story");
+        RolesOf(story, "started").ShouldBe([new RoleName("dev")]);
+        RolesOf(story, "approved").ShouldBe([Human]);
+        RolesOf(story, "review-passed").ShouldBe(Reviewers, ignoreOrder: true);
+        RolesOf(story, "changes-requested").ShouldBe(Reviewers, ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData("story")]
+    [InlineData("task")]
+    public void Any_role_may_obsolete_from_any_open_state(string type)
+    {
+        var roles = Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Roles).Where(r => r != WorkflowRoles.Rollup).ToHashSet();
+        var def = TypeOf(type);
+
+        foreach (var state in def.States.Where(s => s.Kind == StateKind.Normal))
+        {
+            def.Transitions.Where(t => t.From == state.Name && t.Trigger == new TriggerName("obsoleted"))
+                .SelectMany(t => t.Roles).ShouldBe(roles, ignoreOrder: true, customMessage: state.Name.Value);
+        }
+    }
+
+    private static readonly RoleName[] Reviewers = [new("code-reviewer"), new("security-reviewer")];
+
+    private static IEnumerable<RoleName> RolesOf(ItemTypeDefinition type, string trigger) =>
+        type.Transitions.Where(t => t.Trigger == new TriggerName(trigger)).SelectMany(t => t.Roles).Distinct();
 
     // TP-59
     [Fact]

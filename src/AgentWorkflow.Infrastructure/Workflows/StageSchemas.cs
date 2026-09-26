@@ -16,6 +16,8 @@ internal static class StageSchemas
         var byFile = new Dictionary<string, JsonSchema>(StringComparer.Ordinal);
         var schemas = new Dictionary<SchemaRef, JsonSchema>();
         var violations = new List<Violation>();
+        var full = Path.GetFullPath(baseDirectory);
+        var root = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
         foreach (var (typeName, type) in dto.Types)
         {
             var stages = YamlPath.Key(YamlPath.Key("types", typeName), "stages");
@@ -26,7 +28,14 @@ internal static class StageSchemas
                     continue;
                 }
 
-                var file = Path.GetFullPath(Path.Combine(baseDirectory, reference));
+                var path = YamlPath.Key(YamlPath.Index(stages, i), "output-schema");
+                var file = Path.GetFullPath(Path.Combine(root, reference));
+                if (Path.IsPathRooted(reference) || !file.StartsWith(root, StringComparison.Ordinal))
+                {
+                    violations.Add(tree.At(path, ViolationCode.Rejected, $"Output schema '{reference}' is outside the definitions folder."));
+                    continue;
+                }
+
                 if (!byFile.TryGetValue(file, out var schema))
                 {
                     try
@@ -35,7 +44,6 @@ internal static class StageSchemas
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or JsonSchemaException)
                     {
-                        var path = YamlPath.Key(YamlPath.Index(stages, i), "output-schema");
                         violations.Add(tree.At(path, ViolationCode.Rejected, $"Output schema '{reference}' ({file}) can't be loaded: {ex.Message}"));
                         continue;
                     }

@@ -21,7 +21,8 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
     public Outcome<LoadedWorkflow> Parse(string yaml, string baseDirectory)
     {
         ArgumentNullException.ThrowIfNull(yaml);
-        var parsed = YamlTree.Parse(yaml);
+        var current = options.CurrentValue;
+        var parsed = YamlTree.Parse(yaml, current.MaxDefinitionLength, current.MaxDefinitionDepth);
         if (parsed is Outcome<YamlTree>.Failed malformed)
         {
             return Outcome.Fail<LoadedWorkflow>(malformed.Violations);
@@ -38,7 +39,7 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
             ?? throw new InvalidOperationException("The definition root deserialized to null.");
         var (schemas, schemaViolations) = StageSchemas.Compile(dto, tree, baseDirectory);
         var guards = new GuardResolver(schemas);
-        var mapped = new DefinitionMapper(tree, guards, options.CurrentValue.DefaultLeaseDuration).Map(dto);
+        var mapped = new DefinitionMapper(tree, guards, current.DefaultLeaseDuration).Map(dto);
 
         return (schemaViolations, mapped) switch
         {
