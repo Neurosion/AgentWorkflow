@@ -1101,9 +1101,30 @@ F-45 — qa to add / amend Test Plan lines
 - [T15] per T15 F-45 bullet. Drop any line expecting reconcile to flag an
   overwritten note (no nonce reconcile check).
 
+T5 decisions — qa to add / amend Test Plan lines
+- [T5] amend TP-37: via `WorkflowPolicy.CheckReadiness`; wrong state,
+  wrong stage, parent state ∉ `ParentStates`, missing parent → `not-ready`.
+- [T5] amend TP-41: `PermittedTriggers` takes `ItemContext`; a gated
+  transition without `when` whose gate fails isn't listed; passes → listed.
+- [T5] amend TP-235: `>1 parent value` = `Parent` + extra `parent`
+  relation(s) in the `ItemContext`; `MaxDepth` default 8.
+- [T5] add: `ItemContext.Parent` = `Ancestors[0]`, null when empty;
+  reconcile warnings include `ctx.StoreReport`.
+- [T5] add: review findings shape per mode: `ChildItems` entry with `id`
+  → `schema-invalid`; `ActivityRecords` entry missing `title`/`text` →
+  `schema-invalid`.
+- [T2/T5] amend TP-06: `not-ready` in the new codes.
+- [T7] add: YAML type without `initial` → load fails; loaded
+  `ItemTypeDefinition.Initial` never null.
+- [T9] add: note with 2+ parent values → `Parent` = first, each extra a
+  `parent` relation (not dropped); reconcile → `illegal-child` (TP-235).
+- [T10] amend TP-89: `MaxDepth` bound from config (default 8), validated.
+- [T19] add: one report type; `Versioned<T>.StoreReport` and
+  `Reconcile` output share it; TP-08/TP-43 still pass.
+
 ### Parallelism
 
-T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
+T9 → T19. T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
 so every commit builds). T3 → T6. T8 reopen is independent.
 {T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11, T18} → T16 (F-47).
 {T5, T7, T9} → T10. {T5, T9, T10, T11} → T18 → T12 ∥ T17. T10 → T13.
@@ -1680,6 +1701,13 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - Review carry-over (T4 review): `Reconciliation.cs` builds its own
     `undeclared-type` violation (target = item id) instead of reusing
     `TypeOf`'s (target = type name) — reuse one.
+  - T5 decisions: `WorkflowPolicy.CheckReadiness(.., HierarchyOptions)`;
+    `HierarchyOptions.MaxDepth` default 8; `ItemContext(Item, Ancestors,
+    Children, StoreReport)`, `Parent` = `Ancestors[0]`; readiness failures
+    → new code `not-ready` (adds `D/Primitives/ViolationCode.cs` to
+    scope); `PermittedTriggers(ctx)` applies gates to transitions without
+    `when`; `ItemTypeDefinition.Initial` non-null; finding shape per
+    feedback mode (Technical Direction › Policy).
 - **AGENTWF-US-001-T6**: Persistence ports. status: done (Rev 6 rework reviewed clean).
   - `IWriter.SaveAsync` `expected` nullable (create); `WorkItemFields.Type`,
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
@@ -1727,6 +1755,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     directly in `NotesFolder` (incl. `TempFolder`) dropped. Mapper
     accepts and ignores `next-child`, `migration`, `aw-create-nonce`
     (F-45).
+  - Multiple parent values: `Parent` = first; each extra emitted as a
+    `parent` relation (reconcile → `illegal-child`, TP-235). Never drop.
   - Legacy read: `LegacyNoteParser`, `LegacyReadingOptions`
     (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, link
     bullets (F-40), query merge, store warnings.
@@ -1742,6 +1772,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - `M/`: `ActorContext`, read tools (type/parent/children, parent
     projection), ListTools/CallTool filters, `Outcome` → tool-result
     mapper, DI composition (`HttpClient.Timeout = InfiniteTimeSpan`, F-26).
+  - Bind `HierarchyOptions` (`MaxDepth`, default 8) from config +
+    validation.
   - scope: `A/*.cs`, `A/Reading/**`, `A/Context/**`, `M/*.cs`,
     `M/Tools/Reading/**`, `M/Composition/**`, `T/Application/Reading/**`,
     `T/Application/Context/**`, `T/Mcp/Reading/**`.
@@ -1837,6 +1869,15 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Application/Ids/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T9]],
     [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
+- **AGENTWF-US-001-T19**: Unify `ReconcileReport` and `StoreReport`
+  (identical shapes; DRY). status: backlog.
+  - One type in `D/Primitives`; `Versioned<T>`, `ItemContext`,
+    `Reconcile` and the T9 reader use it.
+  - scope: `D/Primitives/**`, `D/Policy/**`, `I/Obsidian/Reading/**`,
+    `I/Obsidian/Legacy/Parsing/**`, `T/Domain/**`,
+    `T/Infrastructure/Obsidian/Reading/**`,
+    `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
+  - depends-on: [[AGENTWF-US-001-T9]]
 
 ## Flags
 
