@@ -1,0 +1,163 @@
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using Shouldly;
+using static AgentWorkflow.Tests.Domain.Policy.Kanban;
+
+namespace AgentWorkflow.Tests.Domain.Policy;
+
+public class ReconcileTests
+{
+    private static readonly TransitionRecord[] ToInProgress = [Moved(Backlog, Architected), Moved(Architected, InProgress)];
+    private static readonly Decision Pending = new("Which?", ["a"], DevActor.Id, Now);
+    private static readonly Decision Answered = Pending with { Answer = "a", AnsweredBy = HumanActor.Id, AnsweredAt = Now };
+
+    private readonly WorkflowPolicy _policy = new(new TestGuards());
+
+    private ReconcileReport Reconcile(WorkItem item) => _policy.Reconcile(Definition(), new ItemContext(item));
+
+    private static (ViolationCode Code, string? Target)[] Pairs(IEnumerable<Violation> violations) =>
+        violations.Select(v => (v.Code, v.Target)).ToArray();
+
+    // TP-35
+    [Fact]
+    public void Consistent_item_is_clean_and_unchanged()
+    {
+        var item = Item(InProgress, transitions: ToInProgress);
+
+        var report = Reconcile(item);
+
+        report.Blocking.ShouldBeEmpty();
+        report.Warnings.ShouldBeEmpty();
+        report.IsBlocking.ShouldBeFalse();
+        item.PendingChanges.ShouldBeEmpty();
+    }
+
+    // TP-35
+    [Fact]
+    public void Undeclared_item_state_blocks()
+    {
+        var report = Reconcile(Item(new("reviewed"), transitions: [Moved(Backlog, new("reviewed"))]));
+
+        Pairs(report.Blocking).ShouldContain((ViolationCode.UndeclaredState, "AGENTWF-US-001"));
+        report.IsBlocking.ShouldBeTrue();
+    }
+
+    // TP-35: torn write (transition appended, status not).
+    [Fact]
+    public void Last_transition_not_matching_state_blocks()
+    {
+        var report = Reconcile(Item(Architected, transitions: ToInProgress));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
+    }
+
+    // TP-35
+    [Fact]
+    public void Illegal_history_step_blocks()
+    {
+        var report = Reconcile(Item(Done, transitions: [Moved(Backlog, Architected), Moved(Architected, Done)]));
+
+        var violation = report.Blocking.ShouldHaveSingleItem();
+        violation.Code.ShouldBe(ViolationCode.UnreachableState);
+        violation.Message.ShouldContain("architected -> done");
+    }
+
+    [Fact]
+    public void Park_and_answer_history_is_legal()
+    {
+        var report = Reconcile(Item(
+            InProgress,
+            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InProgress)],
+            decisions: [Answered]));
+
+        report.Blocking.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Answer_to_other_than_origin_blocks()
+    {
+        var report = Reconcile(Item(
+            InReview,
+            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InReview)],
+            decisions: [Answered]));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
+    }
+
+    [Fact]
+    public void Undeclared_type_blocks_and_keeps_lease_warnings()
+    {
+        var report = Reconcile(Item(Backlog, malformedLease: "owner: ?", type: new ItemTypeName("epic")));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
+        Pairs(report.Warnings).ShouldBe([(ViolationCode.MalformedLease, "AGENTWF-US-001")]);
+    }
+
+    [Fact]
+    public void State_is_checked_against_the_items_own_type()
+    {
+        var report = Reconcile(Item(Backlog, type: FlagType));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredState, "AGENTWF-US-001")]);
+    }
+
+    [Fact]
+    public void Pending_decision_on_stageless_type_blocks()
+    {
+        var report = Reconcile(Item(Open, decisions: [Pending], type: FlagType));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
+    }
+
+    // TP-43
+    public static TheoryData<string, Decision[]> DecisionMismatches() => new()
+    {
+        { "awaiting-human", [Answered] },
+        { "awaiting-human", [] },
+        { "in-progress", [Pending] },
+    };
+
+    [Theory]
+    [MemberData(nameof(DecisionMismatches))]
+    public void Park_and_decisions_must_agree(string state, Decision[] decisions)
+    {
+        var stateName = new StateName(state);
+        var history = stateName == Parked ? [.. ToInProgress, Moved(InProgress, Parked)] : ToInProgress;
+
+        var report = Reconcile(Item(stateName, transitions: history, decisions: decisions));
+
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
+    }
+
+    // TP-43
+    [Fact]
+    public void Empty_history_at_initial_is_clean()
+    {
+        var report = Reconcile(Item(Backlog));
+
+        report.Blocking.ShouldBeEmpty();
+        report.Warnings.ShouldBeEmpty();
+    }
+
+    // TP-43
+    [Fact]
+    public void Empty_history_elsewhere_warns_only()
+    {
+        var report = Reconcile(Item(InProgress));
+
+        report.Blocking.ShouldBeEmpty();
+        Pairs(report.Warnings).ShouldBe([(ViolationCode.UntrackedHistory, "AGENTWF-US-001")]);
+        report.IsBlocking.ShouldBeFalse();
+    }
+
+    // TP-43
+    [Fact]
+    public void Malformed_leases_warn_only()
+    {
+        var report = Reconcile(Item(Backlog, malformedLease: "owner: ?"));
+
+        report.Blocking.ShouldBeEmpty();
+        Pairs(report.Warnings).ShouldBe([(ViolationCode.MalformedLease, "AGENTWF-US-001")]);
+    }
+}

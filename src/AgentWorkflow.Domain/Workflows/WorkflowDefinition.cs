@@ -1,0 +1,93 @@
+using AgentWorkflow.Domain.Primitives;
+
+namespace AgentWorkflow.Domain.Workflows;
+
+// Type registry: per-type state machines, parent→child pairs, rollups. Code names no type; the definition does.
+public sealed class WorkflowDefinition
+{
+    private readonly DefinitionScope _scope;
+
+    private WorkflowDefinition(
+        WorkflowId id,
+        DefinitionScope scope,
+        ItemTypeName flagType,
+        ItemTypeName? findingType,
+        IReadOnlyList<GateRule> gates,
+        IReadOnlyList<AdvanceRule> advances)
+    {
+        Id = id;
+        _scope = scope;
+        FlagType = flagType;
+        FindingType = findingType;
+        Gates = gates;
+        Advances = advances;
+    }
+
+    public WorkflowId Id { get; }
+
+    public IReadOnlyList<ItemTypeDefinition> Types => _scope.Types;
+
+    public ItemTypeName FlagType { get; }
+
+    // Default feedback type for review stages without an explicit mode.
+    public ItemTypeName? FindingType { get; }
+
+    // `*` parents already expanded.
+    public IReadOnlyList<ChildRule> ChildRules => _scope.ChildRules;
+
+    public IReadOnlyList<GateRule> Gates { get; }
+
+    public IReadOnlyList<AdvanceRule> Advances { get; }
+
+    public static Outcome<WorkflowDefinition> Create(
+        WorkflowId id,
+        IEnumerable<ItemTypeDefinition> types,
+        ItemTypeName? flagType,
+        ItemTypeName? findingType,
+        IEnumerable<ChildRule> children,
+        IEnumerable<GateRule> gates,
+        IEnumerable<AdvanceRule> advances)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        var typeList = types.ToList().AsReadOnly();
+        var ruleList = children.ToList().AsReadOnly();
+        var gateList = gates.ToList().AsReadOnly();
+        var advanceList = advances.ToList().AsReadOnly();
+
+        var violations = new DefinitionInvariants(
+            new DefinitionScope(typeList, ruleList), ruleList, flagType, findingType, gateList, advanceList).Check();
+        if (violations.Count > 0)
+        {
+            return Outcome.Fail<WorkflowDefinition>(violations);
+        }
+
+        var loaded = typeList.Select(t => Load(t, findingType)).ToList().AsReadOnly();
+        return Outcome.Ok(new WorkflowDefinition(
+            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList));
+    }
+
+    public Outcome<ItemTypeDefinition> TypeOf(ItemTypeName? type) =>
+        _scope.Find(type) is { } found
+            ? Outcome.Ok(found)
+            : Outcome.Fail<ItemTypeDefinition>(new Violation(
+                ViolationCode.UndeclaredType, $"Type '{type?.Value ?? "(none)"}' is not declared.", type?.Value));
+
+    public bool IsAllowedChild(ItemTypeName parent, ItemTypeName child) => _scope.IsAllowed(parent, child);
+
+    private static ItemTypeDefinition Load(ItemTypeDefinition type, ItemTypeName? findingType)
+    {
+        var stages = type.Stages.Select(s => s.Review is { Feedback: null } review
+                ? s with { Review = review with { Feedback = new FeedbackMode.ChildItems(findingType!) } }
+                : s)
+            .ToList()
+            .AsReadOnly();
+        IReadOnlyList<TransitionDefinition> transitions = type.Park is { } park
+            ? [.. type.Transitions, .. stages.Select(stage => SynthesizeAsk(stage, park.Name))]
+            : type.Transitions;
+        return type with { Stages = stages, Transitions = transitions };
+    }
+
+    // Every stage state gets an ask for its own role, so "ask is always a way out" holds by construction.
+    private static TransitionDefinition SynthesizeAsk(StageDefinition stage, StateName park) =>
+        new(stage.State, new TransitionTarget.State(park), WorkflowTriggers.Ask, [stage.Role], null, []);
+}

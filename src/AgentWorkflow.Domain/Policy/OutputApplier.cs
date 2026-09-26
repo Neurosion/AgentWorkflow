@@ -1,0 +1,440 @@
+using System.Text.Json;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
+
+namespace AgentWorkflow.Domain.Policy;
+
+// Output map → a submit plan. Validates everything first, so a failure issues zero commands on any item.
+// Top-level keys: reserved parts, section fields, and fields the stage's own transitions read (`when`, fields-present).
+public static class OutputApplier
+{
+    private static readonly string[] ChildKeys = [OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, OutputKeys.DependsOn, OutputKeys.Sections];
+    private static readonly string[] RecordKeys = [OutputKeys.Title, OutputKeys.Text];
+
+    public static Outcome<SubmitPlan> Apply(
+        WorkflowDefinition def,
+        StageDefinition stage,
+        ItemContext ctx,
+        StageOutput output,
+        ActorId actor,
+        OperationId op,
+        DateTimeOffset now)
+    {
+        var typeOf = def.TypeOf(ctx.Item.Type);
+        if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return Outcome.Fail<SubmitPlan>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
+        }
+
+        var plan = new Plan(def, stage, ctx, op);
+        UnknownKeys(type, stage, output, plan);
+        Resolves(stage, ctx.Item, now, plan);
+        SectionFields(stage, output, plan);
+        ActivityEntries(stage, output, actor, now, plan);
+        RelationEntries(stage, output, plan);
+        ChildEntries(output, plan);
+        Review(stage, output, actor, now, plan);
+
+        if (plan.Violations.Count > 0)
+        {
+            return Outcome.Fail<SubmitPlan>(plan.Violations);
+        }
+
+        plan.Commands.ForEach(command => command());
+        return Outcome.Ok(new SubmitPlan(ctx.Item, plan.Drafts, plan.Updated));
+    }
+
+    private static void UnknownKeys(ItemTypeDefinition type, StageDefinition stage, StageOutput output, Plan plan)
+    {
+        var leaving = type.Transitions.Where(t => t.From == stage.State).ToList();
+        var known = new HashSet<string>(StringComparer.Ordinal)
+        {
+            OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children,
+        };
+        if (stage.Review is not null)
+        {
+            known.UnionWith([OutputKeys.Outcome, OutputKeys.Findings]);
+        }
+
+        known.UnionWith(stage.Output.Sections.Keys);
+        known.UnionWith(leaving.Select(t => t.When?.Field).OfType<string>());
+        known.UnionWith(leaving.SelectMany(t => t.Guards).Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args));
+
+        foreach (var key in output.Root.EnumerateObject().Select(p => p.Name).Where(k => !known.Contains(k)))
+        {
+            plan.Fail($"Output key '{key}' is not known to stage '{stage.State}'.", key);
+        }
+    }
+
+    // Before appends, so this submit's own activities are never resolved by it.
+    private static void Resolves(StageDefinition stage, WorkItem item, DateTimeOffset now, Plan plan)
+    {
+        for (var i = 0; i < item.Activities.Count; i++)
+        {
+            var a = item.Activities[i];
+            if (!a.IsResolved && stage.Output.Resolves.Contains(a.Kind))
+            {
+                var index = i;
+                plan.Commands.Add(() => item.ResolveActivity(index, now));
+            }
+        }
+    }
+
+    private static void SectionFields(StageDefinition stage, StageOutput output, Plan plan)
+    {
+        foreach (var (field, section) in stage.Output.Sections)
+        {
+            if (!output.TryGet(field, out var value))
+            {
+                continue;
+            }
+
+            if (value.ValueKind != JsonValueKind.String)
+            {
+                plan.Fail($"Section field '{field}' must be a string.", field);
+                continue;
+            }
+
+            var content = value.GetString()!;
+            plan.Commands.Add(() => plan.Item.ReplaceSection(section, content));
+        }
+    }
+
+    private static void ActivityEntries(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
+    {
+        if (Part(output, OutputKeys.Activities, stage.Output.Activities.Count > 0, JsonValueKind.Array, plan) is not { } list)
+        {
+            return;
+        }
+
+        var i = 0;
+        foreach (var entry in list.EnumerateArray())
+        {
+            var target = $"{OutputKeys.Activities}[{i++}]";
+            var kind = NonBlank(entry, OutputKeys.Kind) is { } k ? new ActivityKind(k) : null;
+            var outcome = NonBlank(entry, OutputKeys.Outcome) is { } o ? new ActivityOutcome(o) : null;
+            if (kind is null || outcome is null || !stage.Output.Activities.Contains(kind))
+            {
+                plan.Fail($"Activity needs '{OutputKeys.Kind}' in [{string.Join(", ", stage.Output.Activities)}] and an '{OutputKeys.Outcome}'.", target);
+                continue;
+            }
+
+            var note = NonBlank(entry, OutputKeys.Note);
+            plan.Commands.Add(() => plan.Item.AppendActivity(kind, outcome, note, actor, now));
+        }
+    }
+
+    private static void RelationEntries(StageDefinition stage, StageOutput output, Plan plan)
+    {
+        if (Part(output, OutputKeys.Relations, stage.Output.Relations.Count > 0, JsonValueKind.Object, plan) is not { } map)
+        {
+            return;
+        }
+
+        foreach (var property in map.EnumerateObject())
+        {
+            var target = $"{OutputKeys.Relations}.{property.Name}";
+            var kind = string.IsNullOrWhiteSpace(property.Name) ? null : new RelationKind(property.Name);
+            var ids = Ids(property.Value);
+            if (kind is null || !stage.Output.Relations.Contains(kind) || ids is null)
+            {
+                plan.Fail($"Relations need a kind in [{string.Join(", ", stage.Output.Relations)}] and a list of ids.", target);
+                continue;
+            }
+
+            plan.Commands.Add(() => plan.Item.SetRelations(kind, ids));
+        }
+    }
+
+    private static void ChildEntries(StageOutput output, Plan plan)
+    {
+        if (Part(output, OutputKeys.Children, plan.Stage.Output.Children.Count > 0, JsonValueKind.Object, plan) is not { } map)
+        {
+            return;
+        }
+
+        foreach (var property in map.EnumerateObject())
+        {
+            var target = $"{OutputKeys.Children}.{property.Name}";
+            var declared = plan.Stage.Output.Children.FirstOrDefault(c => c.Value == property.Name);
+            if (declared is null || property.Value.ValueKind != JsonValueKind.Array)
+            {
+                plan.Fail($"Children need a type in [{string.Join(", ", plan.Stage.Output.Children)}] and a list of entries.", target);
+                continue;
+            }
+
+            var childType = plan.TypeOf(declared);
+            var i = 0;
+            foreach (var entry in property.Value.EnumerateArray())
+            {
+                var entryTarget = $"{target}[{i++}]";
+                if (ParseChild(entry, entryTarget, childType, ChildKeys, plan) is not { } spec)
+                {
+                    continue;
+                }
+
+                if (spec.Id is { } id && plan.Ctx.Children.FirstOrDefault(c => c.Id == id && c.Parent == plan.Item.Id) is { } known)
+                {
+                    Update(known, childType, spec, plan);
+                }
+                else
+                {
+                    New(childType, spec, entryTarget, plan);
+                }
+            }
+        }
+    }
+
+    // Only a child this stage created and nobody has moved yet may change; anything else is someone else's work.
+    private static void Update(WorkItem child, ItemTypeDefinition childType, ChildSpec spec, Plan plan)
+    {
+        if (child.Type != childType.Name || child.Origin?.Stage != plan.Stage.State || child.State != childType.Initial)
+        {
+            plan.Violations.Add(new(
+                ViolationCode.Rejected,
+                $"Child '{child.Id}' was not created by stage '{plan.Stage.State}' or has left '{childType.Initial}'.",
+                child.Id.Value));
+            return;
+        }
+
+        plan.Commands.Add(() =>
+        {
+            if (spec.Title is { } title)
+            {
+                child.Retitle(title);
+            }
+
+            if (spec.Scope is { } scope)
+            {
+                child.SetScope(scope);
+            }
+
+            if (spec.DependsOn is { } deps)
+            {
+                child.SetRelations(RelationKind.DependsOn, deps);
+            }
+
+            foreach (var (section, content) in spec.Sections ?? [])
+            {
+                child.ReplaceSection(section, content);
+            }
+        });
+        if (!plan.Updated.Contains(child))
+        {
+            plan.Updated.Add(child);
+        }
+    }
+
+    private static void New(ItemTypeDefinition childType, ChildSpec spec, string target, Plan plan)
+    {
+        if (spec.Title is not { } title)
+        {
+            plan.Fail($"A new child needs a '{OutputKeys.Title}'.", $"{target}.{OutputKeys.Title}");
+            return;
+        }
+
+        plan.Drafts.Add(new(
+            childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Stage.State),
+            spec.Scope ?? FileScope.Empty, spec.DependsOn ?? [], spec.Sections ?? []));
+    }
+
+    private static void Review(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
+    {
+        if (stage.Review is not { } review)
+        {
+            return;
+        }
+
+        var outcome = output.TryGet(OutputKeys.Outcome, out var o) && o.ValueKind == JsonValueKind.String
+            ? ActivityOutcome.WellKnown.FirstOrDefault(w => w.Value == o.GetString())
+            : null;
+        if (outcome is null)
+        {
+            plan.Fail($"Review needs '{OutputKeys.Outcome}' in [{ActivityOutcome.Clean}, {ActivityOutcome.Findings}].", OutputKeys.Outcome);
+        }
+
+        var entries = Part(output, OutputKeys.Findings, declared: true, JsonValueKind.Array, plan) is { } list ? list.EnumerateArray().ToList() : [];
+        if (outcome == ActivityOutcome.Findings && entries.Count == 0 || outcome == ActivityOutcome.Clean && entries.Count > 0)
+        {
+            plan.Fail($"Outcome '{outcome}' with {entries.Count} finding(s).", OutputKeys.Findings);
+        }
+
+        var records = new List<FindingRecord>();
+        for (var i = 0; i < entries.Count; i++)
+        {
+            var target = $"{OutputKeys.Findings}[{i}]";
+            switch (review.Feedback)
+            {
+                case FeedbackMode.ChildItems items:
+                    var findingType = plan.TypeOf(items.FindingType);
+                    if (ParseChild(entries[i], target, findingType, ChildKeys[1..], plan) is { } spec)
+                    {
+                        New(findingType, spec, target, plan);
+                    }
+
+                    break;
+                case FeedbackMode.ActivityRecords when Record(entries[i], target, plan) is { } record:
+                    records.Add(record);
+                    break;
+            }
+        }
+
+        if (outcome is not null)
+        {
+            plan.Commands.Add(() => plan.Item.AppendActivity(review.ActivityKind, outcome, null, actor, now, records));
+        }
+    }
+
+    private static FindingRecord? Record(JsonElement entry, string target, Plan plan)
+    {
+        var failures = plan.Violations.Count;
+        if (!IsObject(entry, target, RecordKeys, plan))
+        {
+            return null;
+        }
+
+        var title = NonBlank(entry, OutputKeys.Title);
+        var text = NonBlank(entry, OutputKeys.Text);
+        if (title is null)
+        {
+            plan.Fail($"A finding needs a '{OutputKeys.Title}'.", $"{target}.{OutputKeys.Title}");
+        }
+
+        if (text is null)
+        {
+            plan.Fail($"A finding needs a '{OutputKeys.Text}'.", $"{target}.{OutputKeys.Text}");
+        }
+
+        return plan.Violations.Count > failures ? null : new(title!, text!);
+    }
+
+    // Invalid fields read as absent; their violations already fail the plan, so the spec is never applied.
+    private static ChildSpec? ParseChild(JsonElement entry, string target, ItemTypeDefinition childType, IReadOnlyList<string> allowed, Plan plan)
+    {
+        if (!IsObject(entry, target, allowed, plan))
+        {
+            return null;
+        }
+
+        var id = Field(entry, OutputKeys.Id, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => new WorkItemId(v.GetString()!));
+        var title = Field(entry, OutputKeys.Title, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => v.GetString()!);
+        var dependsOn = Field(entry, OutputKeys.DependsOn, target, plan, v => Ids(v) is not null, v => Ids(v)!);
+        var sections = Field(entry, OutputKeys.Sections, target, plan, IsSectionMap, v => v.EnumerateObject()
+            .Select(p => new KeyValuePair<SectionName, string>(new SectionName(p.Name), p.Value.GetString()!))
+            .ToList());
+        var scope = Field(entry, OutputKeys.Scope, target, plan, v => childType.HasFileScope && Globs(v) is { } globs && FileScope.Create(globs) is Outcome<FileScope>.Ok,
+            v => new FileScope(Globs(v)!));
+
+        return new(id, title, scope, dependsOn, sections);
+    }
+
+    // Absent → default; present but invalid → schema-invalid at <target>.<name>.
+    private static T? Field<T>(JsonElement entry, string name, string target, Plan plan, Func<JsonElement, bool> valid, Func<JsonElement, T> read)
+        where T : class
+    {
+        if (!entry.TryGetProperty(name, out var value) || value.ValueKind is JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (valid(value))
+        {
+            return read(value);
+        }
+
+        plan.Fail($"Field '{name}' is invalid for this entry.", $"{target}.{name}");
+        return null;
+    }
+
+    // Unknown fields are reported but don't stop the entry's other checks, so every reason surfaces at once.
+    private static bool IsObject(JsonElement entry, string target, IReadOnlyList<string> allowed, Plan plan)
+    {
+        if (entry.ValueKind != JsonValueKind.Object)
+        {
+            plan.Fail("Entry must be a JSON object.", target);
+            return false;
+        }
+
+        foreach (var name in entry.EnumerateObject().Select(p => p.Name).Where(n => !allowed.Contains(n)))
+        {
+            plan.Fail($"Field '{name}' is not one of [{string.Join(", ", allowed)}].", $"{target}.{name}");
+        }
+
+        return true;
+    }
+
+    private static JsonElement? Part(StageOutput output, string name, bool declared, JsonValueKind kind, Plan plan)
+    {
+        if (!output.TryGet(name, out var value))
+        {
+            return null;
+        }
+
+        if (!declared)
+        {
+            plan.Fail($"Stage output part '{name}' is not declared for this stage.", name);
+            return null;
+        }
+
+        if (value.ValueKind != kind)
+        {
+            plan.Fail($"Stage output part '{name}' must be a JSON {kind}.", name);
+            return null;
+        }
+
+        return value;
+    }
+
+    private static bool IsSectionMap(JsonElement map) =>
+        map.ValueKind == JsonValueKind.Object
+        && map.EnumerateObject().All(p => !string.IsNullOrWhiteSpace(p.Name) && p.Value.ValueKind == JsonValueKind.String);
+
+    private static string? NonBlank(JsonElement obj, string name) =>
+        obj.ValueKind == JsonValueKind.Object
+        && obj.TryGetProperty(name, out var value)
+        && value.ValueKind == JsonValueKind.String
+        && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()
+            : null;
+
+    private static List<string>? Globs(JsonElement list) =>
+        list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(e => e.ValueKind == JsonValueKind.String)
+            ? list.EnumerateArray().Select(e => e.GetString()!).ToList()
+            : null;
+
+    private static List<WorkItemId>? Ids(JsonElement list) =>
+        Globs(list) is { } texts && texts.All(t => !string.IsNullOrWhiteSpace(t)) ? texts.Select(t => new WorkItemId(t)).ToList() : null;
+
+    private sealed record ChildSpec(
+        WorkItemId? Id,
+        string? Title,
+        FileScope? Scope,
+        IReadOnlyList<WorkItemId>? DependsOn,
+        IReadOnlyList<KeyValuePair<SectionName, string>>? Sections);
+
+    private sealed class Plan(WorkflowDefinition def, StageDefinition stage, ItemContext ctx, OperationId op)
+    {
+        public StageDefinition Stage => stage;
+
+        public ItemContext Ctx => ctx;
+
+        public WorkItem Item => ctx.Item;
+
+        public OperationId Op => op;
+
+        public List<Violation> Violations { get; } = [];
+
+        public List<Action> Commands { get; } = [];
+
+        public List<ChildDraft> Drafts { get; } = [];
+
+        public List<WorkItem> Updated { get; } = [];
+
+        // Output child and finding types are validated at load, so they always resolve.
+        public ItemTypeDefinition TypeOf(ItemTypeName type) =>
+            ((Outcome<ItemTypeDefinition>.Ok)def.TypeOf(type)).Value;
+
+        public void Fail(string message, string target) => Violations.Add(new(ViolationCode.SchemaInvalid, message, target));
+    }
+}

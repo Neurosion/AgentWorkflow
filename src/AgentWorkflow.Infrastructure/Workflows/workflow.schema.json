@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentworkflow.local/workflow.schema.json",
+  "title": "AgentWorkflow definition",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "flag-type", "types"],
+  "properties": {
+    "id": { "$ref": "#/$defs/name" },
+    "flag-type": { "$ref": "#/$defs/name" },
+    "finding-type": { "$ref": "#/$defs/name" },
+    "types": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/item-type" }
+    },
+    "children": { "type": "array", "items": { "$ref": "#/$defs/child-rule" } },
+    "rollups": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gates": { "type": "array", "items": { "$ref": "#/$defs/gate" } },
+        "advances": { "type": "array", "items": { "$ref": "#/$defs/advance" } }
+      }
+    }
+  },
+  "$defs": {
+    "name": { "type": "string", "pattern": "\\S" },
+    "names": {
+      "$comment": "Scalar-or-list: one name or a non-empty list of names.",
+      "type": ["string", "array"],
+      "pattern": "\\S",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/name" }
+    },
+    "state-kind": { "enum": ["normal", "terminal", "park"] },
+    "state-class": {
+      "enum": ["terminal", "non-terminal", "park", "satisfies-dependencies", "satisfies-siblings"]
+    },
+    "feedback-mode": { "enum": ["child-items", "activity-records"] },
+    "selector": {
+      "$comment": "A state, a list of states of one type, or {class: <state-class>}.",
+      "type": ["string", "array", "object"],
+      "pattern": "\\S",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/name" },
+      "additionalProperties": false,
+      "required": ["class"],
+      "properties": { "class": { "$ref": "#/$defs/state-class" } }
+    },
+    "item-type": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["initial", "states"],
+      "properties": {
+        "id-suffix": { "$ref": "#/$defs/name" },
+        "file-scope": { "type": "boolean" },
+        "initial": { "$ref": "#/$defs/name" },
+        "states": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/state" } },
+        "transitions": { "type": "array", "items": { "$ref": "#/$defs/transition" } },
+        "stages": { "type": "array", "items": { "$ref": "#/$defs/stage" } },
+        "derived": { "type": "array", "items": { "$ref": "#/$defs/derived" } }
+      }
+    },
+    "state": {
+      "$comment": "A bare name is a normal state.",
+      "type": ["string", "object"],
+      "pattern": "\\S",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "kind": { "$ref": "#/$defs/state-kind" },
+        "satisfies-dependencies": { "type": "boolean" },
+        "satisfies-siblings": { "type": "boolean" }
+      }
+    },
+    "transition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "trigger", "roles"],
+      "properties": {
+        "from": { "$ref": "#/$defs/names" },
+        "to": { "$ref": "#/$defs/name" },
+        "return-to-origin": { "const": true },
+        "trigger": { "$ref": "#/$defs/name" },
+        "roles": { "$ref": "#/$defs/names" },
+        "when": {
+          "$comment": "One output field and the value it must equal.",
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 1,
+          "additionalProperties": { "type": ["string", "number", "boolean"] }
+        },
+        "guards": { "type": "array", "items": { "$ref": "#/$defs/guard" } }
+      },
+      "oneOf": [{ "required": ["to"] }, { "required": ["return-to-origin"] }]
+    },
+    "guard": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "args": { "$ref": "#/$defs/names" }
+      }
+    },
+    "stage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["state", "role"],
+      "properties": {
+        "state": { "$ref": "#/$defs/name" },
+        "role": { "$ref": "#/$defs/name" },
+        "lease": { "type": "string", "format": "duration" },
+        "projection": { "$ref": "#/$defs/names" },
+        "parent-projection": { "$ref": "#/$defs/names" },
+        "parent-states": { "$ref": "#/$defs/names" },
+        "output-schema": { "$ref": "#/$defs/name" },
+        "output": { "$ref": "#/$defs/output" },
+        "review": { "$ref": "#/$defs/review" }
+      }
+    },
+    "output": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sections": { "type": "object", "additionalProperties": { "$ref": "#/$defs/name" } },
+        "activities": { "$ref": "#/$defs/names" },
+        "resolves": { "$ref": "#/$defs/names" },
+        "relations": { "$ref": "#/$defs/names" },
+        "children": { "$ref": "#/$defs/names" }
+      }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "feedback": {
+          "$comment": "A mode, or {child-items: <finding type>}; bare child-items uses finding-type.",
+          "oneOf": [
+            { "$ref": "#/$defs/feedback-mode" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["child-items"],
+              "properties": { "child-items": { "$ref": "#/$defs/name" } }
+            }
+          ]
+        },
+        "activity-kind": { "$ref": "#/$defs/name" }
+      }
+    },
+    "derived": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "when"],
+      "properties": {
+        "name": { "$ref": "#/$defs/name" },
+        "state": { "$ref": "#/$defs/name" },
+        "when": { "type": "array", "items": { "$ref": "#/$defs/condition" } }
+      }
+    },
+    "condition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["activity", "outcome"],
+          "properties": {
+            "activity": { "$ref": "#/$defs/name" },
+            "outcome": { "$ref": "#/$defs/name" },
+            "unresolved": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["child"],
+          "properties": {
+            "child": { "$ref": "#/$defs/name" },
+            "all-in": { "$ref": "#/$defs/selector" },
+            "any-in": { "$ref": "#/$defs/selector" },
+            "none-in": { "$ref": "#/$defs/selector" }
+          },
+          "oneOf": [{ "required": ["all-in"] }, { "required": ["any-in"] }, { "required": ["none-in"] }]
+        }
+      ]
+    },
+    "child-rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parent", "child"],
+      "properties": {
+        "parent": { "$ref": "#/$defs/name" },
+        "child": { "$ref": "#/$defs/names" }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parent", "to", "child"],
+      "properties": {
+        "parent": { "$ref": "#/$defs/name" },
+        "to": { "$ref": "#/$defs/names" },
+        "child": { "$ref": "#/$defs/names" },
+        "all-in": { "$ref": "#/$defs/selector" },
+        "any-in": { "$ref": "#/$defs/selector" },
+        "none-in": { "$ref": "#/$defs/selector" },
+        "min": { "type": "integer", "minimum": 0 }
+      },
+      "oneOf": [{ "required": ["all-in"] }, { "required": ["any-in"] }, { "required": ["none-in"] }]
+    },
+    "advance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["child", "states", "parent", "trigger"],
+      "properties": {
+        "child": { "$ref": "#/$defs/name" },
+        "states": { "$ref": "#/$defs/selector" },
+        "parent": { "$ref": "#/$defs/name" },
+        "trigger": { "$ref": "#/$defs/name" }
+      }
+    }
+  }
+}

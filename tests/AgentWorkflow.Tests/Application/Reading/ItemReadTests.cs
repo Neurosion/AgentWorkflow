@@ -1,0 +1,97 @@
+using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Reading;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Tests.Application.Context;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using static AgentWorkflow.Tests.Application.Context.Items;
+
+namespace AgentWorkflow.Tests.Application.Reading;
+
+public class ItemReadTests
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    private readonly InMemoryReader _reader = new();
+
+    private ItemContextLoader Loader => new(_reader, HierarchyOptions.Default);
+
+    private static T Ok<T>(Outcome<T> outcome) => outcome.ShouldBeOfType<Outcome<T>.Ok>().Value;
+
+    // TP-82
+    [Fact]
+    public async Task Work_item_carries_type_parent_children_and_reconcile_by_severity()
+    {
+        _reader.Add(
+            Item("S1", state: "in-progress"),
+            Item("S1-T1", "task", "bogus", parent: "S1", relations: [DependsOn("S1-T0"), new(RelationKind.Child, new("S1-T1-R1"))]),
+            Item("S1-T1-R1", "finding", "open", parent: "S1-T1"),
+            Item("S1-T1-R1-F1", "flag", "open", parent: "S1-T1-R1"));
+        _reader.Reports[new("S1-T1")] = new StoreReport([], [new(ViolationCode.LegacyFormat, "Legacy layout.", "S1-T1")]);
+
+        var view = Ok(await new GetWorkItem(Loader, Sample()).RunAsync("S1-T1", Ct));
+
+        view.Type.ShouldBe("task");
+        view.Parent.ShouldBe("S1");
+        view.Children.ShouldBe([new ChildView("S1-T1-R1", "finding", "open")]);
+        view.Relations.ShouldBe([new RelationView("depends-on", "S1-T0")]);
+        view.Reconcile.Blocking.Select(v => v.Code).ShouldContain("undeclared-state");
+        view.Reconcile.Warnings.Select(v => v.Code).ShouldContain("legacy-format");
+    }
+
+    [Fact]
+    public async Task Clean_item_has_an_empty_reconcile()
+    {
+        _reader.Add(Item("S1"));
+
+        var view = Ok(await new GetWorkItem(Loader, Sample()).RunAsync("S1", Ct));
+
+        view.Reconcile.Blocking.ShouldBeEmpty();
+        view.Reconcile.Warnings.ShouldBeEmpty();
+        view.Children.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Missing_or_blank_id_fails()
+    {
+        var get = new GetWorkItem(Loader, Sample());
+
+        (await get.RunAsync("NOPE", Ct)).ShouldBeOfType<Outcome<WorkItemView>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.NotFound);
+        (await get.RunAsync(" ", Ct)).ShouldBeOfType<Outcome<WorkItemView>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);
+    }
+
+    // TP-83
+    [Fact]
+    public async Task Derived_state_returns_rule_names_from_the_definition()
+    {
+        var clean = new Activity(ActivityKind.ReviewPass, ActivityOutcome.Clean, null, new ActorId("r-1"), Now);
+        _reader.Add(Item("S1", state: "in-review", activities: [clean]), Item("S2", state: "in-review"), Item("S2-R1", "finding", "open", parent: "S2"));
+
+        var derive = new GetDerivedState(Loader, Sample());
+
+        var reviewed = Ok(await derive.RunAsync("S1", Ct));
+        reviewed.Id.ShouldBe("S1");
+        reviewed.State.ShouldBe("in-review");
+        reviewed.Derived.ShouldBe(["reviewed"]);
+        Ok(await derive.RunAsync("S2", Ct)).Derived.ShouldBe(["needs-revision"]);
+    }
+
+    [Theory]
+    [InlineData("dev", "actor-1", new[] { "submitted", "ask", "obsoleted" })]
+    [InlineData("qa", "actor-1", new[] { "obsoleted" })]
+    [InlineData("human", "actor-1", new[] { "obsoleted" })]
+    [InlineData("dev", "someone-else", new string[0])]
+    public async Task Permitted_actions_are_the_session_roles_triggers_from_the_items_state(string role, string leaseOwner, string[] triggers)
+    {
+        var lease = new Lease(new ActorId(leaseOwner), Now.AddHours(1));
+        _reader.Add(Item("S1", state: "in-progress"), Item("S1-T1", "task", "backlog", parent: "S1", lease: lease));
+
+        var view = Ok(await new ListPermittedActions(Loader, Sample(), ActorSession(role), new FakeTimeProvider(Now)).RunAsync("S1-T1", Ct));
+
+        view.Role.ShouldBe(role);
+        view.State.ShouldBe("backlog");
+        view.Triggers.ShouldBe(triggers, ignoreOrder: true);
+    }
+}
