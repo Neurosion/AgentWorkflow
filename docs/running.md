@@ -65,3 +65,10 @@ Build once (`dotnet build src/AgentWorkflow.Mcp -c Release`), then point each en
 ```
 
 Sample roles: `business-analyst`, `architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`, `human`. Each lists only its permitted tools; this build serves the read tools (`get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`).
+
+## Claude Code samples
+
+`samples/claude-code/` has a ready-made `mcp.json` (one entry per role
+above), a `settings.json` denying direct vault Write/Edit and obsidian
+MCP tools, and a README with the F-9 live checks and the F-10
+per-subagent-scoping fallback. See `samples/claude-code/README.md`.
