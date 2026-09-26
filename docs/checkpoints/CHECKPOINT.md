@@ -12,6 +12,7 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2554 tests, 0 failed.
   extends T11/T12/T17. Decisions F-58. Pending: BA aligns effect ACs with the `effect`
   transition requirement; qa adds/amends TPs (TP-360/361 + list under "F-56 / F-50").
 - Small follow-ups: F-57 sample `done` gate ignores abandoned reviews (T7 config).
+- **Lean plan active** (spec › Lean plan): T18 → T11 → T12 ∥ T17 (no effects) → T14.
 - Next: T10 re-review → BA/qa spec sync → M2 build: T18, T20 → T21 ∥ T22 → T11 (F-9
   live check, local) → T12 ∥ T17 → T23/T24.
 - M3: T13, T14 (F-10), T15. Deferred to end: Mermaid export, describe_position /

@@ -389,11 +389,16 @@ Transition effects (F-56)
 Assignment (F-50)
 - Given an item, then it may carry an `assignee` naming a role; it is
   settable by hand in the store or by `assign(item, assignee)`.
-- Given `assign(item, role)` by a human, when the role is declared, then
-  `assignee` is set in one token-checked write; state and lease unchanged.
-- Given `assign` with an undeclared role, or a hand-edited `assignee`
-  naming one, then the call is rejected with nothing written, and the
-  hand-edited item is read with a reconcile violation.
+- Given `assign(item, role)` by a human, when the role owns a stage of the
+  item's type, then `assignee` is set in one token-checked write; state
+  and lease unchanged; null/blank unassigns.
+- Given `assign` with a role owning no stage of the item's type, or
+  `rollup`/`effect`, then it is rejected, nothing written.
+- Given a hand-edited `assignee` naming an invalid role, when reconcile
+  runs, then it reports warning `unknown-assignee` (non-blocking;
+  `assign` can fix it).
+- Given an effect setting `assignee`, then the same validity rule
+  applies; invalid → submit rejected, nothing written.
 - Given an agent role session, when tools are listed, then `assign` is
   absent; when called anyway, then it is rejected as `role-denied` and
   nothing is written.
@@ -1565,6 +1570,14 @@ F-56 / F-50 — qa to add / amend Test Plan lines
 - [T24] `assign` by human: one save, state + lease unchanged; unassign;
   invalid role → `rejected`, zero writes; agent session: not listed,
   called → `role-denied`, zero writes; 412 → `precondition-failed`.
+
+### Lean plan (user, 2026-09-26: usable before cloud credit runs out)
+
+Supersedes the M2/M3 ordering below until done: T18 → T11 → T12 ∥ T17 (no
+effects) → T14. One dev pass + one combined code/security review per task;
+findings fixed in the same pass. Deferred until after: T20–T24 (F-56
+effects, F-50 assignment), T13, T15, further BA/qa spec passes. F-9 live
+checks run locally before trusting writes.
 
 ### Delivery order (user, 2026-09-26: working system first; gold plating last)
 
