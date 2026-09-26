@@ -2324,8 +2324,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - F-50/F-56: `AssigneeSet`, `PrioritySet`, record `cause` → PATCH.
   - scope: `I/Obsidian/Writing/**`, `T/Infrastructure/Obsidian/Writing/**`.
   - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T20]]
-- **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status:
-  backlog (rescoped).
+- **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status: done (lean; reviewed clean incl. security; assignment + legacy deferred).
   - `ClaimNext` (any type, held renew, ordering, `no-ready-task`),
     `RaiseFlag` (flag child; id via `ChildIdReservation`, F-45),
     `AskDecision`, `AnswerDecision`; tools.
@@ -2430,7 +2429,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
   - depends-on: [[AGENTWF-US-001-T9]]
 - **AGENTWF-US-001-T20**: Domain model for effects and assignment
-  (F-56, F-50). status: backlog.
+  (F-56, F-50). status: done (lean; reviewed clean incl. security; reconcile/assignee parts deferred).
   - `EffectDefinition`, `EffectTarget`, `ItemField`, `IValueExpression`,
     `TransitionDefinition.Effects`, `WorkflowRoles.Effect`; invariants
     (Technical Direction › Transition effects › Load invariants),
@@ -2443,7 +2442,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T5]]
 - **AGENTWF-US-001-T21**: Domain policy for effects and assignment.
-  status: backlog.
+  status: done (lean; reviewed clean incl. security; reconcile/assignee parts deferred).
   - `EffectScope`, `EffectPlanner` (targets, evaluation, coercion,
     conflicts, target gates, planned-state gate check);
     `WorkflowPolicy.EvaluateEffect`; `SubmitPlan.EffectTargets`;
@@ -2454,8 +2453,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `D/Policy/**`, `D/Persistence/WorkItemFields.cs`,
     `T/Domain/Policy/**`, `T/Domain/Persistence/**`.
   - depends-on: [[AGENTWF-US-001-T20]]
-- **AGENTWF-US-001-T22**: Effects in the definition adapter. status:
-  backlog.
+- **AGENTWF-US-001-T22**: Effects in the definition adapter. status: done (lean; reviewed clean incl. security).
   - `dotnet add` json-everything `JsonLogic`; `JsonLogicExpression`,
     `JsonLogicExpressionCompiler` (allowlist walk, `var` roots, depth);
     `WorkflowOptions.ExpressionOperators` + validation; DTO/mapper
