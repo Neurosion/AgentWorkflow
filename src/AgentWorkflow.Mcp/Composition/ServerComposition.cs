@@ -39,6 +39,7 @@ public static class ServerComposition
         services.AddSingleton(sp => new HierarchyOptions(sp.GetRequiredService<IOptions<HierarchySettings>>().Value.MaxDepth));
 
         AddObsidianReader(services, config);
+        services.AddChildIdAllocation(config);
 
         services.AddSingleton<YamlWorkflowDefinitionReader>();
         services.AddSingleton<WorkflowRuntime>();
