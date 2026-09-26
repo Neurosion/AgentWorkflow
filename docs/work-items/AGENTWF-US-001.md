@@ -300,16 +300,17 @@ Review children (sample; F-51, F-54, F-55)
 - Given a review child in `changes-requested`, when its last finding
   reaches a terminal state, then that review returns to `pending` for the
   same role by rollup, with a transition record.
-- Given a definition that declares no reset rule on the revision trigger
-  (sample: `findings-resolved`), when a review reopens, then only that
-  review returns to `pending`; sibling reviews in `passed` stay `passed`.
-- Given a definition that declares a reset rule (trigger, child types,
-  from-states, target state) on the revision trigger, when that trigger
-  fires, then every sibling of the declared types in a from-state moves to
-  the rule's target state in the same operation, each with a transition
-  record, and is claimable again by its own role.
-- Given a reset rule referencing an undeclared trigger, type or state,
-  when loaded, then load fails.
+- Given no reset effect declared on the revision trigger (sample:
+  `findings-resolved`), when a review reopens, then only that review
+  returns to `pending`; passed reviews stay `passed`.
+- Given the definition declares a reset effect on trigger X for child
+  types T from state class C to state S, when X fires, then every child
+  of those types in a class-C state moves to S in the same save, each
+  with a transition record, and the parent's gate rejects its move until
+  they pass again.
+- Given a reset effect naming an undeclared type, trigger or state class,
+  or a target state not declared by that type, when loaded, then load
+  fails.
 - Given a review child with a non-terminal finding, when it is submitted
   toward `passed`, then it is rejected naming the finding.
 
@@ -2357,3 +2358,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   [..] in state class C to state S); the workflow YAML composes it.
   `failing-only` = no rule; `all` = a reset rule. Architect: generic
   effect shape, load invariants, owning task (M2, with T17), TPs.
+  Open point from BA: the sample revision trigger (`findings-resolved`)
+  fires on the review child, whose children are findings; the reset must
+  target siblings (via parent) or use a story-level trigger. Effect
+  target selector must support self/children/siblings/parent generically.
