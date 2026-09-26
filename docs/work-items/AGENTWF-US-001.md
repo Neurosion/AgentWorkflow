@@ -606,7 +606,7 @@ park; only that item is parked.
 ```csharp
 public interface IWriter<TId, TAggregate>
 {
-    // expected null = create; the id exists → precondition-failed.
+    // expected null = create-if-absent; the id exists → already-exists (F-35).
     Task<Outcome<ConcurrencyToken>> SaveAsync(TAggregate aggregate, ConcurrencyToken? expected, CancellationToken ct);
 }
 ```
@@ -643,9 +643,17 @@ public interface IWriter<TId, TAggregate>
   decisions, lease, transitions, `status` last (commit marker within a
   note). First PATCH carries `expected`; 412 → nothing written. Token
   chaining per F-9.
-- Create: `GET` → 404, then `POST /vault/<id>.md` with the rendered note,
-  then a verify-read (content equals what was sent, else
-  `precondition-failed` + `malformed-note`). Gated: F-35.
+- Create (F-35): `POST /vault/<TempFolder>/<utc-ticks>-<guid>.md` with the
+  rendered note, then `MOVE` it to `<NotesFolder>/<id>.md` (`Destination`
+  header, overwrite false). Create-if-absent; the note appears complete in
+  one step. 409 → `DELETE` the temp note, `already-exists`. Other MOVE
+  failure → best-effort temp `DELETE`, fault.
+- Temp notes: `ObsidianOptions.TempFolder` (default `.agentworkflow/tmp`;
+  validator rejects it inside `NotesFolder`), `TempNoteMaxAge`,
+  `TempSweepInterval`. Sweep runs before the first create per process and
+  then at most once per interval: list `TempFolder`, `DELETE` entries whose
+  name ticks are older than `TempNoteMaxAge`; 404 ignored. Reads and
+  queries drop anything outside `NotesFolder`.
 - Query: `type`, `parent`, `status`, `owner` are frontmatter scalars →
   JsonLogic `==`/`in`. Supported set otherwise unchanged (FieldEquals,
   FieldIn, TagContains, And/Or/Not, SectionMatches, single-hop RelationTo).
@@ -675,8 +683,8 @@ Read (T9)
 Micro-migration on write (T16): `MigratingWorkItemWriter` decorates the
 writer. Any save to a legacy note or one of its embedded children:
 1. GET version; ≠ expected → `precondition-failed`, nothing written.
-2. Each embedded child: create its note. Exists and equal → skip. Exists
-   and differs → token-checked PATCH to match the embedded entry (the
+2. Each embedded child: `CreateNoteAsync`. `already-exists` → read it;
+   equal → skip; differs → token-checked PATCH to match the embedded entry (the
    embedded entry is truth until step 4 commits).
 3. Verify-read every child note against its embedded entry.
 4. Parent (ifMatch = expected): replace `## Tasks`/`## Flags` with
@@ -773,7 +781,7 @@ writer. Any save to a legacy note or one of its embedded children:
 
 ### Open decisions
 
-- F-34 (sibling dependency rule), F-35 (note creation primitive).
+- None. Gates: F-9 (before T11), F-10 (before T14).
 
 ### Technical tests (key)
 
@@ -792,8 +800,10 @@ writer. Any save to a legacy note or one of its embedded children:
   children uncommitted and listed; advance race (two sibling commits) →
   exactly one parent move; sibling claims concurrently both succeed;
   raise_flag writes only the flag note.
-- Obsidian: create = GET 404 → POST → verify; no `PUT`; POST only in the
-  create path; legacy parse per bullet shape, unparseable → blocking;
+- Obsidian: create = POST temp → MOVE no-overwrite; 409 → temp DELETEd +
+  `already-exists`; sweep deletes only expired temp notes; temp folder
+  excluded from reads/queries; fitness: no `PUT` anywhere, POST/MOVE only
+  in `CreateNoteAsync`, DELETE only on `TempFolder` paths; legacy parse per bullet shape, unparseable → blocking;
   migration fault injected at each step → re-read loses nothing, re-run
   completes; union read with `migration-incomplete`.
 - Mcp: role → tools map from the sample; `answer_decision` hidden for
@@ -802,7 +812,7 @@ writer. Any save to a legacy note or one of its embedded children:
 ### Parallelism
 
 T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
-so every commit builds). T3 → T6. T8 reopen is independent (F-35 gate).
+so every commit builds). T3 → T6. T8 reopen is independent.
 {T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11} → T16.
 {T5, T7, T9} → T10. {T10, T11} → T12 ∥ T17. T10 → T13.
 {T12, T13, T17} → T14 (F-10). {T12, T13, T16, T17} → T15.
@@ -1101,7 +1111,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - `ViolationCode` + `undeclared-type`, `illegal-child`,
     `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`,
     `uncommitted-child`, `legacy-format`, `legacy-unparseable`,
-    `migration-incomplete`, `malformed-note`.
+    `migration-incomplete`, `malformed-note`, `already-exists` (F-35).
   - Move `ReconcileReport` (D/Policy) and `ValueList<T>` (D/WorkItems) into
     Primitives; `FileScope`/`Outcome` reuse `ValueList` equality (F-27).
   - `Versioned<T>` + `StoreReport` (default empty).
@@ -1164,18 +1174,21 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Infrastructure/Workflows/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
 - **AGENTWF-US-001-T8**: Obsidian transport. status: backlog (reopened
-  Rev 6; prior reopens reviewed clean incl. security). Gate: F-35.
-  - `CreateNoteAsync(id, markdown)`: GET 404 → `POST /vault/<id>.md` →
-    verify-read; exists or mismatch → `precondition-failed`.
-  - Fitness: `PUT` still never; `POST /vault/` only inside
-    `CreateNoteAsync`.
+  Rev 6; prior reopens reviewed clean incl. security).
+  - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
+    DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
+  - `TempNoteSweeper`; `ObsidianOptions` `TempFolder`, `TempNoteMaxAge`,
+    `TempSweepInterval` + validation (not inside `NotesFolder`).
+  - Fitness: `PUT` never; POST/MOVE only inside `CreateNoteAsync`; DELETE
+    only on `TempFolder` paths.
   - scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
     `T/Architecture/StoreWriteFitnessTests.cs`.
   - depends-on: [[AGENTWF-US-001-T2]]
 - **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
     `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
-    before note GET; `SearchHit.Filename` re-validated (F-27).
+    before note GET; `SearchHit.Filename` re-validated (F-27); hits
+    outside `NotesFolder` (incl. `TempFolder`) dropped.
   - Legacy read: `LegacyNoteParser`, `LegacyReadingOptions`
     (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, query
     merge, store warnings.
@@ -1295,6 +1308,10 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     object list (`activities`, `transitions`)?
   - Rev 6: the `tasks` list and `some`-over-tasks questions are moot
     (children are notes).
+  - F-35: is MOVE's exists-check + rename atomic w.r.t. other API requests
+    (two concurrent MOVEs to one destination → exactly one 409)? Does POST
+    create a missing `TempFolder`? `Destination` path format; DELETE on a
+    temp note. Non-atomic → re-plan create before T11.
   - If there's no version, the writer re-GETs between PATCHes. Domain is
     unaffected either way.
 - **F-10** (open, dev, design-gap): unverified whether Claude Code subagents
@@ -1381,15 +1398,21 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **F-33** (resolved, business-analyst, scope-question): parent to
   obsolete/cancelled with open children is blocked by definition gate
   rules; no cascade. User decision 2026-09-25. Sample gates in T7.
-- **F-34** (open, architect, scope-question): Claiming AC requires "every
+- **F-34** (resolved, architect, scope-question): Claiming AC requires "every
   `depends-on` item … dependency-satisfying" and "every sibling dependency
   … sibling-satisfying". For a sibling dep (sample: task in-review) both
   can't hold. Planned reading: sibling deps use `satisfies-siblings` only;
   the general rule covers non-sibling deps. BA to confirm or reword.
-- **F-35** (open, architect, design-gap): child notes need creation; the
+  Resolved: user decision 2026-09-26 — sibling deps satisfied by the type's
+  `satisfies-siblings` states, others by `satisfies-dependencies`; both per
+  type. BA rewording the AC. Technical Direction already matches.
+- **F-35** (resolved, architect, design-gap): child notes need creation; the
   plugin appears to create only via `PUT` (forbidden) or `POST` (append,
   creates if missing; no conditional create known; medium confidence). Proposed: allow `POST /vault/<id>.md`
   only inside `CreateNoteAsync`, as GET-404 → POST → verify-read; a
   collision is `precondition-failed` + `malformed-note`. Needs user
   approval (exception to the PATCH-only write rule) and live-plugin check
   of POST semantics. Gate before T8 reopen.
+  Resolved: user decision 2026-09-26 — POST to a unique temp note, MOVE
+  without overwrite (409 → DELETE temp, `already-exists`); per plugin
+  openapi. MOVE atomicity added to the F-9 gate. T2, T8, T9, T16 updated.
