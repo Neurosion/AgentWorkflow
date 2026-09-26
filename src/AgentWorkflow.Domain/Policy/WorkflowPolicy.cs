@@ -4,30 +4,87 @@ using AgentWorkflow.Domain.Workflows;
 
 namespace AgentWorkflow.Domain.Policy;
 
-public sealed class WorkflowPolicy(IGuardResolver guards)
+public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hierarchy = null)
 {
-    // Output-dependent checks (`when`, guards) are left to Evaluate at submit time.
+    private static readonly Actor Rollup = new(new ActorId(WorkflowRoles.Rollup.Value), WorkflowRoles.Rollup);
+
+    private readonly HierarchyOptions _hierarchy = hierarchy ?? HierarchyOptions.Default;
+
+    // Output-dependent checks (`when`, gates on the resolved target, guards) are left to Evaluate at submit time.
     public IReadOnlyList<TriggerName> PermittedTriggers(WorkflowDefinition def, WorkItem item, Actor actor, DateTimeOffset now) =>
         def.TypeOf(item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
             ? type.Transitions
                 .Where(t => t.From == item.State)
                 .Select(t => t.Trigger)
                 .Distinct()
-                .Where(trigger => Admit(type, item, actor, trigger, now).Violations.Count == 0)
+                .Where(trigger => Admit(type, item, actor, trigger, now, checkLease: true).Violations.Count == 0)
                 .ToList()
             : [];
 
-    // Accumulates every violation: role, lease, `when`, then each guard.
+    // Accumulates every violation: role, lease, `when`, gates, then each guard.
     public Outcome<TransitionDefinition> Evaluate(
-        WorkflowDefinition def, WorkItem item, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now)
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now) =>
+        Evaluate(def, ctx, actor, trigger, output, now, checkLease: true);
+
+    // Rollup fires regardless of who holds the parent; gates and guards still apply. First rule in definition order wins.
+    public TriggerName? EvaluateAdvance(WorkflowDefinition def, ItemContext parent, DateTimeOffset now) =>
+        def.Advances
+            .Where(rule => rule.ParentType == parent.Item.Type && Rollups.AdvanceHolds(def, parent, rule))
+            .Select(rule => rule.Trigger)
+            .FirstOrDefault(trigger =>
+                Evaluate(def, parent, Rollup, trigger, StageOutput.Empty, now, checkLease: false) is Outcome<TransitionDefinition>.Ok);
+
+    public IReadOnlyList<Violation> CheckReadiness(
+        WorkflowDefinition def, StageDefinition stage, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>
+        Readiness.Check(def, stage, ctx, deps, actor, now, Reconcile(def, ctx));
+
+    public static Outcome<StateName> TargetOf(WorkItem item, TransitionDefinition transition) =>
+        transition.Target switch
+        {
+            TransitionTarget.State state => Outcome.Ok(state.Name),
+            TransitionTarget.ReturnToOrigin => History.OriginOf(item.Transitions, item.State) is { } origin
+                ? Outcome.Ok(origin)
+                : Outcome.Fail<StateName>(new Violation(
+                    ViolationCode.UnreachableState, $"No transition into '{item.State}' is recorded to return from.", item.Id.Value)),
+            _ => throw new InvalidOperationException($"Unknown target {transition.Target}."),
+        };
+
+    public ReconcileReport Reconcile(WorkflowDefinition def, ItemContext ctx) => Reconciliation.Of(def, ctx, _hierarchy);
+
+    public IReadOnlyList<StateName> Derive(WorkflowDefinition def, ItemContext ctx) =>
+        def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
+            ? type.DerivedRules
+                .Where(rule => rule.State is null || rule.State == ctx.Item.State)
+                .Where(rule => rule.Conditions.All(c => Holds(def, ctx, c)))
+                .Select(rule => rule.Name)
+                .Distinct()
+                .ToList()
+            : [];
+
+    private static bool Holds(WorkflowDefinition def, ItemContext ctx, DerivedCondition condition) => condition switch
     {
+        DerivedCondition.Activity a => Holds(a, ctx.Item),
+        DerivedCondition.Children c => Rollups.Holds(def, ctx, c),
+        _ => throw new InvalidOperationException($"Unknown condition {condition}."),
+    };
+
+    // Latest activity of the kind decides, so a later review supersedes an earlier one.
+    private static bool Holds(DerivedCondition.Activity condition, WorkItem item) =>
+        item.Activities.LastOrDefault(a => a.Kind == condition.Kind) is { } latest
+        && latest.Outcome == condition.Outcome
+        && !(condition.UnresolvedOnly && latest.IsResolved);
+
+    private Outcome<TransitionDefinition> Evaluate(
+        WorkflowDefinition def, ItemContext ctx, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now, bool checkLease)
+    {
+        var item = ctx.Item;
         var typeOf = def.TypeOf(item.Type);
         if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
         {
             return Outcome.Fail<TransitionDefinition>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        var (candidates, violations) = Admit(type, item, actor, trigger, now);
+        var (candidates, violations) = Admit(type, item, actor, trigger, now, checkLease);
         if (candidates.Count == 0)
         {
             return Outcome.Fail<TransitionDefinition>(violations);
@@ -43,50 +100,25 @@ public sealed class WorkflowPolicy(IGuardResolver guards)
         }
 
         var transition = matched[0];
-        if (TargetOf(item, transition) is Outcome<StateName>.Failed unresolved)
+        switch (TargetOf(item, transition))
         {
-            violations.AddRange(unresolved.Violations);
+            case Outcome<StateName>.Ok target:
+                violations.AddRange(Rollups.GateViolations(def, ctx, target.Value));
+                break;
+            case Outcome<StateName>.Failed unresolved:
+                violations.AddRange(unresolved.Violations);
+                break;
         }
 
-        var context = new GuardContext(def, item, actor, transition, output, now);
+        var context = new GuardContext(def, ctx, actor, transition, output, now);
         violations.AddRange(transition.Guards.SelectMany(g => guards.Resolve(g).Check(context)));
 
         return violations.Count == 0 ? Outcome.Ok(transition) : Outcome.Fail<TransitionDefinition>(violations);
     }
 
-    public static Outcome<StateName> TargetOf(WorkItem item, TransitionDefinition transition) =>
-        transition.Target switch
-        {
-            TransitionTarget.State state => Outcome.Ok(state.Name),
-            TransitionTarget.ReturnToOrigin => History.OriginOf(item.Transitions, item.State) is { } origin
-                ? Outcome.Ok(origin)
-                : Outcome.Fail<StateName>(new Violation(
-                    ViolationCode.UnreachableState, $"No transition into '{item.State}' is recorded to return from.", item.Id.Value)),
-            _ => throw new InvalidOperationException($"Unknown target {transition.Target}."),
-        };
-
-    public ReconcileReport Reconcile(WorkflowDefinition def, WorkItem item) => Reconciliation.Of(def, item);
-
-    // Children conditions need the item's children, which this overload lacks, so such a rule fails closed.
-    public IReadOnlyList<StateName> Derive(WorkflowDefinition def, WorkItem item) =>
-        def.TypeOf(item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
-            ? type.DerivedRules
-                .Where(rule => rule.State is null || rule.State == item.State)
-                .Where(rule => rule.Conditions.All(c => c is DerivedCondition.Activity a && Holds(a, item)))
-                .Select(rule => rule.Name)
-                .Distinct()
-                .ToList()
-            : [];
-
-    // Latest activity of the kind decides, so a later review supersedes an earlier one.
-    private static bool Holds(DerivedCondition.Activity condition, WorkItem item) =>
-        item.Activities.LastOrDefault(a => a.Kind == condition.Kind) is { } latest
-        && latest.Outcome == condition.Outcome
-        && !(condition.UnresolvedOnly && latest.IsResolved);
-
     // State, trigger, role and lease: the checks that don't depend on output.
     private static (IReadOnlyList<TransitionDefinition> Candidates, List<Violation> Violations) Admit(
-        ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now)
+        ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now, bool checkLease)
     {
         if (!type.IsDeclared(item.State))
         {
@@ -106,7 +138,8 @@ public sealed class WorkflowPolicy(IGuardResolver guards)
             violations.Add(new(ViolationCode.RoleDenied, $"Role '{actor.Role}' may not '{trigger}' from '{item.State}'.", actor.Role.Value));
         }
 
-        if (type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
+        // Leases guard stage work only; a stageless type's transitions need the role alone.
+        if (checkLease && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
         {
             violations.Add(lease);
         }

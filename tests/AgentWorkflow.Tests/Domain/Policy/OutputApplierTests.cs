@@ -15,7 +15,12 @@ public class OutputApplierTests
     private static readonly WorkItemId X2 = new("X-2");
 
     private static Outcome<WorkItem> Apply(StageDefinition stage, WorkItem item, string json) =>
-        OutputApplier.Apply(stage, item, Output(json), DevActor.Id, Now);
+        OutputApplier.Apply(Definition(), stage, new ItemContext(item), Output(json), DevActor.Id, new OperationId("op-1"), Now) switch
+        {
+            Outcome<SubmitPlan>.Ok ok => Outcome.Ok(ok.Value.Item),
+            Outcome<SubmitPlan>.Failed failed => Outcome.Fail<WorkItem>(failed.Violations),
+            _ => throw new InvalidOperationException(),
+        };
 
     private static IEnumerable<(ViolationCode Code, string? Target)> Pairs(IEnumerable<Violation> violations) =>
         violations.Select(v => (v.Code, v.Target));
@@ -28,7 +33,6 @@ public class OutputApplierTests
         var applied = Value(Apply(ArchitectStage, item, """
             {
               "design": "the design",
-              "result": "ignored: not a map part",
               "relations": { "depends-on": ["X-1", "X-2"] }
             }
             """));

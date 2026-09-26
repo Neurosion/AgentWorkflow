@@ -14,7 +14,7 @@ public class ReconcileTests
 
     private readonly WorkflowPolicy _policy = new(new TestGuards());
 
-    private ReconcileReport Reconcile(WorkItem item) => _policy.Reconcile(Definition(), item);
+    private ReconcileReport Reconcile(WorkItem item) => _policy.Reconcile(Definition(), new ItemContext(item));
 
     private static (ViolationCode Code, string? Target)[] Pairs(IEnumerable<Violation> violations) =>
         violations.Select(v => (v.Code, v.Target)).ToArray();

@@ -33,11 +33,14 @@ public class ValueListTests
         Should.Throw<ArgumentNullException>(() => ValueList<string>.From(null!));
 
     [Fact]
-    public void Equal_file_scopes_and_failures_hash_equal()
+    public void Owning_records_compare_lists_by_value_and_order()
     {
         var violation = new Violation(ViolationCode.Rejected, "x", null);
 
+        new FileScope(["a/**", "b/**"]).ShouldBe(new FileScope(["a/**", "b/**"]));
+        new FileScope(["a/**", "b/**"]).GetHashCode().ShouldBe(new FileScope(["a/**", "b/**"]).GetHashCode());
         new FileScope(["a/**", "b/**"]).ShouldNotBe(new FileScope(["b/**", "a/**"]));
+        Outcome.Fail<int>(violation).ShouldBe(Outcome.Fail<int>(violation));
         Outcome.Fail<int>(violation).GetHashCode().ShouldBe(Outcome.Fail<int>(violation).GetHashCode());
     }
 }

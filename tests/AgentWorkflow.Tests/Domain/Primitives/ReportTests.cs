@@ -56,4 +56,31 @@ public class ReportTests
         new ReconcileReport([A], []).IsBlocking.ShouldBeTrue();
         new ReconcileReport([], [A]).IsBlocking.ShouldBeFalse();
     }
+
+    [Fact]
+    public void Reconcile_report_equality_is_by_violation_sequence()
+    {
+        new ReconcileReport([A, B], [A]).ShouldBe(new ReconcileReport([A, B], [A]));
+        new ReconcileReport([A, B], [A]).GetHashCode().ShouldBe(new ReconcileReport([A, B], [A]).GetHashCode());
+        new ReconcileReport([A, B], []).ShouldNotBe(new ReconcileReport([B, A], []));
+        new ReconcileReport([A], []).ShouldNotBe(new ReconcileReport([], [A]));
+    }
+
+    [Fact]
+    public void Reconcile_report_does_not_alias_callers_lists()
+    {
+        var blocking = new List<Violation> { A };
+        var report = new ReconcileReport(blocking, []);
+
+        blocking.Add(B);
+
+        report.Blocking.ShouldBe([A]);
+    }
+
+    [Fact]
+    public void Reconcile_report_rejects_null_lists()
+    {
+        Should.Throw<ArgumentNullException>(() => new ReconcileReport(null!, []));
+        Should.Throw<ArgumentNullException>(() => new ReconcileReport([], null!));
+    }
 }
