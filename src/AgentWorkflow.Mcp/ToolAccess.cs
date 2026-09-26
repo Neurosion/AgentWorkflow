@@ -1,4 +1,5 @@
 using AgentWorkflow.Application;
+using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -42,7 +43,7 @@ public static partial class ToolAccess
             catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
             {
                 LogToolFailed(Services(request.Services).GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ToolAccess)), e, request.Params?.Name);
-                return ToolResults.Internal();
+                return e is StoreUnavailableException ? ToolResults.StoreUnavailable() : ToolResults.Internal();
             }
         };
 

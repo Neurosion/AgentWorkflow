@@ -30,5 +30,8 @@ public static class ToolResults
     public static CallToolResult Internal() =>
         Error([new Violation(InternalError, "The server failed to handle the call; see the server log.", null)]);
 
+    public static CallToolResult StoreUnavailable() =>
+        Error([new Violation(ViolationCode.StoreUnavailable, "The work-item store is unreachable or refused the server; see the server log.", null)]);
+
     private static TextContentBlock Text<T>(T value) => new() { Text = JsonSerializer.Serialize(value, Json) };
 }
