@@ -15,7 +15,7 @@ public class DeriveTests
         new(ActivityKind.ReviewPass, outcome, null, ReviewerActor.Id, Now.AddMinutes(-minutesAgo), resolved ? Now : null);
 
     private IReadOnlyList<StateName> Derive(StateName state, params Activity[] activities) =>
-        _policy.Derive(Definition(), Item(state, activities: activities));
+        _policy.Derive(Definition(), new ItemContext(Item(state, activities: activities)));
 
     [Fact]
     public void Clean_review_in_review_is_reviewed()
@@ -46,7 +46,7 @@ public class DeriveTests
     [Fact]
     public void Undeclared_type_derives_nothing()
     {
-        _policy.Derive(Definition(), Item(InReview, activities: [Review(ActivityOutcome.Clean, 1)], type: new ItemTypeName("epic")))
+        _policy.Derive(Definition(), new ItemContext(Item(InReview, activities: [Review(ActivityOutcome.Clean, 1)], type: new ItemTypeName("epic"))))
             .ShouldBeEmpty();
     }
 }

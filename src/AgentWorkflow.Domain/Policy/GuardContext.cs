@@ -5,8 +5,11 @@ namespace AgentWorkflow.Domain.Policy;
 
 public sealed record GuardContext(
     WorkflowDefinition Definition,
-    WorkItem Item,
+    ItemContext Context,
     Actor Actor,
     TransitionDefinition Transition,
     StageOutput Output,
-    DateTimeOffset Now);
+    DateTimeOffset Now)
+{
+    public WorkItem Item => Context.Item;
+}

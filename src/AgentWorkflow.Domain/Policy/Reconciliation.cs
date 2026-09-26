@@ -4,15 +4,16 @@ using AgentWorkflow.Domain.Workflows;
 
 namespace AgentWorkflow.Domain.Policy;
 
-// Flags persisted state no legal transition sequence could produce; never repairs.
+// Flags persisted state no legal write sequence could produce; never repairs.
 internal static class Reconciliation
 {
-    public static ReconcileReport Of(WorkflowDefinition def, WorkItem item)
+    public static ReconcileReport Of(WorkflowDefinition def, ItemContext ctx, HierarchyOptions hierarchy)
     {
-        IReadOnlyList<Violation> warnings = [.. MalformedLease(item)];
+        var item = ctx.Item;
+        IReadOnlyList<Violation> warnings = [.. MalformedLease(item), .. ctx.Store.Warnings];
         if (def.TypeOf(item.Type) is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
         {
-            return new([new(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value)], warnings);
+            return new([new(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value), .. ctx.Store.Blocking], warnings);
         }
 
         IReadOnlyList<Violation> blocking =
@@ -20,8 +21,13 @@ internal static class Reconciliation
             .. ItemState(type, item),
             .. ItemHistory(type, item),
             .. Decisions(type, item),
+            .. Hierarchy(def, ctx),
+            .. Cycle(ctx, hierarchy),
+            .. Uncommitted(ctx),
+            .. Rollups.GateViolations(def, ctx, item.State),
+            .. ctx.Store.Blocking,
         ];
-        return new(blocking, [.. Untracked(type, item), .. warnings]);
+        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. warnings]);
     }
 
     private static IEnumerable<Violation> ItemState(ItemTypeDefinition type, WorkItem item) =>
@@ -40,6 +46,11 @@ internal static class Reconciliation
         for (var i = 0; i < records.Count; i++)
         {
             var r = records[i];
+            if (i > 0 && r.From != records[i - 1].To)
+            {
+                yield return Unreachable($"History step {i} starts at '{r.From}' but step {i - 1} ended at '{records[i - 1].To}'.", item.Id.Value);
+            }
+
             var origin = History.OriginOf([.. records.Take(i)], r.From);
             if (!type.Transitions.Any(t => t.From == r.From && Reaches(t.Target, r.To, origin)))
             {
@@ -69,6 +80,62 @@ internal static class Reconciliation
         }
     }
 
+    // The reader surfaces extra parent values as `parent` relations rather than picking one.
+    private static IEnumerable<Violation> Hierarchy(WorkflowDefinition def, ItemContext ctx)
+    {
+        var item = ctx.Item;
+        var parents = item.Relations.Where(r => r.Kind == RelationKind.Parent).Select(r => r.Target)
+            .Prepend(item.Parent).OfType<WorkItemId>().Distinct().ToList();
+        if (parents.Count > 1)
+        {
+            yield return IllegalChild($"Item has {parents.Count} parents: {string.Join(", ", parents)}.", item);
+        }
+
+        if (item.Parent is null)
+        {
+            yield break;
+        }
+
+        if (ctx.Parent is not { } parent)
+        {
+            yield return IllegalChild($"Parent '{item.Parent}' is missing.", item);
+        }
+        else if (!def.IsAllowedChild(parent.Type, item.Type))
+        {
+            yield return IllegalChild($"'{item.Type}' is not an allowed child of '{parent.Type}' ('{parent.Id}').", item);
+        }
+    }
+
+    // One report per item: self-parent, revisit and over-depth are the same broken chain seen differently.
+    private static IEnumerable<Violation> Cycle(ItemContext ctx, HierarchyOptions hierarchy)
+    {
+        var item = ctx.Item;
+        var seen = new HashSet<WorkItemId> { item.Id };
+        var revisit = item.Parent == item.Id ? item.Id : ctx.Ancestors.Select(a => a.Id).FirstOrDefault(id => !seen.Add(id));
+        if (revisit is not null)
+        {
+            return [new(ViolationCode.HierarchyCycle, $"Ancestor walk revisits '{revisit}'.", item.Id.Value)];
+        }
+
+        return ctx.Ancestors.Count > hierarchy.MaxDepth
+            ? [new(ViolationCode.HierarchyCycle, $"Ancestor chain exceeds max depth {hierarchy.MaxDepth}.", item.Id.Value)]
+            : [];
+    }
+
+    // Without a parent there is no commit marker to look for; the missing parent is reported instead.
+    private static IEnumerable<Violation> Uncommitted(ItemContext ctx) =>
+        ctx.Item.Origin is { } origin && ctx.Parent is { } parent && !ItemContext.IsCommitted(ctx.Item, parent)
+            ? [new(ViolationCode.UncommittedChild, $"Created by operation '{origin.Op}', which '{parent.Id}' never committed.", ctx.Item.Id.Value)]
+            : [];
+
+    private static IEnumerable<Violation> Unfired(WorkflowDefinition def, ItemTypeDefinition type, ItemContext ctx) =>
+        def.Advances
+            .Where(rule => rule.ParentType == type.Name
+                && type.Transitions.Any(t => t.From == ctx.Item.State && t.Trigger == rule.Trigger && t.Roles.Contains(WorkflowRoles.Rollup))
+                && Rollups.AdvanceHolds(def, ctx, rule))
+            .Select(rule => new Violation(ViolationCode.UnfiredRollup, $"Unfired {Rollups.Describe(rule)}.", ctx.Item.Id.Value))
+            .ToList();
+
     // Pre-existing items have no history; the first transition starts the chain.
     private static IEnumerable<Violation> Untracked(ItemTypeDefinition type, WorkItem item) =>
         item.Transitions.Count == 0 && item.State != type.Initial
@@ -79,6 +146,8 @@ internal static class Reconciliation
         item.MalformedLease is { } raw
             ? [new(ViolationCode.MalformedLease, $"Lease '{raw}' is unreadable; treated as unleased.", item.Id.Value)]
             : [];
+
+    private static Violation IllegalChild(string message, WorkItem item) => new(ViolationCode.IllegalChild, message, item.Id.Value);
 
     private static Violation Unreachable(string message, string target) => new(ViolationCode.UnreachableState, message, target);
 }

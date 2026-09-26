@@ -67,7 +67,7 @@ public class PermittedTriggersTests
         var permitted = _policy.PermittedTriggers(def, item, ReviewerActor, Now);
 
         permitted.ShouldBe([Submit, WorkflowTriggers.Ask]);
-        _policy.Evaluate(def, item, ReviewerActor, Submit, Output("""{"result":"clean"}"""), Now)
+        _policy.Evaluate(def, new ItemContext(item), ReviewerActor, Submit, Output("""{"result":"clean"}"""), Now)
             .ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
     }
 }

@@ -25,7 +25,7 @@ public class EvaluateTests
             Architected, To(Backlog), Reject, [Architect], null, [new("g1", []), new("g2", [])]));
         var item = Item(Architected, lease: LiveLease(OtherDev));
 
-        var violations = Failures(_policy.Evaluate(def, item, DevActor, Reject, Empty, Now));
+        var violations = Failures(_policy.Evaluate(def, new ItemContext(item), DevActor, Reject, Empty, Now));
 
         Codes(violations).ShouldBe(
             [ViolationCode.RoleDenied, ViolationCode.LeaseHeld, ViolationCode.GuardFailed, ViolationCode.GuardFailed],
@@ -40,7 +40,7 @@ public class EvaluateTests
     {
         var item = Item(InReview, lease: LiveLease(ReviewerActor));
 
-        var transition = Value(_policy.Evaluate(Definition(), item, ReviewerActor, Submit, Output($$"""{"result":"{{result}}"}"""), Now));
+        var transition = Value(_policy.Evaluate(Definition(), new ItemContext(item), ReviewerActor, Submit, Output($$"""{"result":"{{result}}"}"""), Now));
 
         transition.Target.ShouldBe(To(new StateName(target)));
     }
@@ -53,7 +53,7 @@ public class EvaluateTests
             InReview, To(Done), Submit, [Reviewer], new OutputMatch("urgent", "yes"), []));
         var item = Item(InReview, lease: LiveLease(ReviewerActor));
 
-        var violations = Failures(_policy.Evaluate(def, item, ReviewerActor, Submit, Output("""{"result":"clean","urgent":"yes"}"""), Now));
+        var violations = Failures(_policy.Evaluate(def, new ItemContext(item), ReviewerActor, Submit, Output("""{"result":"clean","urgent":"yes"}"""), Now));
 
         Codes(violations).ShouldBe([ViolationCode.AmbiguousTransition]);
     }
@@ -64,7 +64,7 @@ public class EvaluateTests
     {
         var item = Item(InReview, lease: LiveLease(ReviewerActor));
 
-        var violations = Failures(_policy.Evaluate(Definition(), item, ReviewerActor, Submit, Output("""{"result":"meh"}"""), Now));
+        var violations = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ReviewerActor, Submit, Output("""{"result":"meh"}"""), Now));
 
         Codes(violations).ShouldBe([ViolationCode.IllegalTransition]);
     }
@@ -75,7 +75,7 @@ public class EvaluateTests
     {
         var item = Item(Backlog);
 
-        var violations = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now));
+        var violations = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now));
 
         violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.IllegalTransition);
     }
@@ -85,7 +85,7 @@ public class EvaluateTests
     {
         var item = Item(new StateName("reviewed"));
 
-        var violations = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now));
+        var violations = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now));
 
         violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UndeclaredState);
     }
@@ -96,7 +96,7 @@ public class EvaluateTests
     {
         var item = Item(Architected, lease: ExpiredLease(ArchitectActor), sections: WithDesign);
 
-        Value(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now)).Target.ShouldBe(To(InProgress));
+        Value(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now)).Target.ShouldBe(To(InProgress));
     }
 
     // TP-33
@@ -113,7 +113,7 @@ public class EvaluateTests
     {
         var item = Item(Architected, lease: lease, sections: WithDesign);
 
-        var violation = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
+        var violation = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
 
         violation.Code.ShouldBe(ViolationCode.LeaseHeld);
         violation.Target.ShouldBe(target);
@@ -124,7 +124,7 @@ public class EvaluateTests
     {
         var item = Item(Architected, lease: LiveLease(ArchitectActor), type: new ItemTypeName("epic"));
 
-        var violation = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
+        var violation = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
 
         violation.Code.ShouldBe(ViolationCode.UndeclaredType);
         violation.Target.ShouldBe("epic");
@@ -135,8 +135,8 @@ public class EvaluateTests
     {
         var flag = Item(Open, type: FlagType);
 
-        Value(_policy.Evaluate(Definition(), flag, HumanActor, new TriggerName("resolve"), Empty, Now)).Target.ShouldBe(To(Resolved));
-        Codes(Failures(_policy.Evaluate(Definition(), flag, ArchitectActor, Plan, Empty, Now))).ShouldBe([ViolationCode.IllegalTransition]);
+        Value(_policy.Evaluate(Definition(), new ItemContext(flag), HumanActor, new TriggerName("resolve"), Empty, Now)).Target.ShouldBe(To(Resolved));
+        Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(flag), ArchitectActor, Plan, Empty, Now))).ShouldBe([ViolationCode.IllegalTransition]);
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public class EvaluateTests
     {
         var item = Item(Architected, lease: LiveLease(ArchitectActor));
 
-        var violation = Failures(_policy.Evaluate(Definition(), item, ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
+        var violation = Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, Submit, Empty, Now)).ShouldHaveSingleItem();
 
         violation.Code.ShouldBe(ViolationCode.GuardFailed);
         violation.Target.ShouldBe(Design.Value);
@@ -167,7 +167,7 @@ public class EvaluateTests
             ],
             decisions: [new("Which?", ["a"], DevActor.Id, Now)]);
 
-        var answer = Value(_policy.Evaluate(Definition(), item, HumanActor, WorkflowTriggers.Answer, Empty, Now));
+        var answer = Value(_policy.Evaluate(Definition(), new ItemContext(item), HumanActor, WorkflowTriggers.Answer, Empty, Now));
 
         answer.Target.ShouldBe(TransitionTarget.ReturnToOrigin.Instance);
         Value(WorkflowPolicy.TargetOf(item, answer)).ShouldBe(from);
@@ -178,7 +178,7 @@ public class EvaluateTests
     {
         var item = Item(Parked, decisions: [new("Which?", ["a"], DevActor.Id, Now)]);
 
-        Codes(Failures(_policy.Evaluate(Definition(), item, HumanActor, WorkflowTriggers.Answer, Empty, Now)))
+        Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(item), HumanActor, WorkflowTriggers.Answer, Empty, Now)))
             .ShouldBe([ViolationCode.UnreachableState]);
     }
 
@@ -187,7 +187,7 @@ public class EvaluateTests
     {
         var item = Item(Parked, transitions: [Moved(InReview, Parked)]);
 
-        Codes(Failures(_policy.Evaluate(Definition(), item, ReviewerActor, WorkflowTriggers.Answer, Empty, Now)))
+        Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(item), ReviewerActor, WorkflowTriggers.Answer, Empty, Now)))
             .ShouldBe([ViolationCode.RoleDenied]);
     }
 
@@ -218,7 +218,7 @@ public class EvaluateTests
         var actor = ArchitectActor with { Role = StageRole(stateName) };
         var item = Item(stateName, lease: lease);
 
-        Value(_policy.Evaluate(Definition(), item, actor, WorkflowTriggers.Ask, Empty, Now)).Target.ShouldBe(To(Parked));
+        Value(_policy.Evaluate(Definition(), new ItemContext(item), actor, WorkflowTriggers.Ask, Empty, Now)).Target.ShouldBe(To(Parked));
     }
 
     public static TheoryData<string, Lease?> AskLeaseHeld() => new()
@@ -236,7 +236,7 @@ public class EvaluateTests
         var actor = ArchitectActor with { Role = StageRole(stateName) };
         var item = Item(stateName, lease: lease);
 
-        Codes(Failures(_policy.Evaluate(Definition(), item, actor, WorkflowTriggers.Ask, Empty, Now)))
+        Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(item), actor, WorkflowTriggers.Ask, Empty, Now)))
             .ShouldBe([ViolationCode.LeaseHeld]);
     }
 
@@ -247,7 +247,7 @@ public class EvaluateTests
     {
         var item = Item(new StateName(state), lease: LiveLease(ArchitectActor));
 
-        Codes(Failures(_policy.Evaluate(Definition(), item, ArchitectActor, WorkflowTriggers.Ask, Empty, Now)))
+        Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(item), ArchitectActor, WorkflowTriggers.Ask, Empty, Now)))
             .ShouldBe([ViolationCode.IllegalTransition]);
     }
 }

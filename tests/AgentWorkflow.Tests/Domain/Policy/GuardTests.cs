@@ -11,7 +11,7 @@ public class GuardTests
     private static GuardContext Context(WorkItem item, StageOutput? output = null)
     {
         var def = Definition();
-        return new(def, item, DevActor, Value(def.TypeOf(Story)).Transitions[0], output ?? StageOutput.Empty, Now);
+        return new(def, new ItemContext(item), DevActor, Value(def.TypeOf(Story)).Transitions[0], output ?? StageOutput.Empty, Now);
     }
 
     // TP-40
