@@ -1108,6 +1108,10 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 - Ticks kept only where the line and the implemented behavior stand
   unchanged. Retired (Rev 6 model deleted): TP-14 (→ TP-112), TP-16
   (→ TP-200), TP-24.
+- T4 (ec6506c) deleted the embedded-task tests (`AllTasksAt`,
+  per-task reconcile/ask/applier cases). No line orphaned: TP-39 (typed
+  gates), TP-42 (`children`), TP-43 (per-type), TP-44 (any type) are the
+  typed-item equivalents, owned by T5.
 - Time: inject `FakeTimeProvider` / `now`; no wall clock, no sleeps.
   `OperationId` via fake `IOperationIdSource`.
 - Sample-bound checks iterate the sample's declared states, not a
@@ -1208,13 +1212,16 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | V1 derived `reviewed`/`needs-revision` (both modes), not persisted/settable | TP-17, TP-36, TP-83, TP-117, TP-118, TP-245 |
 | V2 derived rules per type over activities and children | TP-220, TP-242 |
 | P1 edit = token-checked partial update, never whole note | TP-61, TP-90, TP-91, TP-94 |
-| P2 create on existing id → `already-exists`, note unchanged | TP-98, TP-268, TP-305, TP-325 |
-| P3 delete only server-created temp notes | TP-268, TP-270, TP-272 |
-| P4 fitness: no PUT; PATCH body; POST/MOVE only in create; DELETE only temp | TP-60, TP-61, TP-266, TP-267, TP-272 |
-| P5 stale caller token → `PreconditionFailed`, nothing written, one attempt | TP-62, TP-91, TP-140, TP-160, TP-170, TP-310 |
-| P6 no parent token → counter PATCH only re-read + retried, bounded, jittered | TP-112, TP-311, TP-314, TP-330 |
-| P7 counter retry exhausted → `PreconditionFailed`, no child | TP-112, TP-311 |
-| P8 no other automatic retry | TP-62, TP-91, TP-107, TP-310, NFR no auto-retry |
+| P2 create where note exists at MOVE check → `already-exists`, note unchanged | TP-98, TP-268, TP-305, TP-333 |
+| P3 stale migrator: marker renewal fails → zero further writes | TP-322, TP-333 |
+| P4 foreign create in MOVE window → detection-only residual (pending F-9) | TP-325 |
+| P5 delete only server-created temp notes | TP-268, TP-270, TP-272, TP-327 |
+| P6 fitness: no PUT; PATCH body; POST/MOVE only in create; DELETE only temp | TP-60, TP-61, TP-266, TP-267, TP-272 |
+| P7 stale caller token → `PreconditionFailed`, nothing written, one attempt | TP-62, TP-91, TP-140, TP-160, TP-170, TP-310 |
+| P8 no parent token → counter PATCH only re-read + retried, bounded, jittered | TP-112, TP-311, TP-314, TP-330 |
+| P9 legacy parent/child → family migrated under marker, then reserve; live marker/412 = stale counter token | TP-313, TP-317, TP-321 |
+| P10 counter retry exhausted → `PreconditionFailed`, no child | TP-112, TP-311 |
+| P11 no other automatic retry | TP-62, TP-91, TP-107, TP-310, NFR no auto-retry |
 | X1 five projects in `.slnx` | TP-66 |
 | X2 layer rules fitness | existing `LayerDependencyTests`, TP-67 |
 | X3 read-only tools ship first | TP-87 |
@@ -1233,6 +1240,9 @@ Decisions without an AC
 | F-41/F-44 `TempFolder` rules, default | TP-78, TP-271 |
 | F-43 create nonce (detection only) | TP-282, TP-325 |
 | F-45 child id allocation, migration marker, T8 carry-overs | TP-112, TP-170, TP-237, TP-240, TP-290, TP-310–TP-317, TP-320, TP-321, TP-326, TP-330–TP-332 |
+| F-47 legacy target: migrate family, then reserve (T16 decorator) | TP-313, TP-314, TP-317 |
+| F-48 stale migrator stopped by marker renewal | TP-163, TP-322, TP-333 |
+| T8 sweep cap, permanent temp DELETE | TP-327 |
 | F-27 review notes | TP-09, TP-78, TP-182, TP-260, TP-290, TP-295 |
 
 ### Test cases
@@ -1243,50 +1253,50 @@ T2 — primitives
 - [x] TP-03 [T2] `Lease` live iff `now < expires`: `now == expires` expired, `expires − 1 tick` live.
 - [x] TP-04 [T2] `FileScope` accepts repo-relative globs; rejects empty glob, rooted (`/x`, `C:\x`), and `..`-containing globs; empty list allowed (policy fails closed).
 - [x] TP-05 [T2] `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`: well-known strings round-trip; unknown → `Custom`, no throw.
-- [ ] TP-06 [T2] New codes (`undeclared-type`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`, `uncommitted-child`, `legacy-format`, `legacy-unparseable`, `migration-incomplete`, `malformed-note`, `already-exists`) round-trip and are in `WellKnown`; `ItemTypeName`, `OperationId` follow TP-02.
-- [ ] TP-07 [T2] `ValueList<T>` (Primitives): order-sensitive equality + matching hash; `FileScope` and `Outcome` equality give the same results as before the move.
-- [ ] TP-08 [T2] `Versioned<T>` carries value, token, `StoreReport` (default empty, never null); `ReconcileReport` behaves as before its move.
-- [ ] TP-09 [T2] `Outcome.Combine` with a null element → `ArgumentNullException`; `NonBlankString` ctor `private protected` (reflection); every kind VO answers `IsCustom` identically for the same value.
+- [x] TP-06 [T2] New codes (`undeclared-type`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`, `uncommitted-child`, `legacy-format`, `legacy-unparseable`, `migration-incomplete`, `malformed-note`, `already-exists`) round-trip and are in `WellKnown`; `ItemTypeName`, `OperationId` follow TP-02.
+- [x] TP-07 [T2] `ValueList<T>` (Primitives): order-sensitive equality + matching hash; `FileScope` and `Outcome` equality give the same results as before the move.
+- [x] TP-08 [T2] `Versioned<T>` carries value, token, `StoreReport` (default empty, never null); `ReconcileReport` behaves as before its move.
+- [x] TP-09 [T2] `Outcome.Combine` with a null element → `ArgumentNullException`; `NonBlankString` ctor `private protected` (reflection); every kind VO answers `IsCustom` identically for the same value.
 
 T3 — `WorkItem`
-- [ ] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; only `Created` carries the whole note.
-- [ ] TP-11 [T3] `ApplyTransition(.., op?)` sets state + appends `{from,to,role,actor,at=now,op}` in one `PendingChanges`; `op` null when not given.
+- [x] TP-10 [T3] Each command records exactly its expected `WorkItemChange`s; only `Created` carries the whole note.
+- [x] TP-11 [T3] `ApplyTransition(.., op?)` sets state + appends `{from,to,role,actor,at=now,op}` in one `PendingChanges`; `op` null when not given.
 - [x] TP-12 [T3] `AnswerDecision` fills answer/by/at on the last unanswered decision only; earlier decisions unchanged.
 - [x] TP-13 [T3] `AnswerDecision` with no pending decision → `Failed`, zero changes.
 - [x] TP-15 [T3] `Activity` append-only; `ResolveActivity` on unknown/already-resolved → `Failed`.
 - [x] TP-17 [T3] No command/setter for derived states; `PendingChanges` never holds one.
 - [x] TP-18 [T3] `SetRelations(kind)` replaces only that kind; `references` not settable.
-- [ ] TP-19 [T3] `SetRelations(parent|child)` → `Failed`, zero changes.
-- [ ] TP-200 [T3] `Claim` sets lease `(actor, expires)` → one change; `Release` clears it → one change; `Release` with no lease → `Failed`, zero changes.
-- [ ] TP-201 [T3] `Type` and `Parent` have no setter or command (reflection); set only by `Create`.
-- [ ] TP-202 [T3] `WorkItem.Create(..)` → exactly one `Created` change holding type, parent, initial state, origin, scope, relations, sections; zero transition records.
-- [ ] TP-203 [T3] `SetScope` replaces scope, one change; `Retitle` blank → `Failed`.
-- [ ] TP-204 [T3] `Activity.Findings`: `FindingRecord` blank title/text rejected; order kept; activity without findings has an empty list.
+- [x] TP-19 [T3] `SetRelations(parent|child)` → `Failed`, zero changes.
+- [x] TP-200 [T3] `Claim` sets lease `(actor, expires)` → one change; `Release` clears it → one change; `Release` with no lease → `Failed`, zero changes.
+- [x] TP-201 [T3] `Type` and `Parent` have no setter or command (reflection); set only by `Create`.
+- [x] TP-202 [T3] `WorkItem.Create(..)` → exactly one `Created` change holding type, parent, initial state, origin, scope, relations, sections; zero transition records.
+- [x] TP-203 [T3] `SetScope` replaces scope, one change; `Retitle` blank → `Failed`.
+- [x] TP-204 [T3] `Activity.Findings`: `FindingRecord` blank title/text rejected; order kept; activity without findings has an empty list.
 
 T4 — `WorkflowDefinition` (type registry)
 - [x] TP-20 [T4] `Create` returns every invariant violation at once, not the first.
 - [x] TP-21 [T4] Transition/stage/rule referencing an undeclared state (e.g. `reviewed`) → `undeclared-state`.
 - [x] TP-22 [T4] Same (from, trigger, role) without distinguishing `when` → load fails.
 - [x] TP-23 [T4] Park: 0 or 2 park states; exit not `answer`; target not `ReturnToOrigin`; agent role on `answer` → each fails.
-- [ ] TP-25 [T4] Boundaries per type: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one staged type with park + flag type, `*`→flag) loads.
+- [x] TP-25 [T4] Boundaries per type: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one staged type with park + flag type, `*`→flag) loads.
 - [x] TP-26 [T4] Derived rule on undeclared state/activity → load fails.
 - [x] TP-27 [T4] Declared `ask` transition → load fails; `Create` synthesizes exactly one `ask` per stage state → park, role = that stage's role; none from park, terminal or non-stage states.
-- [ ] TP-28 [T4] Output map `relations` listing `references`, `parent` or `child` → load fails.
-- [ ] TP-210 [T4] Zero types or duplicate type names → fail; `TypeOf(undeclared)` → `undeclared-type`.
-- [ ] TP-211 [T4] Transition/stage/derived reference to another type's state → `undeclared-state`, message names the type.
-- [ ] TP-212 [T4] Staged type with 0 or 2 parks fails; unstaged type with 0 parks loads; each type's synthesized `ask` targets its own park.
-- [ ] TP-213 [T4] `satisfies-dependencies` on a non-terminal state fails; none in the definition fails; `satisfies-siblings` on a park fails, on any other state loads.
-- [ ] TP-214 [T4] Child rule naming an undeclared type fails; `"*"` expands to every type (flag under flag, finding, task, story); flag type not allowed under one type → fails; `flag-type`/`finding-type` undeclared → fails.
-- [ ] TP-215 [T4] Child-capable type without `id-suffix`, or duplicate suffix → fails; top-level-only type without suffix loads.
-- [ ] TP-216 [T4] `review:` without `feedback` → `ChildItems(def.FindingType)`, kind `review-pass`; `ChildItems(t)` or `Output.Children` type not allowed under the stage's type → fails.
-- [ ] TP-217 [T4] `ParentStates` not a state of an allowed parent type → fails; `ParentProjection` kept in order.
-- [ ] TP-218 [T4] Gate: undeclared type, disallowed pair, `Min < 0` → each fails; quantifier only `all-in`/`any-in`/`none-in`.
-- [ ] TP-219 [T4] Advance: undeclared type/state/trigger; trigger without a parent-type transition whose roles include `rollup` → fails; stage role `rollup` → fails; reserved `ask`/`answer` as trigger → fails.
-- [ ] TP-220 [T4] Derived `Children(type, q, states)` with undeclared/disallowed type or foreign state → fails; rules sharing a name load (OR'd).
-- [ ] TP-221 [T4] Deleted model absent (reflection over Domain): `TaskStates`, `TaskSettings`, `WorkUnit`, `PipelineTask`, `Flag`, `TaskDependency`, `TaskId`, `TransitionRecord.Task`, `Activity.Task`; no `"task"`/`"finding"`/`"flag"` type literal in `src/AgentWorkflow.Domain` sources.
-- [ ] TP-222 [T4] Each load invariant violated alone → exactly its code; all violated together → all reported.
-- [ ] TP-223 [T4] `StateSelector`: `States` over a mixed child list, or naming another type's state → fails; `Class` resolving empty for any listed child type → fails naming type + class; `Resolve` per class (`terminal`, `non-terminal` incl. park, `park`, `satisfies-dependencies`, `satisfies-siblings`); renaming a terminal state keeps class gates/derived rules valid.
-- [ ] TP-224 [T4] Stageless type: no park required, no synthesized `ask`, not claimable; derived rule `State` optional, when set must be the item type's.
+- [x] TP-28 [T4] Output map `relations` listing `references`, `parent` or `child` → load fails.
+- [x] TP-210 [T4] Zero types or duplicate type names → fail; `TypeOf(undeclared)` → `undeclared-type`.
+- [x] TP-211 [T4] Transition/stage/derived reference to another type's state → `undeclared-state`, message names the type.
+- [x] TP-212 [T4] Staged type with 0 or 2 parks fails; unstaged type with 0 parks loads; each type's synthesized `ask` targets its own park.
+- [x] TP-213 [T4] `satisfies-dependencies` on a non-terminal state fails; none in the definition fails; `satisfies-siblings` on a park fails, on any other state loads.
+- [x] TP-214 [T4] Child rule naming an undeclared type fails; `"*"` expands to every type (flag under flag, finding, task, story); flag type not allowed under one type → fails; `flag-type`/`finding-type` undeclared → fails.
+- [x] TP-215 [T4] Child-capable type without `id-suffix`, or duplicate suffix → fails; top-level-only type without suffix loads.
+- [x] TP-216 [T4] `review:` without `feedback` → `ChildItems(def.FindingType)`, kind `review-pass`; `ChildItems(t)` or `Output.Children` type not allowed under the stage's type → fails.
+- [x] TP-217 [T4] `ParentStates` not a state of an allowed parent type → fails; `ParentProjection` kept in order.
+- [x] TP-218 [T4] Gate: undeclared type, disallowed pair, `Min < 0` → each fails; quantifier only `all-in`/`any-in`/`none-in`.
+- [x] TP-219 [T4] Advance: undeclared type/state/trigger; trigger without a parent-type transition whose roles include `rollup` → fails; stage role `rollup` → fails; reserved `ask`/`answer` as trigger → fails.
+- [x] TP-220 [T4] Derived `Children(type, q, states)` with undeclared/disallowed type or foreign state → fails; rules sharing a name load (OR'd).
+- [x] TP-221 [T4] Deleted model absent (reflection over Domain): `TaskStates`, `TaskSettings`, `WorkUnit`, `PipelineTask`, `Flag`, `TaskDependency`, `TaskId`, `TransitionRecord.Task`, `Activity.Task`; no `"task"`/`"finding"`/`"flag"` type literal in `src/AgentWorkflow.Domain` sources.
+- [x] TP-222 [T4] Each load invariant violated alone → exactly its code; all violated together → all reported.
+- [x] TP-223 [T4] `StateSelector`: `States` over a mixed child list, or naming another type's state → fails; `Class` resolving empty for any listed child type → fails naming type + class; `Resolve` per class (`terminal`, `non-terminal` incl. park, `park`, `satisfies-dependencies`, `satisfies-siblings`); renaming a terminal state keeps class gates/derived rules valid.
+- [x] TP-224 [T4] Stageless type: no park required, no synthesized `ask`, not claimable; derived rule `State` optional, when set must be the item type's.
 
 T5 — policy
 - [ ] TP-30 [T5] `Evaluate` with wrong role + foreign live lease + 2 failing guards + gate miss → all 5 violations.
@@ -1323,11 +1333,11 @@ T5 — policy
 - [ ] TP-246 [T5] Stageless type (flag): `Evaluate` checks role only, no lease; wrong role → `role-denied`; never a `Readiness` candidate.
 
 T6 — ports
-- [ ] TP-45 [T6] `IsSatisfiedBy` per node, nested And/Or/Not; empty And = true, empty Or = false.
-- [ ] TP-46 [T6] `ProviderCapabilities.Check` returns one `not-supported` per unsupported target, prefixed `field:`/`section:`/`relation:` (e.g. `field:owner`), recursing into Not/Or; a section or relation named like a field doesn't share its capability.
-- [ ] TP-47 [T6] Multi-hop `RelationTo` / aggregation → `not-supported`.
-- [ ] TP-48 [T6] `FieldEquals(Type, x)` and `ChildOf(id)` (= `FieldEquals(Parent, id)`) evaluate in memory; `ChildOf` matches direct children only.
-- [ ] TP-49 [T6] `RelationTo(parent|child)` → `not-supported`, target `relation:parent`/`relation:child`.
+- [x] TP-45 [T6] `IsSatisfiedBy` per node, nested And/Or/Not; empty And = true, empty Or = false.
+- [x] TP-46 [T6] `ProviderCapabilities.Check` returns one `not-supported` per unsupported target, prefixed `field:`/`section:`/`relation:` (e.g. `field:owner`), recursing into Not/Or; a section or relation named like a field doesn't share its capability.
+- [x] TP-47 [T6] Multi-hop `RelationTo` / aggregation → `not-supported`.
+- [x] TP-48 [T6] `FieldEquals(Type, x)` and `ChildOf(id)` (= `FieldEquals(Parent, id)`) evaluate in memory; `ChildOf` matches direct children only.
+- [x] TP-49 [T6] `RelationTo(parent|child)` → `not-supported`, target `relation:parent`/`relation:child`.
 
 T7 — definition adapter
 - [ ] TP-50 [T7] Sample loads: story, task, finding, flag; pairs story→task, story→finding, task→finding, *→flag; story review `child-items`, task review `activity-records`; per-type park with `human` `answer`; `reviewed`/`needs-revision` rules; no declared `ask`, synthesized asks present per stage.
@@ -1358,14 +1368,15 @@ T8 — transport (+ `T/Architecture`)
 - [x] TP-69 [T8] `ObsidianOptions` validation: base address absolute; `NotesFolder` rejects `.`/`..` segments, control chars, trailing-dot/space segments; timeout > 0 and finite; thumbprint SHA-256 hex; every failure reported; invalid options fail at startup.
 - [x] TP-265 [T8] Pin set → only the pinned SHA-256 leaf accepted (CA-trusted other cert rejected; name mismatch on the pinned leaf accepted; SHA-1 doesn't pin; case-insensitive); pin unset → normal validation; pin change applies next handshake (F-28).
 - [x] TP-266 [T8] Fitness: no source disables cert validation; validation callbacks only in `PinnedCertificateHandlerFactory`.
-- [ ] TP-267 [T8] `CreateNoteAsync(id, md)`: POST `/vault/<TempFolder>/<utc-ticks>-<guid>.md` with the note, then MOVE to `<NotesFolder>/<id>.md` via `Destination`, overwrite false; id validated before any HTTP call.
-- [ ] TP-268 [T8] MOVE 409 → temp DELETEd, `already-exists`, destination untouched; other MOVE failure → best-effort temp DELETE, then fault; failing DELETE doesn't mask the original result; POST failure → fault, no MOVE.
-- [ ] TP-269 [T8] Two creates in the same tick → distinct temp names.
-- [ ] TP-270 [T8] `TempNoteSweeper`: runs before the first create per process, then ≤ once per `TempSweepInterval`; DELETEs only `TempFolder` entries whose name ticks are older than `TempNoteMaxAge` (exactly max age kept); unparseable names never deleted; 404 ignored.
-- [ ] TP-271 [T8] `TempFolder` default `_agentworkflow/tmp`; = `NotesFolder` or containing it → invalid; subfolder of `NotesFolder` valid, incl. default under root `""` (F-41); same path rules as TP-69; `TempNoteMaxAge` > 2 × `Timeout` (POST and MOVE each up to `Timeout`), `TempSweepInterval` > 0.
-- [ ] TP-272 [T8] Fitness: POST and MOVE only inside `CreateNoteAsync`; DELETE only on `TempFolder` paths; detector self-tests catch and ignore samples (as TP-60).
-- [ ] TP-325 [T8] Temp note frontmatter carries `aw-create-nonce`, distinct per create; after MOVE the final note is re-read: nonce match → success; mismatch → `already-exists` (detection only, F-43/F-45).
-- [ ] TP-326 [T8] Sweep fault other than cancellation → create still POSTs + MOVEs and succeeds, error logged; caller cancellation propagates; temp DELETE failure (409 or other MOVE failure path) logged, original result returned.
+- [x] TP-267 [T8] `CreateNoteAsync(id, md)`: POST `/vault/<TempFolder>/<utc-ticks>-<guid>.md` with the note, then MOVE to `<NotesFolder>/<id>.md` via `Destination`, overwrite false; id validated before any HTTP call.
+- [x] TP-268 [T8] MOVE 409 → temp DELETEd, `already-exists`, destination untouched; other MOVE failure → best-effort temp DELETE, then fault; failing DELETE doesn't mask the original result; POST failure → fault, no MOVE.
+- [x] TP-269 [T8] Two creates in the same tick → distinct temp names.
+- [x] TP-270 [T8] `TempNoteSweeper`: runs before the first create per process, then ≤ once per `TempSweepInterval`; DELETEs only `TempFolder` entries whose name ticks are older than `TempNoteMaxAge` (exactly max age kept); unparseable names never deleted; 404 ignored.
+- [x] TP-271 [T8] `TempFolder` default `_agentworkflow/tmp`; = `NotesFolder` or containing it → invalid; subfolder of `NotesFolder` valid, incl. default under root `""` (F-41); same path rules as TP-69; `TempNoteMaxAge` > 2 × `Timeout` (POST and MOVE each up to `Timeout`), `TempSweepInterval` > 0.
+- [x] TP-272 [T8] Fitness: POST and MOVE only inside `CreateNoteAsync`; DELETE only on `TempFolder` paths; detector self-tests catch and ignore samples (as TP-60). POST also allowed in `SearchAsync` (`/search/`, not a vault path).
+- [x] TP-325 [T8] Temp note frontmatter carries `aw-create-nonce`, distinct per create; after MOVE the final note is re-read: nonce match → success; mismatch → `already-exists` (detection only, F-43/F-45).
+- [x] TP-326 [T8] Sweep fault other than cancellation → create still POSTs + MOVEs and succeeds, error logged; caller cancellation propagates; temp DELETE failure (409 or other MOVE failure path) logged, original result returned.
+- [x] TP-327 [T8] `TempSweepMaxDeletes` default 10, ≤ 0 → invalid (reported with others); one sweep DELETEs ≤ max (failed deletes count); every temp DELETE (409 cleanup, other MOVE failure, sweep) sends `?permanent=true`; DELETE 404 ignored.
 
 T9 — reader
 - [ ] TP-70 [T9] Typed note → `WorkItem`: `type`, `parent` wikilink, status, title, lease, priority, scope, origin, relations per kind, activities (+ findings), transitions (+ `op`), decisions, sections by heading.
@@ -1482,12 +1493,13 @@ T15 — integration (fake Obsidian handler)
 - [ ] TP-330 [T15] Concurrent `raise_flag` ×2 on one item → distinct ids, both flag notes intact, item state/lease unchanged (F-45).
 - [ ] TP-331 [T15] Concurrent submits creating children under one item → one commits; loser `precondition-failed`, zero creates.
 - [ ] TP-332 [T15] Two concurrent migrations of one legacy parent → one marker wins; loser `precondition-failed`, zero creates; end state as one unfaulted run.
+- [ ] TP-333 [T15] Stale migrator: A's marker expires mid-step 2, B takes over and completes; A's next write → renewal fails, zero further writes; A's create on an id B made → `already-exists`, note unchanged (F-48).
 
 T16 — legacy micro-migration
 - [ ] TP-160 [T16] Step 1: version ≠ expected, or live `migration` marker (`expires` > now) → `precondition-failed`, zero POST/MOVE/PATCH; expired marker (`expires` == now incl.) → proceeds; marker PATCH `{op, expires = now + LeaseDuration}` ifMatch = expected → t1; marker PATCH 412 → `precondition-failed`, zero creates.
 - [ ] TP-161 [T16] Step 2: each embedded child → `CreateNoteAsync`; `already-exists` + equal → no write; differs → token-checked PATCH to the embedded values.
 - [ ] TP-162 [T16] Step 3: verify-read mismatch → stop before step 4; parent body byte-identical, only `migration` added.
-- [ ] TP-163 [T16] Step 4: PATCH (ifMatch = t1, chained) replaces `## Tasks`/`## Flags` with `- [[<child-id>]]` lists, then `type` last; 412 (e.g. id reserve on the parent mid-migration) → `precondition-failed`, child notes kept, parent legacy; re-run after marker expiry completes; reserved ids above embedded ids.
+- [ ] TP-163 [T16] Step 4: PATCH (ifMatch = latest chained token, after renewals) replaces `## Tasks`/`## Flags` with `- [[<child-id>]]` lists, then `type` last; 412 (e.g. id reserve on the parent mid-migration) → `precondition-failed`, child notes kept, parent legacy; re-run after marker expiry completes; reserved ids above embedded ids.
 - [ ] TP-164 [T16] Step 5: original change set applied to the parent with a fresh token, or to the child's new note when the save targeted an embedded child.
 - [ ] TP-165 [T16] Fault after every HTTP call (marker PATCH, each child create, verify, between the step-4 PATCHes, step 5) → re-read: each embedded child readable exactly once with unchanged fields; re-run before marker expiry → `precondition-failed`, zero writes; after expiry completes to the same end state as an unfaulted run.
 - [ ] TP-166 [T16] Re-run on a converted note (marker kept) → zero migration writes; on a half-migrated note after marker expiry → completes (F-40).
@@ -1496,6 +1508,8 @@ T16 — legacy micro-migration
 - [ ] TP-169 [T16] Composition root resolves `IWriter<WorkItemId, WorkItem>` as `MigratingWorkItemWriter` over the T11 writer.
 - [ ] TP-320 [T16] `MigrationOptions.LeaseDuration` default 5 min; ≤ 2 × `ObsidianOptions.Timeout` → invalid at startup.
 - [ ] TP-321 [T16] Two migrators on one legacy parent (fake handler) → one marker PATCH wins; loser `precondition-failed`, zero POST/MOVE.
+- [ ] TP-322 [T16] Token-checked marker renewal PATCH (chained token) before each step-2 write; renewal 412 → `precondition-failed`, zero further POST/MOVE/PATCH (F-48).
+- [ ] TP-317 [T16] `MigratingChildIdAllocator` on a legacy parent or embedded child (`raise_flag`/submit with children) → family migrated first (AC H8), counter written on the target's note; live marker → `precondition-failed`, zero creates; with `expected` → migrated, then `precondition-failed` (F-47).
 
 T17 — enforcement: submit + rollups
 - [ ] TP-108 [T17] Submit failing schema + guard + lease + gate → all reasons; zero saves, zero creates.
@@ -1525,11 +1539,10 @@ T18 — child id allocation
 - [ ] TP-310 [T18] Reserve with token: GET → one PATCH `next-child` (whole-object replace, ifMatch = token); block `[start, start + count)` per suffix; new token returned; 412 → `precondition-failed`, exactly one PATCH.
 - [ ] TP-311 [T18] Reserve without token: 412 ×k (k < `MaxAttempts`) → re-read each time, succeeds; ×`MaxAttempts` → `precondition-failed` naming parent + attempts; each delay in [0, min(`MaxDelay`, `BaseDelay` × 2^(i−1))] (fake `TimeProvider`, seeded `Random`); no sleep after the last attempt.
 - [ ] TP-312 [T18] `IdAllocationOptions`: defaults 5 / 50 ms / 1 s; `MaxAttempts` < 1, `BaseDelay` ≤ 0, `BaseDelay` > `MaxDelay` → each invalid, all reported, startup fails.
-- [ ] TP-313 [T18] Start: legacy parent (no counter, embedded F-1…F-35) → F36; new parent → 1; counter < hand-made child → child + 1; counter above existing → counter; several suffixes in one reserve → per-suffix blocks; unreserved suffixes keep their values.
-- [ ] TP-314 [T18] Reserve writes only `next-child`: legacy note stays legacy (no `type`, body byte-identical); zero POST/MOVE/DELETE; state, lease, sections unchanged.
+- [ ] TP-313 [T18] Start: migrated family (F1…F35 notes, no counter) → F36; new parent → 1; counter < hand-made child → child + 1; counter above existing → counter; several suffixes in one reserve → per-suffix blocks; unreserved suffixes keep their values.
+- [ ] TP-314 [T18] Reserve writes only `next-child`: zero POST/MOVE/DELETE; state, lease, sections unchanged. Undecorated reserve on a legacy note → `legacy-format`, zero writes (F-47).
 - [ ] TP-315 [T18] Concurrent reserves on one parent (fake handler, no token, 100 iterations) → disjoint blocks, none lost.
 - [ ] TP-316 [T18] Malformed `next-child` (non-object, non-integer, negative) → start still > every existing child n; bounded failure, never unhandled exception. Composition resolves `IChildIdAllocator` + `ChildIdReservation` with bound options.
-- [ ] TP-317 [T18] Reserve on a legacy embedded child (`raise_flag`/submit with children) → family migrated first (AC H8), counter written on the child's new note. Pending flag: Id allocation doesn't route via the T16 decorator.
 
 ### Non-functional goals
 
