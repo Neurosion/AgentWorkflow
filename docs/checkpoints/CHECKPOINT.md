@@ -21,8 +21,6 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2893 tests, 0 failed, 1 ski
 - Run the F-9 live checks on a scratch vault (samples/claude-code/README.md).
 - F-10 unverified: use one Claude Code session per role.
 - Existing (legacy-format) notes are read-only until T16.
-- Human-only triggers out of stage states (sample: finding `wont-fix`, story `cancelled`
-  from backlog/defined/architected) fail `lease-held`: submit there needs a lease.
 - No tool returns a pending decision's question; read it in the note.
 
 ## Deferred

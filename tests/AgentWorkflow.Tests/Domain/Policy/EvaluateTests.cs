@@ -199,6 +199,25 @@ public class EvaluateTests
         Value(WorkflowPolicy.TargetOf(Item(Backlog), transition)).ShouldBe(Architected);
     }
 
+    [Fact]
+    public void Human_only_transition_from_stage_state_needs_no_lease()
+    {
+        var def = Definition(new TransitionDefinition(Architected, To(Backlog), Reject, [Human], null, []));
+        var item = Item(Architected, lease: LiveLease(OtherDev));
+
+        Value(_policy.Evaluate(def, new ItemContext(item), HumanActor, Reject, Empty, Now)).Target.ShouldBe(To(Backlog));
+    }
+
+    [Fact]
+    public void Transition_shared_with_an_agent_role_still_needs_the_lease()
+    {
+        var def = Definition(new TransitionDefinition(Architected, To(Backlog), Reject, [Human, Architect], null, []));
+        var item = Item(Architected, lease: LiveLease(OtherDev));
+
+        Failures(_policy.Evaluate(def, new ItemContext(item), HumanActor, Reject, Empty, Now))
+            .ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.LeaseHeld);
+    }
+
     // TP-44
     public static TheoryData<string, Lease?> AskAllowed() => new()
     {

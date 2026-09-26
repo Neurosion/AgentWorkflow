@@ -18,7 +18,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
                 .Where(t => t.From == ctx.Item.State)
                 .Select(t => t.Trigger)
                 .Distinct()
-                .Where(trigger => Admit(type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
+                .Where(trigger => Admit(def, type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
                     && admitted.Candidates.Any(t => !Landing(def, ctx, t).Any()))
                 .ToList()
             : [];
@@ -38,7 +38,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             return ((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations;
         }
 
-        var (_, violations) = Admit(type, ctx.Item, actor, transition.Trigger, now, checkLease: true);
+        var (_, violations) = Admit(def, type, ctx.Item, actor, transition.Trigger, now, checkLease: true);
         return [.. violations, .. Chosen(def, ctx, actor, transition, StageOutput.Empty, now, g => !g.ReadsOutput)];
     }
 
@@ -127,7 +127,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             return Outcome.Fail<TransitionDefinition>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        var (candidates, violations) = Admit(type, item, actor, trigger, now, checkLease);
+        var (candidates, violations) = Admit(def, type, item, actor, trigger, now, checkLease);
         if (candidates.Count == 0)
         {
             return Outcome.Fail<TransitionDefinition>(violations);
@@ -166,7 +166,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     // State, trigger, role and lease: the checks that don't depend on output.
     private static (IReadOnlyList<TransitionDefinition> Candidates, List<Violation> Violations) Admit(
-        ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now, bool checkLease)
+        WorkflowDefinition def, ItemTypeDefinition type, WorkItem item, Actor actor, TriggerName trigger, DateTimeOffset now, bool checkLease)
     {
         if (!type.IsDeclared(item.State))
         {
@@ -186,8 +186,9 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             violations.Add(new(ViolationCode.RoleDenied, $"Role '{actor.Role}' may not '{trigger}' from '{item.State}'.", actor.Role.Value));
         }
 
-        // Leases guard stage work only; a stageless type's transitions need the role alone.
-        if (checkLease && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
+        // Leases guard stage work only; humans can't claim, so human-only transitions need the role alone.
+        var humanOnly = forRole.Count > 0 && forRole.All(t => t.Roles.All(r => !def.AgentRoles.Contains(r)));
+        if (checkLease && !humanOnly && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
         {
             violations.Add(lease);
         }
