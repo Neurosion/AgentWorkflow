@@ -1,0 +1,140 @@
+# Developer guide
+
+Spec and history: `docs/work-items/AGENTWF-US-001.md` (Technical Direction). Operator view: [user-guide.md](user-guide.md).
+
+## Architecture
+
+- `net10.0`, `TreatWarningsAsErrors`, nullable, shared in `Directory.Build.props`; solution `AgentWorkflow.slnx` (5 projects).
+- Stateless: every call reads the store; no workflow state in the process. Obsidian notes are the source of truth.
+- Process-neutral: types, states, triggers, roles come from the YAML; code names none of the sample's.
+
+| Layer | References | Holds |
+|---|---|---|
+| Domain | nothing (no packages) | Primitives, `WorkItem` aggregate, definition model + invariants, `WorkflowPolicy` (pure; takes `now`), persistence ports |
+| Application | Domain | Use cases (one class per tool), `ItemContextLoader`, role → tools, ports `IWorkflowRuntime`, `IActorContext`; `TimeProvider` clock |
+| Infrastructure | Application, Domain | Adapters: YAML loader + JSON Schema, JsonLogic, Obsidian transport/reader/writer/id allocator, glob matcher |
+| Mcp | Application; Infrastructure only in `Program.cs` + `Composition/` | Stdio host, tool classes, per-role filter, hook CLI verb |
+
+Fitness tests (`tests/AgentWorkflow.Tests/Architecture/`):
+
+- `LayerDependencyTests`: project references per the table.
+- `CompositionRootTests`: Mcp touches Infrastructure only in the composition root; no global using.
+- `ProcessNeutralityFitnessTests`: Domain has no package; Domain/Application name no sample process value.
+- `StoreWriteFitnessTests`: no `PUT`; POST/MOVE/DELETE only in their allowed members.
+- `CertificateValidationFitnessTests`: cert validation hooks only in `PinnedCertificateHandlerFactory`.
+- `SolutionStructureTests`: exactly the five projects.
+
+## Project map
+
+```
+src/AgentWorkflow.Domain/
+  Primitives/      value objects, Outcome<T>, Violation, ViolationCode
+  WorkItems/       WorkItem aggregate + records (activity, decision, transition, finding)
+  Workflows/       WorkflowDefinition, types/states/transitions/stages/gates/advances/effects, invariants
+  Policy/          WorkflowPolicy, Readiness, Reconciliation, Rollups, OutputApplier, EffectPlanner, guards
+  Persistence/     IReader/IWorkItemReader, IWriter, IChildIdAllocator, specifications, ProviderCapabilities
+  FileScope/       FileScopePolicy, RepoPath, IGlobMatcher
+src/AgentWorkflow.Application/
+  Reading/ Reporting/ Enforcement/{Claiming,Submitting,Decisions,Flags,Assignment}/ FileScope/ Ids/ Context/
+  RoleTools.cs ToolNames.cs Session.cs
+src/AgentWorkflow.Infrastructure/
+  Workflows/       YAML → DTO → Domain (workflow.schema.json embedded), GuardResolver, JsonLogic compiler
+  Obsidian/        Transport (HTTP, pinning, temp notes), Reading, Writing, Ids, Legacy/Parsing
+  FileScope/       GlobMatcher (Microsoft.Extensions.FileSystemGlobbing)
+src/AgentWorkflow.Mcp/
+  Program.cs  Composition/  Tools/  Cli/ (hook verb)  ToolAccess.cs  ToolResults.cs
+tests/AgentWorkflow.Tests/   mirrors src; Architecture/, Integration/, Samples/
+samples/                     kanban.workflow.yaml, schemas/, claude-code/
+```
+
+## Key flows
+
+**Startup** (`SessionStartup`, before the stdio transport): load + validate YAML → `Session.Start(role, actor)` → load runtime. Any failure: exit 1, stderr.
+
+**Tool call**: `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, anything else → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
+
+**Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
+
+**Claim** (`ClaimNext`): query `(type, stage state)` per owned stage → order (held, assigned, stage order, priority, natural id) → first with empty `Readiness` gets a lease; one token-checked save of that item only.
+
+**Submit** (`Submit`):
+
+1. Parse output; reject blanks. Load context with a `TokenLedger` (records each read's token).
+2. Reconcile blocking → fail. Choose trigger (explicit, `when` match, single forward move).
+3. `WorkflowPolicy.Evaluate` (role, lease, guards incl. the stage `output-schema`, gates) → `OutputApplier.Apply` (sections, activities, relations, children, review) → transition + lease release → `Effects.PlanAsync` (evaluate every effect, then apply). Any failure → all violations, nothing written.
+4. Write order: reserve child ids on the item (parent token t0 → t1) → create new children → updated children + effect targets (`OrderedWrites`: children, siblings, parent) → **item last** (commit marker; `status` is its last PATCH).
+5. `RollupCascade`: re-read parents of moved items; fire advances as `rollup` (with their effects), bounded by `Rollups:MaxCascade` and one move per item per operation. Failures don't fail the submit; they come back in `unfired` and as `unfired-rollup` on read.
+6. Partial failure: commit failed → `uncommitted-child` / `uncommitted-effect` naming what was written; reconcile marks orphans via the operation id (`origin.op`) the item never recorded.
+
+**Note creation** (`ObsidianClient`): POST whole note to `_agentworkflow/tmp/<utc-ticks>-<guid>.md` → MOVE (no overwrite) to `<NotesFolder>/<id>.md` (409 = exists) → nonce re-read. `TempNoteSweeper` deletes stale temp notes (`TempNoteMaxAge`, ≤ `TempSweepMaxDeletes` per interval), `DELETE ?permanent=true`.
+
+**Id allocation** (`ObsidianChildIdAllocator`): parent frontmatter `next-child: {<suffix>: <n>}`, bumped by one token-checked PATCH; existing children bound the start. Id = `<parent>-<suffix><n>`. `ChildIdReservation` retries per `IdAllocation:*`; a submit reserves once with its read token. Flags reserve the same way.
+
+**Writes**: one `PATCH` per touched field, carrying the note's version token (`PatchInstruction`); 412 → `precondition-failed`, no retry. PATCH doesn't return the version (F-9), so the writer re-reads it.
+
+## Obsidian note layout
+
+```markdown
+---
+type: task
+parent: "[[AW-US-1]]"
+status: backlog
+title: "Add parser"
+lease: {"owner":"dev-1","expires":"2026-09-26T10:00:00Z"}
+priority: 2
+assignee: dev
+scope: ["src/Parser/**"]
+origin: {"op":"...","stage":"defined"}
+depends-on: ["[[AW-US-1-T1]]"]
+activities: [...]
+transitions: [...]
+decisions: [...]
+next-child: {"R":2}
+---
+# AW-US-1-T2
+
+## Description
+
+...
+```
+
+- File name = id. Frontmatter values are JSON (valid YAML). Keys: `NoteKeys`.
+- Sections are `##` under the `#` id heading; agent text is escaped so it can't open a sibling heading (`SectionText`).
+- Children found by `parent` link; `references` derived on read.
+- No `type` key = legacy layout: parsed by `LegacyNoteParser`, `legacy-format` warning, writes refused.
+
+## Extending
+
+- **Tool**: const in `ToolNames` → rule in `RoleTools.For` → use case in Application returning `Outcome<T>` (register in `ServerComposition`) → `[McpServerToolType]` class in `Mcp/Tools/...` (`.WithTools<T>()`) → tests (`Mcp/Reading/ToolSurfaceTests`, role surface).
+- **Guard**: implement `IGuard` (`Name`, `Check(GuardContext)`, `ReadsOutput=false` if judged on the stored item) in Domain/Policy (or Infrastructure if it needs a package) → add to `GuardResolver.TryResolve`.
+- **Effect operator**: add to `JsonLogicExpressionCompiler.Supported` (allowlist; evaluation is the JsonLogic library's) → `EffectLoadingTests`, `JsonLogicDifferentialTests`.
+- **Store adapter**: implement `IWorkItemReader` (+ honest `ProviderCapabilities`: never narrow an unsupported spec), `IWriter<WorkItemId, WorkItem>` (token-checked; `null` token = create-if-absent), `IChildIdAllocator`; register in `ServerComposition` instead of `AddObsidianReader`. Mirror `WriterContractTests`.
+- **Definition field**: `workflow.schema.json` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow` view.
+
+## Testing
+
+- `dotnet build`, `dotnet test` (xUnit v3 on Microsoft.Testing.Platform). Current: 2893 tests, 1 skipped (casing test needs a case-insensitive FS).
+- Shouldly assertions, NSubstitute fakes, AutoFixture (+ `AutoFixture.Xunit3`), `FakeTimeProvider`.
+- `FakeVault` (`Infrastructure/Obsidian/Reading/`): in-memory Local REST API (search via JsonLogic, token-checked PATCH, POST/MOVE/DELETE, fault injection).
+- `Integration/Pipeline.cs`: every role's MCP session + the hook verb over one `FakeVault`, production composition. `PipelineFlowTests` runs the sample end to end.
+- `Mcp/Reading/StdioSmokeTests`: real process over stdio.
+- `Infrastructure/Workflows/Sample*Tests`: sample YAML loads and its gates hold. `Samples/`: Claude Code samples stay consistent.
+- Cloud sessions: `apt-get install dotnet-sdk-10.0`; `global.json` rolls forward.
+
+## Conventions
+
+- Commits: `<type>(<work-item-id>): <outcome>`; every commit carries the id.
+- TDD; tests mirror `src` paths.
+- Never `PUT /vault/`; writes are token-checked `PATCH`.
+- `Outcome<T>`/`Violation` for expected failures; exceptions only for transport faults.
+- Comments: non-obvious why only.
+
+## Open work
+
+- T16: legacy-note migration (migrating decorator) + F-49; legacy notes stay read-only until then.
+- `check-vault` live-check command (automate F-9 checks).
+- Custom item fields (only `status`, `assignee`, `priority` are settable by effects).
+- F-9: live plugin behaviour unverified (PATCH version, heading targets, MOVE semantics, permanent delete).
+- F-10: per-subagent MCP scoping unverified; one session per role.
+- No tool returns an item's pending decision question.
+- Submits from stage states need a lease, so human-only triggers there (sample: finding `wont-fix`, early story `cancelled`) can't be fired.

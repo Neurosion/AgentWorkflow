@@ -201,7 +201,7 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
 |---|---|---|
 | `sections-present` | section names | Item has non-empty sections (judged before output). |
 | `fields-present` | output field names | Output carries the fields. |
-| `output-schema` | one schema path | Output validates against it. |
+| `output-schema` | one schema path | Output validates against it. A stage's `output-schema` is added automatically to its role's non-abandon transitions out of that state. |
 
 ### How to
 
