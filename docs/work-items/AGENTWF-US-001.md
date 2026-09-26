@@ -2809,3 +2809,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   rollups do); the holder's next write fails clearly and it re-claims;
   (3) custom frontmatter fields deferred — M2 effects set built-in
   fields only (state via effect transitions, assignee, priority).
+- **F-59** (resolved, user, scope-question): reporting + definition
+  access, user 2026-09-26. Replaces deferred describe_position /
+  workflow_summary / Mermaid export. Two read-only tools for every role:
+  `workflow_state(item_id?, from?, to?)` — with item: type, state, stage,
+  lease, assignee, permitted next moves + blockers, children's states,
+  transition history (filtered by from/to); without item: counts per
+  type/state, live/expired leases, transitions in range (throughput /
+  cycle time). `get_workflow(type?, format: json|mermaid)` — loaded
+  definition as structured data, or Mermaid state diagrams per type.
