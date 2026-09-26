@@ -2166,3 +2166,12 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `scope:` note) currently block the item as `legacy-unparseable`.
   Options: skip + keep verbatim + non-blocking warning (recommended), or
   keep blocking. Decide when legacy work resumes.
+- **F-50** (open, user, scope-question → BA then architect): human direct
+  assignment. User decision 2026-09-26: `assignee` frontmatter field,
+  editable by hand in Obsidian, plus a human-only `assign(item,
+  assignee)` MCP tool. Assignee = a role (durable); exclusivity stays with
+  the lease held by the session actor (ephemeral, renewed via
+  `claim_next`, expiry lets another agent of the role resume — no stale
+  items). `claim_next(role)` prefers items assigned to that role; other
+  roles skip them. Named actors deferred. Needs UC/AC (BA), design + task
+  (architect); M2 alongside T12.
