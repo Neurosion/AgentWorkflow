@@ -566,7 +566,9 @@ Load invariants (`Create` returns all at once)
 - Child rules name declared types. The flag type is an allowed child of
   every type. `ChildItems(t)` and every `Output.Children` type are allowed
   under the stage's type. Every type that can be a child has a unique
-  `id-suffix`. `ParentStates` are states of a type allowed as parent.
+  `id-suffix` (ASCII letters only, unique case-insensitively, so
+  `<parent>-<suffix><n>` parses one way and filenames don't collide on
+  case-insensitive vaults). `ParentStates` are states of a type allowed as parent.
 - Rollups/derived: types declared; the pair is allowed; a `States`
   selector needs exactly one child type and states of that type (mixed
   child list → load fails, F-37); a `Class` selector resolving empty for
@@ -1287,7 +1289,8 @@ T4 — `WorkflowDefinition` (type registry)
 - [x] TP-212 [T4] Staged type with 0 or 2 parks fails; unstaged type with 0 parks loads; each type's synthesized `ask` targets its own park.
 - [x] TP-213 [T4] `satisfies-dependencies` on a non-terminal state fails; none in the definition fails; `satisfies-siblings` on a park fails, on any other state loads.
 - [x] TP-214 [T4] Child rule naming an undeclared type fails; `"*"` expands to every type (flag under flag, finding, task, story); flag type not allowed under one type → fails; `flag-type`/`finding-type` undeclared → fails.
-- [x] TP-215 [T4] Child-capable type without `id-suffix`, or duplicate suffix → fails; top-level-only type without suffix loads.
+- [x] TP-215 [T4] Child-capable type without `id-suffix`, suffix not ASCII letters only, or duplicate suffix (case-insensitive) → fails; top-level-only type without suffix loads.
+- [x] TP-334 [T4] Derived rule with empty conditions → fails load.
 - [x] TP-216 [T4] `review:` without `feedback` → `ChildItems(def.FindingType)`, kind `review-pass`; `ChildItems(t)` or `Output.Children` type not allowed under the stage's type → fails.
 - [x] TP-217 [T4] `ParentStates` not a state of an allowed parent type → fails; `ParentProjection` kept in order.
 - [x] TP-218 [T4] Gate: undeclared type, disallowed pair, `Min < 0` → each fails; quantifier only `all-in`/`any-in`/`none-in`.
@@ -1625,7 +1628,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `parent`/`child`.
   - scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T4**: `WorkflowDefinition` as a type registry. status: in-review (reopened Rev 6; supersedes the F-29/F-30 reopen list).
+- **AGENTWF-US-001-T4**: `WorkflowDefinition` as a type registry. status: done (Rev 6 rework + review fixes reviewed clean) (reopened Rev 6; supersedes the F-29/F-30 reopen list).
   - `ItemTypeDefinition`, `StateDefinition` (+ `SatisfiesDependencies`,
     `SatisfiesSiblings`), `StageDefinition` (+ `ParentProjection`,
     `ParentStates`, `Review`), `ReviewSettings`, `FeedbackMode`,
@@ -1661,6 +1664,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - Review carry-over (T2 review): back `ReconcileReport` with `ValueList`
     (value equality, null-guarded, copied) or share one report type with
     `StoreReport` (DRY); rename/drop `ValueListTests.cs:37` misnamed test.
+  - Review carry-over (T4 review): `Reconciliation.cs` builds its own
+    `undeclared-type` violation (target = item id) instead of reusing
+    `TypeOf`'s (target = type name) — reuse one.
 - **AGENTWF-US-001-T6**: Persistence ports. status: done (Rev 6 rework reviewed clean).
   - `IWriter.SaveAsync` `expected` nullable (create); `WorkItemFields.Type`,
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
