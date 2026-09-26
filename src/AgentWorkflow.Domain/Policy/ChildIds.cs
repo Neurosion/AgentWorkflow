@@ -11,7 +11,8 @@ public static class ChildIds
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(suffix);
         var highest = existing.Select(id => NumberOf(id, suffix)).OfType<int>().DefaultIfEmpty(0).Max();
-        return Math.Max(counter ?? 1, highest + 1);
+        // Checked: a hand-made child numbered int.MaxValue must not wrap the start back below existing ids.
+        return Math.Max(counter ?? 1, checked(highest + 1));
     }
 
     public static WorkItemId Format(WorkItemId parent, string suffix, int n) => new($"{parent}-{suffix}{n}");
