@@ -34,14 +34,15 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
     {
         var path = YamlPath.Key("types", name);
         var stages = dto.Stages.Select((s, i) => Stage(s, YamlPath.Index(YamlPath.Key(path, "stages"), i))).ToList();
+        var states = dto.States.Select(State).ToList();
         var transitions = dto.Transitions
-            .SelectMany((t, i) => Transitions(t, YamlPath.Index(YamlPath.Key(path, "transitions"), i), stages))
+            .SelectMany((t, i) => Transitions(t, YamlPath.Index(YamlPath.Key(path, "transitions"), i), stages, states))
             .ToList();
         return new(
             new(name),
             dto.IdSuffix,
             new(Required(dto.Initial)),
-            [.. dto.States.Select(State)],
+            states,
             transitions,
             stages,
             [.. dto.Derived.Select(Derived)],
@@ -52,20 +53,22 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
         new(new(dto.Name), dto.Kind is { } kind ? ClosedValues<StateKind>.Parse(kind) : StateKind.Normal, dto.SatisfiesDependencies, dto.SatisfiesSiblings);
 
     // One transition per `from`. The stage schema checks the stage role's submit only, so the other roles'
-    // share (obsolete, cancel, a human confirm) is split off without it.
-    private IEnumerable<TransitionDefinition> Transitions(TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages)
+    // share (obsolete, cancel, a human confirm) is split off without it. Abandoning the item (a terminal target
+    // that satisfies no dependency) produces no stage output, so it carries no schema guard for any role.
+    private IEnumerable<TransitionDefinition> Transitions(
+        TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages, IReadOnlyList<StateDefinition> states)
     {
         var declared = dto.Guards.Select((g, j) => Guard(g, YamlPath.Index(YamlPath.Key(path, "guards"), j))).ToList();
         TransitionTarget target = dto.ReturnToOrigin ? TransitionTarget.ReturnToOrigin.Instance : new TransitionTarget.State(new(Required(dto.To)));
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
-        var authored = declared.Any(g => g.Name == OutputSchemaGuard.GuardName);
+        var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
         return dto.From.SelectMany<string, TransitionDefinition>(from =>
         {
             var state = new StateName(from);
             TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) => new(state, target, new(dto.Trigger), by, when, checks);
 
-            if (authored || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
+            if (asDeclared || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
             {
                 return [For(roles, declared)];
             }
@@ -75,6 +78,11 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
             return others.Count == 0 ? [owned] : [owned, For(others, declared)];
         });
     }
+
+    private static bool Abandons(TransitionTarget target, IReadOnlyList<StateDefinition> states) =>
+        target is TransitionTarget.State { Name: var name }
+        && states.FirstOrDefault(s => s.Name == name) is { Kind: var kind, SatisfiesDependencies: false }
+        && kind == StateKind.Terminal;
 
     private GuardRef Guard(GuardDto dto, string path)
     {

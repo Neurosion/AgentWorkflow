@@ -126,7 +126,7 @@ public sealed class DefinitionLoadFailureTests : IDisposable
 
     private static readonly (string Code, string From, string To)[] Broken =
     [
-        ("illegal-child", "  - {parent: \"*\", child: flag}", "  - {parent: story, child: flag}\n  - {parent: task, child: flag}\n  - {parent: finding, child: flag}"),
+        ("illegal-child", "  - {parent: \"*\", child: flag}", "  - {parent: story, child: flag}\n  - {parent: task, child: flag}\n  - {parent: finding, child: flag}\n  - {parent: code-review, child: flag}\n  - {parent: security-review, child: flag}"),
         ("illegal-child", "review: {feedback: activity-records}", "review: {feedback: {child-items: story}}"),
         ("rejected", "trigger: tasks-complete, roles: rollup}", "trigger: tasks-complete, roles: human}"),
         ("illegal-child", "{parent: story, to: done, child: finding,", "{parent: story, to: done, child: story,"),
