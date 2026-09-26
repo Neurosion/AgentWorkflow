@@ -10,11 +10,11 @@ namespace AgentWorkflow.Tests.Mcp.Reading;
 
 public class ToolSurfaceTests
 {
-    private static readonly string[] Unbuilt = [ToolNames.Submit, ToolNames.CheckFileScope];
+    private static readonly string[] Unbuilt = [ToolNames.CheckFileScope];
 
     private static readonly string[] Registered =
     [
-        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision,
+        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
@@ -47,7 +47,7 @@ public class ToolSurfaceTests
 
     // TP-87
     [Fact]
-    public async Task Build_registers_read_claim_flag_and_decision_tools_only()
+    public async Task Build_registers_read_claim_flag_decision_and_submit_tools_only()
     {
         await using var server = await TestServer.StartAsync("dev");
 

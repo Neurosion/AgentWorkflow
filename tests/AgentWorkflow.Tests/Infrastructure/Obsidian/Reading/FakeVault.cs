@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AgentWorkflow.Infrastructure.Obsidian.Ids;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
@@ -63,6 +64,8 @@ internal sealed class FakeVault
         new(Client(handler), Monitor(Options), Monitor(Reading), Monitor(Legacy));
 
     public ObsidianWorkItemWriter Writer() => new(Client(null), Monitor(Reading));
+
+    public ObsidianChildIdAllocator Allocator() => new(Client(null), Reader(), Monitor(Reading));
 
     private ObsidianClient Client(HttpMessageHandler? handler)
     {
