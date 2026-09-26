@@ -1122,6 +1122,18 @@ T5 decisions — qa to add / amend Test Plan lines
 - [T19] add: one report type; `Versioned<T>.StoreReport` and
   `Reconcile` output share it; TP-08/TP-43 still pass.
 
+### Delivery order (user, 2026-09-26: working system first; gold plating last)
+
+1. **M1 — read-only server works against the vault:** T9 fixes → T7
+   (without `MermaidExporter`) → T10 (read MCP tools).
+2. **M2 — enforced writes on typed items:** T18 → T11 (needs F-9 live
+   check, run locally) → T12 ∥ T17.
+3. **M3 — usable in the pipeline:** T16 (existing vault items are legacy,
+   so writes to them need it), T13 (file-scope hook), T14 (client
+   samples; F-10), T15 (integration tests).
+4. **Deferred to end (not required to work):** `MermaidExporter` (T7
+   sub-part) and its TPs, T19 (report unify, DRY only).
+
 ### Parallelism
 
 T9 → T19. T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
