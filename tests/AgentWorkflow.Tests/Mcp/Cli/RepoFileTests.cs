@@ -117,6 +117,25 @@ public sealed class RepoFileTests : IDisposable
 
     // TP-133
     [Fact]
+    public void Existing_components_take_their_on_disk_casing()
+    {
+        if (!Path.Exists(_repo.In("SRC", "a", "X.CS")))
+        {
+            Assert.Skip("Temp file system is case-sensitive: a differently cased path names no existing entry.");
+        }
+
+        Allowed(_repo.Root, "SRC/a/X.CS").ShouldBe("src/A/x.cs");
+        Allowed(_repo.Root, "SRC/a/New/y.cs").ShouldBe("src/A/New/y.cs");
+    }
+
+    [Fact]
+    public void Missing_components_keep_the_callers_casing()
+    {
+        Allowed(_repo.Root, "src/A/New/Dir/y.CS").ShouldBe("src/A/New/Dir/y.CS");
+        Allowed(_repo.Root, "Docs/X.md").ShouldBe("Docs/X.md");
+    }
+
+    [Fact]
     public void New_file_and_new_nested_dirs_resolve_through_the_deepest_existing_ancestor()
     {
         Allowed(_repo.Root, "src/A/new.cs").ShouldBe("src/A/new.cs");
