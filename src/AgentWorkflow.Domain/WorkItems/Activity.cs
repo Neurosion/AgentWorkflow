@@ -9,7 +9,11 @@ public sealed record Activity(
     ActorId Actor,
     DateTimeOffset At,
     TaskId? Task = null,
-    DateTimeOffset? ResolvedAt = null)
+    DateTimeOffset? ResolvedAt = null,
+    IReadOnlyList<FindingRecord>? Findings = null)
 {
+    public IReadOnlyList<FindingRecord> Findings { get; init => field = ValueList<FindingRecord>.From(value ?? []); } =
+        ValueList<FindingRecord>.From(Findings ?? []);
+
     public bool IsResolved => ResolvedAt is not null;
 }

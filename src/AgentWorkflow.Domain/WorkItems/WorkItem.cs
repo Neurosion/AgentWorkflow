@@ -18,8 +18,12 @@ public sealed class WorkItem
 
     public WorkItem(
         WorkItemId id,
+        ItemTypeName type,
         string title,
         StateName state,
+        WorkItemId? parent = null,
+        Origin? origin = null,
+        FileScope? scope = null,
         Lease? lease = null,
         string? malformedLease = null,
         IEnumerable<string>? tags = null,
@@ -33,8 +37,12 @@ public sealed class WorkItem
         int? priority = null)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
+        Type = type ?? throw new ArgumentNullException(nameof(type));
         Title = Require.NonBlank(title, nameof(title));
         State = state ?? throw new ArgumentNullException(nameof(state));
+        Parent = parent;
+        Origin = origin;
+        Scope = scope ?? FileScope.Empty;
         Lease = lease;
         MalformedLease = malformedLease;
         Priority = priority;
@@ -56,9 +64,18 @@ public sealed class WorkItem
 
     public WorkItemId Id { get; }
 
-    public string Title { get; }
+    // Type and Parent are fixed at creation: moving an item would orphan its children's history.
+    public ItemTypeName Type { get; }
+
+    public WorkItemId? Parent { get; }
+
+    public Origin? Origin { get; }
+
+    public string Title { get; private set; }
 
     public StateName State { get; private set; }
+
+    public FileScope Scope { get; private set; }
 
     public Lease? Lease { get; private set; }
 
@@ -88,12 +105,61 @@ public sealed class WorkItem
 
     public IReadOnlyList<WorkItemChange> PendingChanges => _changes.AsReadOnly();
 
+    public static WorkItem Create(
+        WorkItemId id,
+        ItemTypeName type,
+        string title,
+        StateName initial,
+        WorkItemId? parent,
+        Origin? origin,
+        FileScope scope,
+        IEnumerable<Relation> relations,
+        IEnumerable<KeyValuePair<SectionName, string>> sections)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var sectionList = sections.ToList();
+        var item = new WorkItem(id, type, title, initial, parent, origin, scope, relations: relations, sections: sectionList);
+        item._changes.Add(new Created(type, item.Title, initial, parent, origin, scope, item._relations, sectionList));
+        return item;
+    }
+
     public void Claim(Lease lease)
     {
         ArgumentNullException.ThrowIfNull(lease);
         Lease = lease;
         MalformedLease = null;
         _changes.Add(new LeaseSet(lease));
+    }
+
+    public Outcome<Lease> Release()
+    {
+        if (Lease is not { } released)
+        {
+            return Outcome.Fail<Lease>(new Violation(ViolationCode.NotFound, "No lease to release.", Id.Value));
+        }
+
+        Lease = null;
+        _changes.Add(new LeaseSet(null));
+        return Outcome.Ok(released);
+    }
+
+    public Outcome<string> Retitle(string? title)
+    {
+        if (string.IsNullOrWhiteSpace(title))
+        {
+            return Outcome.Fail<string>(new Violation(ViolationCode.Rejected, "Title must not be blank.", Id.Value));
+        }
+
+        Title = title;
+        _changes.Add(new TitleSet(title));
+        return Outcome.Ok(title);
+    }
+
+    public void SetScope(FileScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        Scope = scope;
+        _changes.Add(new ScopeSet(scope));
     }
 
     public Outcome<PipelineTask> ClaimTask(TaskId taskId, Lease lease)
@@ -118,9 +184,9 @@ public sealed class WorkItem
         return Outcome.Ok(record);
     }
 
-    public TransitionRecord ApplyTransition(StateName to, RoleName role, ActorId actor, DateTimeOffset now)
+    public TransitionRecord ApplyTransition(StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null)
     {
-        var record = new TransitionRecord(State, to, role, actor, now);
+        var record = new TransitionRecord(State, to, role, actor, now, Op: op);
         AppendTransition(record);
         State = to;
         _changes.Add(new StateSet(to));
@@ -128,14 +194,20 @@ public sealed class WorkItem
     }
 
     public Outcome<Activity> AppendActivity(
-        ActivityKind kind, ActivityOutcome outcome, string? note, ActorId actor, DateTimeOffset now, TaskId? taskId = null)
+        ActivityKind kind,
+        ActivityOutcome outcome,
+        string? note,
+        ActorId actor,
+        DateTimeOffset now,
+        TaskId? taskId = null,
+        IEnumerable<FindingRecord>? findings = null)
     {
         if (taskId is not null && FindTask(taskId) is null)
         {
             return Outcome.Fail<Activity>(TaskNotFound(taskId));
         }
 
-        var activity = new Activity(kind, outcome, note, actor, now, taskId);
+        var activity = new Activity(kind, outcome, note, actor, now, taskId, Findings: [.. findings ?? []]);
         _activities.Add(activity);
         _changes.Add(new ActivityAppended(activity));
         return Outcome.Ok(activity);
@@ -204,6 +276,12 @@ public sealed class WorkItem
         {
             return Outcome.Fail<IReadOnlyList<Relation>>(
                 new Violation(ViolationCode.Rejected, "'references' is derived from prose and can't be set.", kind.Value));
+        }
+
+        if (kind == RelationKind.Parent || kind == RelationKind.Child)
+        {
+            return Outcome.Fail<IReadOnlyList<Relation>>(
+                new Violation(ViolationCode.Rejected, $"'{kind}' is the item hierarchy, fixed at creation.", kind.Value));
         }
 
         var distinct = targets.Distinct().ToList();

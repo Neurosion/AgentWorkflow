@@ -9,6 +9,7 @@ public class SectionMatchesTests
 {
     private static readonly WorkItem Item = new(
         new WorkItemId("X-1"),
+        new ItemTypeName("story"),
         "t",
         new StateName("backlog"),
         sections: [new(new SectionName("Test Plan"), "- [ ] TP-45 evaluate")]);
@@ -42,6 +43,7 @@ public class SectionMatchesTests
     {
         var item = new WorkItem(
             new WorkItemId("X-2"),
+            new ItemTypeName("story"),
             "t",
             new StateName("backlog"),
             sections: [new(new SectionName("Notes"), new string('a', 50_000) + "!")]);

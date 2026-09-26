@@ -2,14 +2,34 @@ using AgentWorkflow.Domain.Primitives;
 
 namespace AgentWorkflow.Domain.WorkItems;
 
-// Targeted edits a writer applies in place; none carries the whole note.
+// Targeted edits a writer applies in place. Only Created carries the whole note, because it doesn't exist yet.
 public abstract record WorkItemChange
 {
     private WorkItemChange() { }
 
+    public sealed record Created(
+        ItemTypeName Type,
+        string Title,
+        StateName State,
+        WorkItemId? Parent,
+        Origin? Origin,
+        FileScope Scope,
+        IReadOnlyList<Relation> Relations,
+        IReadOnlyList<KeyValuePair<SectionName, string>> Sections) : WorkItemChange
+    {
+        public IReadOnlyList<Relation> Relations { get; init => field = ValueList<Relation>.From(value); } = ValueList<Relation>.From(Relations);
+
+        public IReadOnlyList<KeyValuePair<SectionName, string>> Sections { get; init => field = ValueList<KeyValuePair<SectionName, string>>.From(value); } =
+            ValueList<KeyValuePair<SectionName, string>>.From(Sections);
+    }
+
     public sealed record LeaseSet(Lease? Lease) : WorkItemChange;
 
     public sealed record StateSet(StateName State) : WorkItemChange;
+
+    public sealed record TitleSet(string Title) : WorkItemChange;
+
+    public sealed record ScopeSet(FileScope Scope) : WorkItemChange;
 
     public sealed record TransitionAppended(TransitionRecord Transition) : WorkItemChange;
 

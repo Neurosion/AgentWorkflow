@@ -13,10 +13,13 @@ public class WorkItemChangeTests
     private static readonly (string Name, Action<WorkItem> Act, Type[] Expected)[] Rows =
     [
         ("Claim", w => w.Claim(Given.ItemLease), [typeof(LeaseSet)]),
+        ("Release", w => w.Release(), [typeof(LeaseSet)]),
+        ("Retitle", w => w.Retitle("Renamed"), [typeof(TitleSet)]),
+        ("SetScope", w => w.SetScope(new FileScope(["src/**"])), [typeof(ScopeSet)]),
         ("ClaimTask", w => w.ClaimTask(T1, Given.ItemLease), [typeof(TaskUpserted)]),
         ("ReleaseTask", w => w.ReleaseTask(T1), [typeof(TaskUpserted)]),
         ("ApplyTaskTransition", w => w.ApplyTaskTransition(T1, Given.InReview, Given.Role, Given.Actor, Given.Now), [typeof(TaskUpserted), typeof(TransitionAppended)]),
-        ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now), [typeof(TransitionAppended), typeof(StateSet)]),
+        ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, new OperationId("op-1")), [typeof(TransitionAppended), typeof(StateSet)]),
         ("AppendActivity", w => w.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now), [typeof(ActivityAppended)]),
         ("ResolveActivity", w => w.ResolveActivity(0, Given.Now), [typeof(ActivityResolved)]),
         ("RaiseFlag", w => w.RaiseFlag(Given.Role, "design-gap", "gap"), [typeof(FlagAppended)]),
@@ -43,6 +46,7 @@ public class WorkItemChangeTests
     public void Command_records_exactly_its_changes(string command, Action<WorkItem> act, Type[] expected)
     {
         var item = Given.Item(
+            lease: Given.ItemLease,
             tasks: [Given.Task("T1")],
             activities: [new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now)],
             decisions: [Given.Asked("Q?")]);
@@ -66,8 +70,8 @@ public class WorkItemChangeTests
             .Where(t => t.IsSubclassOf(typeof(WorkItemChange)))
             .Select(t => t.Name)
             .ShouldBe(
-                ["LeaseSet", "StateSet", "TransitionAppended", "ActivityAppended", "ActivityResolved",
-                 "SectionReplaced", "RelationsReplaced", "FlagAppended", "TaskUpserted", "DecisionsReplaced"],
+                ["Created", "LeaseSet", "StateSet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
+                 "ActivityResolved", "SectionReplaced", "RelationsReplaced", "FlagAppended", "TaskUpserted", "DecisionsReplaced"],
                 ignoreOrder: true);
 
     [Fact]
@@ -75,6 +79,13 @@ public class WorkItemChangeTests
         typeof(WorkItemChange).GetNestedTypes()
             .SelectMany(t => t.GetProperties())
             .ShouldNotContain(p => p.PropertyType == typeof(WorkItem));
+
+    // Type is fixed at creation, so only the change that writes a new note carries it.
+    [Fact]
+    public void Only_Created_carries_the_item_type() =>
+        typeof(WorkItemChange).GetNestedTypes()
+            .Where(t => t.GetProperties().Any(p => p.PropertyType == typeof(ItemTypeName)))
+            .ShouldBe([typeof(Created)]);
 
     [Fact]
     public void Change_subtypes_cannot_be_added_outside_domain() =>
