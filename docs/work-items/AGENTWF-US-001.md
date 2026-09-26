@@ -2460,3 +2460,10 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   ordering. F-55 reset becomes a config example. Use a maintained .NET
   JsonLogic evaluator (json-everything family preferred). BA: UC/AC;
   architect: design, owning task(s), TPs.
+- **F-57** (open, code-reviewer, design-gap; sample config, T7 follow-up):
+  an obsoleted review child blocks story `done` forever (no path adds a
+  replacement review after planning). Orchestrator decision 2026-09-26:
+  sample `done` gate ignores abandoned (obsolete/cancelled) reviews but
+  still requires ≥1 passed review per review type. Config only; if the
+  gate selector can't express "exclude class", flag the minimal Domain
+  change.
