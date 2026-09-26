@@ -2,6 +2,8 @@ using System.Net;
 using System.Text.RegularExpressions;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Testing;
 using Microsoft.Extensions.Options;
 using Microsoft.Extensions.Time.Testing;
 using NSubstitute;
@@ -24,6 +26,8 @@ public partial class ObsidianClientCreateTests
         NotesFolder = "work items",
     };
 
+    private readonly FakeLogger<ObsidianClient> _clientLog = new();
+    private readonly FakeLogger<TempNoteSweeper> _sweepLog = new();
     private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 9, 26, 12, 0, 0, TimeSpan.Zero));
 
     private const string NoteUri = "https://obsidian.test:27124/vault/work%20items/AGENTWF-US-001-T1.md";
@@ -38,7 +42,7 @@ public partial class ObsidianClientCreateTests
     {
         var monitor = Substitute.For<IOptionsMonitor<ObsidianOptions>>();
         monitor.CurrentValue.Returns(_ => _options);
-        return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time));
+        return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time, _sweepLog), _clientLog);
     }
 
     // finalNote null: the note GET after MOVE serves the body this create POSTed, i.e. this create won.
@@ -47,7 +51,8 @@ public partial class ObsidianClientCreateTests
         HttpStatusCode move = HttpStatusCode.NoContent,
         HttpStatusCode delete = HttpStatusCode.NoContent,
         string listing = "",
-        Func<string, HttpResponseMessage>? finalNote = null)
+        Func<string, HttpResponseMessage>? finalNote = null,
+        HttpStatusCode? listingStatus = null)
     {
         var posted = "";
         return new((request, _) =>
@@ -61,7 +66,7 @@ public partial class ObsidianClientCreateTests
             {
                 "GET" when request.Uri.AbsoluteUri == NoteUri =>
                     finalNote?.Invoke(posted) ?? FakeObsidianHandler.Response(HttpStatusCode.OK, posted, "text/markdown"),
-                "GET" => FakeObsidianHandler.Response(listing.Length == 0 ? HttpStatusCode.NotFound : HttpStatusCode.OK, listing),
+                "GET" => FakeObsidianHandler.Response(listingStatus ?? (listing.Length == 0 ? HttpStatusCode.NotFound : HttpStatusCode.OK), listing),
                 "POST" => FakeObsidianHandler.Response(post),
                 "MOVE" => FakeObsidianHandler.Response(move),
                 "DELETE" => FakeObsidianHandler.Response(delete),
@@ -124,7 +129,7 @@ public partial class ObsidianClientCreateTests
         violation.Target.ShouldBe(Item.Value);
         var writes = Writes(handler);
         writes.Select(r => r.Method).ShouldBe([HttpMethod.Post, Move, HttpMethod.Delete]);
-        writes[2].Uri.ShouldBe(writes[0].Uri);
+        writes[2].Uri.GetLeftPart(UriPartial.Path).ShouldBe(writes[0].Uri.AbsoluteUri);
         handler.Requests.ShouldAllBe(r => !r.Uri.AbsoluteUri.Contains("work%20items", StringComparison.Ordinal));
     }
 
@@ -154,6 +159,33 @@ public partial class ObsidianClientCreateTests
         var outcome = await Create(handler);
 
         outcome.ShouldBeOfType<Outcome<WorkItemId>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(AlreadyExists);
+        _clientLog.LatestRecord.Level.ShouldBe(LogLevel.Warning);
+        _clientLog.LatestRecord.Exception.ShouldBeOfType<HttpRequestException>();
+    }
+
+    [Fact]
+    public async Task Temp_note_delete_is_permanent()
+    {
+        var handler = Vault(move: HttpStatusCode.Conflict);
+
+        await Create(handler);
+
+        var delete = Writes(handler)[2];
+        delete.Uri.AbsoluteUri.ShouldBe(Writes(handler)[0].Uri.AbsoluteUri + "?permanent=true");
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, "")]
+    [InlineData(HttpStatusCode.OK, "not json")]
+    [InlineData(HttpStatusCode.OK, "{}")]
+    public async Task Sweep_failure_does_not_fail_the_create(HttpStatusCode status, string listing)
+    {
+        var handler = Vault(listing: listing, listingStatus: status);
+
+        var outcome = await Create(handler);
+
+        outcome.ShouldBe(Outcome.Ok(Item));
+        _sweepLog.LatestRecord.Level.ShouldBe(LogLevel.Warning);
     }
 
     [Fact]
@@ -166,7 +198,7 @@ public partial class ObsidianClientCreateTests
         thrown.StatusCode.ShouldBe(HttpStatusCode.InternalServerError);
         var writes = Writes(handler);
         writes.Select(r => r.Method).ShouldBe([HttpMethod.Post, Move, HttpMethod.Delete]);
-        writes[2].Uri.ShouldBe(writes[0].Uri);
+        writes[2].Uri.GetLeftPart(UriPartial.Path).ShouldBe(writes[0].Uri.AbsoluteUri);
     }
 
     [Fact]
@@ -249,7 +281,7 @@ public partial class ObsidianClientCreateTests
         handler.Requests.Select(r => r.Method).ShouldBe([HttpMethod.Get, HttpMethod.Delete, HttpMethod.Post, Move, HttpMethod.Get]);
         handler.Requests[0].Uri.AbsoluteUri.ShouldBe(TempBase);
         handler.Requests[0].Headers["Accept"].ShouldBe("application/json");
-        handler.Requests[1].Uri.AbsoluteUri.ShouldBe(TempBase + expired.Value);
+        handler.Requests[1].Uri.AbsoluteUri.ShouldBe(TempBase + expired.Value + "?permanent=true");
     }
 
     [Fact]

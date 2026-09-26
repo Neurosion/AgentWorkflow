@@ -1,8 +1,8 @@
 namespace AgentWorkflow.Infrastructure.Obsidian.Transport;
 
-// MOVE is check-then-rename in the plugin, so two creates can both succeed and the later rename wins.
-// Each create stamps its note's frontmatter; only the create whose stamp is in the final note created it.
-// The stamp stays: removing it needs a second write, and reconcile can use it to spot an overwritten note.
+// Detection only: MOVE is check-then-rename in the plugin, so two creates can both succeed and the later rename wins.
+// A create overwritten before its re-read sees a foreign stamp; one overwritten after it doesn't. Parent-reserved ids prevent the collision.
+// The stamp stays: removing it needs a second write.
 internal sealed class CreateNonce
 {
     public const string Key = "aw-create-nonce";

@@ -127,6 +127,12 @@ public class ObsidianOptionsValidatorTests
     public void Rejected_temp_sweep_interval(TimeSpan interval) =>
         Validate(o => o.TempSweepInterval = interval).Failed.ShouldBeTrue();
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Rejected_temp_sweep_max_deletes(int max) =>
+        Validate(o => o.TempSweepMaxDeletes = max).Failed.ShouldBeTrue();
+
     public static TheoryData<TimeSpan> NonPositive => [TimeSpan.Zero, TimeSpan.FromTicks(-1), Timeout.InfiniteTimeSpan];
 
     public static TheoryData<TimeSpan> BadTimeouts =>

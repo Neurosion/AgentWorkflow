@@ -17,6 +17,7 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
             .Concat(TempFolderFailures(options.TempFolder, options.NotesFolder))
             .Concat(PositiveFailures(nameof(options.TempNoteMaxAge), options.TempNoteMaxAge))
             .Concat(PositiveFailures(nameof(options.TempSweepInterval), options.TempSweepInterval))
+            .Concat(options.TempSweepMaxDeletes > 0 ? [] : ["TempSweepMaxDeletes must be positive."])
             .Concat(TimeoutFailures(options.Timeout))
             .Concat(TempNoteMaxAgeFailures(options.TempNoteMaxAge, options.Timeout))
             .Concat(ThumbprintFailures(options.CertificateThumbprint))
