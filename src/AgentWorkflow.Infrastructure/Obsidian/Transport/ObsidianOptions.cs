@@ -9,6 +9,14 @@ public sealed class ObsidianOptions
     // Vault-relative, '/'-separated; empty = vault root.
     public string NotesFolder { get; set; } = "";
 
+    // Vault-relative staging folder for create (POST here, then MOVE into NotesFolder).
+    public string TempFolder { get; set; } = ".agentworkflow/tmp";
+
+    // Must outlast a create's POST→MOVE window, or a sweep can delete a temp note mid-create.
+    public TimeSpan TempNoteMaxAge { get; set; } = TimeSpan.FromHours(1);
+
+    public TimeSpan TempSweepInterval { get; set; } = TimeSpan.FromHours(1);
+
     public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(10);
 
     // SHA-256 hex of the plugin's self-signed leaf cert; null = normal chain validation only.

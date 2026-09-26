@@ -30,7 +30,7 @@ public class ObsidianClientTests
     {
         var monitor = Substitute.For<IOptionsMonitor<ObsidianOptions>>();
         monitor.CurrentValue.Returns(_ => _options);
-        return new ObsidianClient(new HttpClient(handler), monitor, _time);
+        return new ObsidianClient(new HttpClient(handler), monitor, _time, new TempNoteSweeper(monitor, _time));
     }
 
     private static PatchInstruction StatusReplace() =>

@@ -9,12 +9,15 @@ using Microsoft.Extensions.Options;
 namespace AgentWorkflow.Infrastructure.Obsidian.Transport;
 
 // Store answers (not found, stale token, unsafe id) are Outcomes; transport failures (5xx, timeout) throw.
-public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOptions> options, TimeProvider time)
+public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOptions> options, TimeProvider time, TempNoteSweeper sweeper)
+    : ITempNoteStore
 {
     private const string DocumentMapMediaType = "application/vnd.olrapi.document-map+json";
     private const string JsonLogicMediaType = "application/vnd.olrapi.jsonlogic+json";
     private const string JsonMediaType = "application/json";
     private const string MarkdownMediaType = "text/markdown";
+
+    private static readonly ViolationCode AlreadyExists = new("already-exists");
 
     public Task<Outcome<ConcurrencyToken>> GetVersionAsync(WorkItemId id, CancellationToken ct) =>
         SendToNoteAsync(id, uri => Get(uri, DocumentMapMediaType), async response =>
@@ -45,6 +48,54 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
             ct);
     }
 
+    // POST creates an absent file with exactly this body, so the unique temp note holds the whole note;
+    // MOVE without overwrite then publishes it in one step or answers 409 when the id is taken.
+    public async Task<Outcome<WorkItemId>> CreateNoteAsync(WorkItemId id, string markdown, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(markdown);
+        var current = options.CurrentValue;
+        if (NoteFileName(id) is not { } fileName)
+        {
+            return Outcome.Fail<WorkItemId>(Unsafe(id));
+        }
+
+        await sweeper.SweepIfDueAsync(this, ct);
+        var temp = TempNoteName.New(time.GetUtcNow());
+        var tempUri = TempNoteUri(temp, current);
+        using (var post = new HttpRequestMessage(HttpMethod.Post, tempUri) { Content = new StringContent(markdown, Encoding.UTF8, MarkdownMediaType) })
+        using (var posted = await SendAsync(post, current, ct))
+        {
+            posted.EnsureSuccessStatusCode();
+        }
+
+        using var move = new HttpRequestMessage(new HttpMethod("MOVE"), tempUri);
+        move.Headers.Add("Destination", VaultPath(current.NotesFolder, fileName));
+        move.Headers.Add("Allow-Overwrite", "false");
+        HttpStatusCode status;
+        try
+        {
+            using var moved = await SendAsync(move, current, ct);
+            status = moved.StatusCode;
+            if (status != HttpStatusCode.Conflict)
+            {
+                moved.EnsureSuccessStatusCode();
+            }
+        }
+        catch
+        {
+            await DiscardTempNoteAsync(temp);
+            throw;
+        }
+
+        if (status == HttpStatusCode.Conflict)
+        {
+            await DiscardTempNoteAsync(temp);
+            return Outcome.Fail<WorkItemId>(new Violation(AlreadyExists, $"Note for '{id}' already exists.", id.Value));
+        }
+
+        return Outcome.Ok(id);
+    }
+
     public async Task<IReadOnlyList<SearchHit>> SearchAsync(JsonNode jsonLogic, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(jsonLogic);
@@ -58,6 +109,48 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         await using var stream = await response.Content.ReadAsStreamAsync(ct);
         return await JsonSerializer.DeserializeAsync<List<SearchHit>>(stream, JsonSerializerOptions.Web, ct)
             ?? throw new InvalidOperationException("Search returned null.");
+    }
+
+    async Task<IReadOnlyList<string>> ITempNoteStore.ListTempNotesAsync(CancellationToken ct)
+    {
+        var current = options.CurrentValue;
+        using var request = Get(new Uri(current.BaseAddress, $"vault/{VaultPath(current.TempFolder)}/"), JsonMediaType);
+        using var response = await SendAsync(request, current, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+        {
+            return [];
+        }
+
+        response.EnsureSuccessStatusCode();
+        var listing = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct));
+        return listing?["files"] is JsonArray files
+            ? [.. files.Select(f => f?.GetValueKind() == JsonValueKind.String ? (string?)f : null).OfType<string>()]
+            : throw new InvalidOperationException("Temp folder listing has no files array.");
+    }
+
+    async Task ITempNoteStore.DeleteTempNoteAsync(TempNoteName name, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(name);
+        var current = options.CurrentValue;
+        using var request = new HttpRequestMessage(HttpMethod.Delete, TempNoteUri(name, current));
+        using var response = await SendAsync(request, current, ct);
+        if (response.StatusCode != HttpStatusCode.NotFound)
+        {
+            response.EnsureSuccessStatusCode();
+        }
+    }
+
+    // Best effort: a leftover is swept later, and a cleanup error must not replace the create's own result.
+    // Not the caller's token: cleanup should still run after a cancelled MOVE; Timeout bounds it.
+    private async Task DiscardTempNoteAsync(TempNoteName name)
+    {
+        try
+        {
+            await ((ITempNoteStore)this).DeleteTempNoteAsync(name, CancellationToken.None);
+        }
+        catch (Exception e) when (e is HttpRequestException or TimeoutException)
+        {
+        }
     }
 
     private async Task<Outcome<T>> SendToNoteAsync<T>(WorkItemId id, Func<Uri, HttpRequestMessage> build, Func<HttpResponseMessage, Task<T>> read, CancellationToken ct)
@@ -113,18 +206,26 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
         }
     }
 
+    private static Uri? NoteUri(WorkItemId id, ObsidianOptions current) =>
+        NoteFileName(id) is { } fileName ? VaultUri(current, VaultPath(current.NotesFolder, fileName)) : null;
+
     // The id becomes a path segment, so anything that could leave the notes folder is refused before any request.
-    private static Uri? NoteUri(WorkItemId id, ObsidianOptions current)
+    private static string? NoteFileName(WorkItemId id)
     {
         var name = id.Value;
-        if (name.Contains("..", StringComparison.Ordinal) || name.IndexOfAny(['/', '\\', ':']) >= 0 || name.Any(char.IsControl))
-        {
-            return null;
-        }
-
-        var segments = current.NotesFolder.Split('/', StringSplitOptions.RemoveEmptyEntries).Append($"{name}.md");
-        return new Uri(current.BaseAddress, "vault/" + string.Join('/', segments.Select(Uri.EscapeDataString)));
+        return name.Contains("..", StringComparison.Ordinal) || name.IndexOfAny(['/', '\\', ':']) >= 0 || name.Any(char.IsControl)
+            ? null
+            : $"{name}.md";
     }
+
+    private static Uri TempNoteUri(TempNoteName name, ObsidianOptions current) =>
+        VaultUri(current, VaultPath(current.TempFolder, name.Value));
+
+    private static Uri VaultUri(ObsidianOptions current, string vaultPath) => new(current.BaseAddress, "vault/" + vaultPath);
+
+    // Vault-relative and percent-encoded per segment: the form both URLs and the MOVE Destination header take.
+    private static string VaultPath(string folder, params string[] names) =>
+        string.Join('/', folder.Split('/', StringSplitOptions.RemoveEmptyEntries).Concat(names).Select(Uri.EscapeDataString));
 
     private static Violation Unsafe(WorkItemId id) =>
         new(ViolationCode.Rejected, "Item id is not a safe note name.", id.Value);
