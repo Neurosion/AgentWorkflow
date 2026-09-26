@@ -5,14 +5,9 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 962 tests green at 0559920.
 ## Item state
 
 - Item `status: test-planned` (Rev 6: typed items + hierarchy).
-- Done: T0, T1, T2, T3, T4, T6, T8.
+- Done: T0, T1, T2, T3, T4, T5, T6, T8.
 - In progress (lost with session; restart from here):
-  - **T5** needs-revision (review of f0ec29a). Fix list:
-    1. `Reconciliation.cs:157` reuse `TypeOf`'s `undeclared-type` (target = type name); fix `TypedItemTests.cs:22-23`.
-    2. `WorkflowPolicy.PermittedTriggers` takes `ItemContext`, applies gates for transitions without `when` (TP-41).
-    3. New `ViolationCode.NotReady` (`not-ready`) for readiness wrong state/stage/parent state (`Readiness.cs:140`).
-    4. Quantifier semantics once, on `Quantifier` (`Rollups.cs:317-346`).
-    5. `ItemTypeDefinition.Initial` non-null in Domain; nullable only in T7 YAML DTO; drop `Initial!` (`OutputApplier.cs:239`).
+  - T5 done (890da2c, reviewed clean).
   - **T9** Obsidian reader: partial work saved as `docs/checkpoints/T9-wip.patch`
     (base 66736ee; `git apply --3way` onto head, then finish). Reader
     contract: extra parent values → `parent` relations; accept

@@ -1683,7 +1683,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `D/Workflows/**`, `D/WorkItems/**`, `D/Policy/**`,
     `D/Primitives/TaskId.cs`, `T/Domain/**`.
   - depends-on: [[AGENTWF-US-001-T3]]
-- **AGENTWF-US-001-T5**: Policy for typed items. status: backlog (reopened
+- **AGENTWF-US-001-T5**: Policy for typed items. status: done (Rev 6 rework + review fixes reviewed clean) (reopened
   Rev 6; 5ccd8c0 review findings folded in).
   - `ItemContext`; `Evaluate` with gates (`rollup-blocked`);
     `EvaluateAdvance`; selector resolution per child type; `Readiness`; `Reconcile` (new codes, chain
