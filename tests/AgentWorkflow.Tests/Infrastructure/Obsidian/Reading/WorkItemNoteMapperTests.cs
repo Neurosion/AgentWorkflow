@@ -12,7 +12,7 @@ public class WorkItemNoteMapperTests
     private static readonly IReadOnlySet<RelationKind> Readable = NoteKeys.ReadableRelations(["supersedes"]);
     private static readonly DateTimeOffset Nine = new(2026, 9, 26, 9, 0, 0, TimeSpan.Zero);
 
-    private static (WorkItem Item, StoreReport Store) Map(string markdown, params WorkItemId[] children)
+    private static (WorkItem Item, ReconcileReport Store) Map(string markdown, params WorkItemId[] children)
     {
         var findings = new StoreFindings();
         var note = MarkdownNote.Parse(markdown);
@@ -21,7 +21,7 @@ public class WorkItemNoteMapperTests
         return (item, findings.ToReport());
     }
 
-    private static Violation SingleBlocking(StoreReport store, ViolationCode code)
+    private static Violation SingleBlocking(ReconcileReport store, ViolationCode code)
     {
         var violation = store.Blocking.ShouldHaveSingleItem();
         violation.Code.ShouldBe(code);
@@ -33,7 +33,7 @@ public class WorkItemNoteMapperTests
     {
         var (item, store) = Map(Notes.Full);
 
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
         item.ShouldSatisfyAllConditions(
             i => i.Type.ShouldBe(new ItemTypeName("task")),
             i => i.Parent.ShouldBe(new WorkItemId("AW-US-1")),
@@ -83,7 +83,7 @@ public class WorkItemNoteMapperTests
     {
         var (item, store) = Map(Notes.Typed("task", "backlog", $"parent: {link}\ndepends-on:\n  - {link}"));
 
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
         item.Parent.ShouldBe(new WorkItemId("AW-US-1"));
         item.Relations.ShouldBe([new Relation(RelationKind.DependsOn, new WorkItemId("AW-US-1"))]);
     }
@@ -126,7 +126,7 @@ public class WorkItemNoteMapperTests
 
         item.Parent.ShouldBe(new WorkItemId("AW-US-1"));
         item.Relations.ShouldBe([new Relation(RelationKind.Parent, new WorkItemId(extra))]);
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
     }
 
     // Link-valued keys the definition doesn't declare (up, related, ...) belong to other vault tooling.
@@ -136,7 +136,7 @@ public class WorkItemNoteMapperTests
         var (item, store) = Map(Notes.Typed("story", "backlog", "supersedes: \"[[WI-075]]\"\nup: \"[[WI-1]]\"\nrelated: [\"[[WI-2]]\"]\nrepo: AgentWorkflow"));
 
         item.Relations.ShouldBe([new Relation(new RelationKind("supersedes"), new WorkItemId("WI-075"))]);
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Fact]
@@ -214,7 +214,7 @@ public class WorkItemNoteMapperTests
         var (item, store) = Map(Notes.Typed("task", "backlog", assignee));
 
         item.Assignee.ShouldBeNull();
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Fact]
@@ -222,7 +222,7 @@ public class WorkItemNoteMapperTests
     {
         var (item, store) = Map(Notes.Typed("task", "done", "transitions:\n  - {from: backlog, to: done, role: effect, actor: effect, at: 2026-09-26T09:00:00Z, op: op-1, cause: \"AW-US-1-T1\"}"));
 
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
         item.Transitions.ShouldHaveSingleItem().ShouldBe(new TransitionRecord(
             new StateName("backlog"), new StateName("done"), new RoleName("effect"), new ActorId("effect"), Nine, new OperationId("op-1"), new WorkItemId("AW-US-1-T1")));
     }
@@ -237,7 +237,7 @@ public class WorkItemNoteMapperTests
         var (item, store) = Map(Notes.Typed("task", "backlog", priority));
 
         item.Priority.ShouldBeNull();
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Fact]
@@ -247,7 +247,7 @@ public class WorkItemNoteMapperTests
 
         item.Type.ShouldBe(new ItemTypeName("epic-of-doom"));
         item.State.ShouldBe(new StateName("whatever"));
-        store.ShouldBe(StoreReport.Empty);
+        store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Theory]
@@ -260,7 +260,7 @@ public class WorkItemNoteMapperTests
         var plain = Map(Notes.Full);
         var withKeys = Map(Notes.Full.Replace("tags:\n  - mcp\n", $"tags:\n  - mcp\n{keys}\n", StringComparison.Ordinal));
 
-        withKeys.Store.ShouldBe(StoreReport.Empty);
+        withKeys.Store.ShouldBe(ReconcileReport.Empty);
         Snapshot(withKeys.Item).ShouldBe(Snapshot(plain.Item));
     }
 

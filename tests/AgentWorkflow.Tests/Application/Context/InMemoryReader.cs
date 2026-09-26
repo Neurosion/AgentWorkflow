@@ -13,7 +13,7 @@ internal sealed class InMemoryReader : IWorkItemReader
 
     public ProviderCapabilities Capabilities { get; set; } = ObsidianQueryCapabilities.For(new ObsidianReadingOptions());
 
-    public Dictionary<WorkItemId, StoreReport> Reports { get; } = [];
+    public Dictionary<WorkItemId, ReconcileReport> Reports { get; } = [];
 
     public List<WorkItemId> Gets { get; } = [];
 

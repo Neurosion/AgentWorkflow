@@ -40,7 +40,12 @@ internal static class NotePatchPlan
             .DistinctBy(f => f.Key)
             .OrderBy(f => f.Rank)
             .Select(f => PatchInstruction.Frontmatter(f.Key, PatchOperation.Replace, f.Value, createTargetIfMissing: true));
-        return Outcome.Ok<IReadOnlyList<PatchInstruction>>([.. sections.Select(s => Section(item, note, s)), .. fields]);
+        var h1 = note.TitleHeading ?? item.Id.Value;
+        var missing = sections.Any(s => Existing(note, s) is null);
+        IEnumerable<PatchInstruction> title = missing && note.TitleHeading is null
+            ? [PatchInstruction.Heading([h1], PatchOperation.Replace, "", createTargetIfMissing: true)]
+            : [];
+        return Outcome.Ok<IReadOnlyList<PatchInstruction>>([.. title, .. sections.Select(s => Section(item, note, h1, s)), .. fields]);
     }
 
     private static (Rank, string, JsonNode?)? Field(WorkItem item, WorkItemChange change) => change switch
@@ -58,12 +63,16 @@ internal static class NotePatchPlan
         _ => null,
     };
 
-    // A section the note lacks is created under its H1, where the reader and later PATCHes find it.
-    private static PatchInstruction Section(WorkItem item, MarkdownNote note, SectionName name)
+    // A section the note lacks is created under its H1 (added first to a hand-made note without one): a heading
+    // PATCH creates a missing target at its path depth, and the reader only sees level-2 sections.
+    private static PatchInstruction Section(WorkItem item, MarkdownNote note, string h1, SectionName name)
     {
-        var existing = note.Sections.FirstOrDefault(s => s.Level == NoteRenderer.SectionLevel && s.Name == name.Value);
-        IReadOnlyList<string> path = existing?.Path ?? [.. note.TitleHeading is { } h1 ? [h1] : Array.Empty<string>(), name.Value];
+        var existing = Existing(note, name);
+        IReadOnlyList<string> path = existing?.Path ?? [h1, name.Value];
         var content = SectionText.Escape(item.Sections[name], existing?.Level ?? NoteRenderer.SectionLevel);
         return PatchInstruction.Heading(path, PatchOperation.Replace, content, createTargetIfMissing: existing is null);
     }
+
+    private static NoteSection? Existing(MarkdownNote note, SectionName name) =>
+        note.Sections.FirstOrDefault(s => s.Level == NoteRenderer.SectionLevel && s.Name == name.Value);
 }

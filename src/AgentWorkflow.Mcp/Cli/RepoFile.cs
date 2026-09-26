@@ -56,7 +56,7 @@ public static class RepoFile
         return null;
     }
 
-    // realpath(3) that tolerates a missing tail: the deepest existing ancestor is resolved, the rest appended.
+    // realpath(3) that tolerates a missing tail: the deepest existing ancestor is resolved (on-disk casing), the rest appended.
     // Components are walked in order so '..' after a symlink leaves the link's target, not the link's folder.
     private static string RealPath(string path)
     {
@@ -91,10 +91,24 @@ public static class RepoFile
             }
 
             missing = missing || !Path.Exists(next);
-            current = next;
+            current = missing ? next : Path.Combine(current, OnDiskName(current, part));
         }
 
         return current;
+    }
+
+    // Scope globs match case-sensitively; on a case-insensitive file system the caller's casing of an existing
+    // entry would otherwise over-block. Wildcard names are left as given: they can't be searched for literally.
+    private static string OnDiskName(string dir, string part)
+    {
+        if (part.AsSpan().IndexOfAny('*', '?') >= 0)
+        {
+            return part;
+        }
+
+        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = true };
+        var names = new DirectoryInfo(dir).EnumerateFileSystemInfos(part, options).Select(e => e.Name).ToList();
+        return names.Count == 1 ? names[0] : part;
     }
 
     private static IEnumerable<string> Components(string path) =>

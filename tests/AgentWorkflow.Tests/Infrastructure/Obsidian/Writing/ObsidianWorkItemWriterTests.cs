@@ -80,7 +80,7 @@ public class ObsidianWorkItemWriterTests
         await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
 
         var back = await Read(Task2);
-        back.Store.ShouldBe(StoreReport.Empty);
+        back.Store.ShouldBe(ReconcileReport.Empty);
         back.Value.Assignee.ShouldBe(new RoleName("code-reviewer"));
         back.Value.Priority.ShouldBe(5);
         back.Value.Transitions.ShouldBe(read.Value.Transitions);
@@ -247,6 +247,22 @@ public class ObsidianWorkItemWriterTests
         note.Sections.Single(s => s.Level == 3 && s.Name == "Plan").Content.Trim().ShouldBe("nested text");
     }
 
+    // A hand-made note without an H1: new sections must land at level 2 or the reader never sees them.
+    [Fact]
+    public async Task New_sections_on_a_note_without_a_title_heading_read_back()
+    {
+        _vault.Add(Story.Value, Notes.Typed("story", "backlog", body: "Loose intro."));
+        var read = await Read(Story);
+        read.Value.ReplaceSection(new SectionName("Description"), "D.");
+        read.Value.ReplaceSection(new SectionName("Use Cases"), "U.");
+
+        (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
+
+        var sections = (await Read(Story)).Value.Sections;
+        (sections[new SectionName("Description")], sections[new SectionName("Use Cases")]).ShouldBe(("D.", "U."));
+        MarkdownNote.Parse(_vault.Markdown(Story.Value)!).TitleHeading.ShouldBe(Story.Value);
+    }
+
     [Fact]
     public async Task Section_name_with_a_line_break_is_rejected_before_any_write()
     {
@@ -283,7 +299,7 @@ public class ObsidianWorkItemWriterTests
         _vault.Handler.Requests.ShouldContain(r => r.Method.Method == "MOVE");
         Patches().ShouldBeEmpty();
         var read = await Read(Task1);
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         var back = read.Value;
         back.Type.ShouldBe(item.Type);
         back.Title.ShouldBe(item.Title);
@@ -310,7 +326,7 @@ public class ObsidianWorkItemWriterTests
         await _vault.Writer().SaveAsync(item, null, Ct);
 
         var read = await Read(Task1);
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         read.Value.Lease.ShouldBe(new Lease(Dev, Now));
         read.Value.State.ShouldBe(new StateName("in-progress"));
         read.Value.Transitions.ShouldBe(item.Transitions);

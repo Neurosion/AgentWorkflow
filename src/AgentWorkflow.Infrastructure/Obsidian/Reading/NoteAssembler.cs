@@ -57,7 +57,7 @@ public sealed class NoteAssembler(LegacyNoteParser legacy, ObsidianReadingOption
         return new(new(item, token, findings.ToReport()), embedded);
     }
 
-    private static StoreReport ChildReport(WorkItemId parent, WorkItemId child, IReadOnlySet<WorkItemId> duplicated)
+    private static ReconcileReport ChildReport(WorkItemId parent, WorkItemId child, IReadOnlySet<WorkItemId> duplicated)
     {
         var findings = new StoreFindings().Warn(ViolationCode.LegacyFormat, $"Embedded in legacy note '{parent}'.", parent.Value);
         return (duplicated.Contains(child)
