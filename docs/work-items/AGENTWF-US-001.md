@@ -2388,3 +2388,16 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   fires on the review child, whose children are findings; the reset must
   target siblings (via parent) or use a story-level trigger. Effect
   target selector must support self/children/siblings/parent generically.
+- **F-56** (open, user → BA + architect, design-gap; M2 with T17,
+  supersedes the narrow F-55 reset): generic transition effects. User
+  decision 2026-09-26: each transition may declare `effects`, each =
+  target selector (self | children | siblings | parent, filtered by type
+  and state class) + `set` field assignments whose values are JsonLogic
+  expressions over the item, parent, children and submitted output.
+  Constraints: only declared fields (never lease or transition history);
+  validated at load (fields exist, expressions parse, operators
+  allowlisted — start small: var, literals, if, comparisons, and/or);
+  applied in the same token-checked submit using child-first/item-last
+  ordering. F-55 reset becomes a config example. Use a maintained .NET
+  JsonLogic evaluator (json-everything family preferred). BA: UC/AC;
+  architect: design, owning task(s), TPs.
