@@ -177,7 +177,15 @@ Types and hierarchy
   flags and decisions are its own; a write to it changes neither its parent
   nor its siblings except through a declared rollup.
 - Given two agents claiming or submitting two different children of one
-  parent concurrently, then both succeed.
+  typed (non-legacy) parent concurrently, then both succeed.
+- Given a legacy parent (no `type`) with embedded children C1, C2, when two
+  agents claim or submit C1 and C2 concurrently, then exactly one succeeds
+  and migrates the parent family; the other gets `precondition-failed` with
+  nothing written; when it retries, then it succeeds on that child's migrated note
+  (F-38).
+- Given a legacy embedded child, when any write (claim included) is made to
+  it, then the parent family is migrated first and the write lands on the
+  child's own note; the legacy note's children are never written in place.
 - Given a stage output, when it creates children, then only child types that
   stage declares are accepted; it may change a child it created only while
   that child is in its type's initial state, else `rejected`.
