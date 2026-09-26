@@ -49,7 +49,7 @@ public sealed class ClaimNext(
         }
 
         var reasons = new List<Violation>();
-        foreach (var candidate in await OrderAsync(candidates, actor.Id, ct))
+        foreach (var candidate in await OrderAsync(candidates, actor, ct))
         {
             var attempt = await TryClaimAsync(candidate, actor, ct);
             if (attempt is Attempt.Done done)
@@ -97,9 +97,9 @@ public sealed class ClaimNext(
         });
     }
 
-    // Held work first, so a re-claim renews it; then stage definition order; then priority
+    // Held work first, so a re-claim renews it; then work assigned to the role (F-50); then stage definition order; then priority
     // (a child ranks by its parent's, unset last); then natural id.
-    private async Task<IReadOnlyList<Candidate>> OrderAsync(List<Candidate> candidates, ActorId actor, CancellationToken ct)
+    private async Task<IReadOnlyList<Candidate>> OrderAsync(List<Candidate> candidates, Actor actor, CancellationToken ct)
     {
         var parentPriority = new Dictionary<WorkItemId, int?>();
         foreach (var parent in candidates.Select(c => c.Item.Parent).OfType<WorkItemId>().Distinct())
@@ -109,7 +109,8 @@ public sealed class ClaimNext(
 
         return candidates
             .DistinctBy(c => c.Item.Id)
-            .OrderBy(c => c.Item.Lease?.Owner == actor ? 0 : 1)
+            .OrderBy(c => c.Item.Lease?.Owner == actor.Id ? 0 : 1)
+            .ThenBy(c => c.Item.Assignee == actor.Role ? 0 : 1)
             .ThenBy(c => c.StageOrder)
             .ThenBy(c => (c.Item.Parent is { } p ? parentPriority[p] : c.Item.Priority) ?? int.MaxValue)
             .ThenBy(c => c.Item.Id.Value, NaturalIdComparer.Instance)

@@ -15,6 +15,7 @@ public class ToolSurfaceTests
     private static readonly string[] Registered =
     [
         .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
+        ToolNames.Assign,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
@@ -43,6 +44,7 @@ public class ToolSurfaceTests
         listed.ShouldContain(ToolNames.RaiseFlag);
         listed.ShouldContain(ToolNames.AskDecision);
         listed.ShouldNotContain(ToolNames.AnswerDecision);
+        listed.ShouldNotContain(ToolNames.Assign);
     }
 
     // TP-87
@@ -66,6 +68,7 @@ public class ToolSurfaceTests
     // TP-85: rejected by the filter, before any tool code touches the store.
     [Theory]
     [InlineData("dev", ToolNames.AnswerDecision)]
+    [InlineData("dev", ToolNames.Assign)]
     [InlineData("human", ToolNames.ClaimNext)]
     [InlineData("human", ToolNames.RaiseFlag)]
     [InlineData("dev", "no_such_tool")]

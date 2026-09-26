@@ -28,7 +28,7 @@ internal static class Reconciliation
             .. Rollups.GateViolations(def, ctx, item.State),
             .. ctx.Store.Blocking,
         ];
-        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. warnings]);
+        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. UnknownAssignee(type, item), .. warnings]);
     }
 
     private static IEnumerable<Violation> ItemState(ItemTypeDefinition type, WorkItem item) =>
@@ -141,6 +141,12 @@ internal static class Reconciliation
     private static IEnumerable<Violation> Untracked(ItemTypeDefinition type, WorkItem item) =>
         item.Transitions.Count == 0 && item.State != type.Initial
             ? [new(ViolationCode.UntrackedHistory, $"No transitions recorded, but state is '{item.State}', not '{type.Initial}'.", item.Id.Value)]
+            : [];
+
+    // A warning, not blocking: blocking would stop assign from repairing it.
+    private static IEnumerable<Violation> UnknownAssignee(ItemTypeDefinition type, WorkItem item) =>
+        item.Assignee is { } role && !type.IsAssignable(role)
+            ? [new(ViolationCode.UnknownAssignee, $"Assignee '{role}' owns no stage of type '{type.Name}'.", item.Id.Value)]
             : [];
 
     private static IEnumerable<Violation> MalformedLease(WorkItem item) =>

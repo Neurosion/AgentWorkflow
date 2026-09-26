@@ -22,6 +22,7 @@ internal static class Readiness
         return
         [
             .. type is null ? [] : Stage(type, stage, item),
+            .. Assignee(stage, item),
             .. Lease(item, actor, now),
             .. ParentState(stage, ctx),
             .. new[] { item }.Concat(ctx.Ancestors).DistinctBy(i => i.Id).SelectMany(from => Dependencies(def, from, byId)),
@@ -36,6 +37,12 @@ internal static class Readiness
             : item.State != stage.State
                 ? [NotReady($"Item is in '{item.State}', not stage state '{stage.State}'.", item.Id.Value)]
                 : [];
+
+    // Assignment directs, the lease still gives exclusivity: only another role's assignment blocks.
+    private static IEnumerable<Violation> Assignee(StageDefinition stage, WorkItem item) =>
+        item.Assignee is { } assignee && assignee != stage.Role
+            ? [NotReady($"Item is assigned to '{assignee}', not '{stage.Role}'.", assignee.Value)]
+            : [];
 
     private static IEnumerable<Violation> Lease(WorkItem item, Actor actor, DateTimeOffset now) =>
         LeaseRules.IsForeignLive(item.Lease, actor.Id, now)

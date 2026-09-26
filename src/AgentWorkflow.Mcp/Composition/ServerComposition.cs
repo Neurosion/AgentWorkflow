@@ -1,6 +1,7 @@
 using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Enforcement.Claiming;
+using AgentWorkflow.Application.Enforcement.Assignment;
 using AgentWorkflow.Application.Enforcement.Decisions;
 using AgentWorkflow.Application.Enforcement.Flags;
 using AgentWorkflow.Application.Reading;
@@ -13,6 +14,7 @@ using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
 using AgentWorkflow.Infrastructure.Obsidian.Writing;
 using AgentWorkflow.Infrastructure.Workflows;
+using AgentWorkflow.Mcp.Tools.Enforcement.Assignment;
 using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
 using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
 using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
@@ -73,6 +75,7 @@ public static class ServerComposition
         services.AddSingleton<DecisionWrite>();
         services.AddSingleton<AskDecision>();
         services.AddSingleton<AnswerDecision>();
+        services.AddSingleton<Assign>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
@@ -80,6 +83,7 @@ public static class ServerComposition
             .WithTools<FlagTools>()
             .WithTools<DecisionTools>()
             .WithTools<SubmitTools>()
+            .WithTools<AssignTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(ToolAccess.Listed)
                 .AddCallToolFilter(ToolAccess.Contained)

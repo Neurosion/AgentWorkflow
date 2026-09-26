@@ -39,6 +39,45 @@ public class ClaimNextTests
     private static WorkItem Story(string id, string state = "in-progress", int? priority = null) =>
         new(new(id), new("story"), $"story {id}", new(state), priority: priority);
 
+    [Fact]
+    public async Task Assigned_to_the_role_is_claimed_before_unassigned()
+    {
+        _reader.Add(Story("S1"), Task("S1-T1"), Item("S1-T2", "task", "backlog", "S1", assignee: "dev"));
+
+        (await Ok()).Item.ShouldBe("S1-T2");
+    }
+
+    [Fact]
+    public async Task Assigned_group_spans_stages()
+    {
+        _reader.Add(Story("S1"), Task("S1-T1"), Item("S1-F1", "finding", "open", "S1", assignee: "dev"));
+
+        (await Ok()).Item.ShouldBe("S1-F1");
+    }
+
+    [Fact]
+    public async Task Item_assigned_to_another_role_is_skipped_naming_the_assignee()
+    {
+        _reader.Add(Story("S1"), Item("S1-T1", "task", "backlog", "S1", assignee: "code-reviewer"));
+
+        var reasons = await Failed();
+
+        reasons[0].Code.ShouldBe(ViolationCode.NoReadyTask);
+        reasons.ShouldContain(v => v.Code == ViolationCode.NotReady && v.Target == "code-reviewer" && v.Message.StartsWith("S1-T1: "));
+        await _writer.DidNotReceiveWithAnyArgs().SaveAsync(default!, default, Ct);
+    }
+
+    [Fact]
+    public async Task Assignment_never_overrides_a_live_lease_of_the_same_role()
+    {
+        _reader.Add(Story("S1"), Item("S1-T1", "task", "backlog", "S1", lease: new(new("dev-2"), Now + Hour), assignee: "dev"));
+
+        (await Failed()).ShouldContain(v => v.Code == ViolationCode.LeaseHeld);
+
+        _time.Advance(Hour + TimeSpan.FromMinutes(1));
+        (await Ok()).Item.ShouldBe("S1-T1");
+    }
+
     // TP-100, TP-103
     [Fact]
     public async Task Claims_a_ready_task_with_a_lease_and_no_state_change_in_one_save()

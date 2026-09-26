@@ -13,6 +13,7 @@ public static class ToolNames
     public const string AskDecision = "ask_decision";
     public const string CheckFileScope = "check_file_scope";
     public const string AnswerDecision = "answer_decision";
+    public const string Assign = "assign";
 
     public static IReadOnlyList<string> Read { get; } = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions];
 }

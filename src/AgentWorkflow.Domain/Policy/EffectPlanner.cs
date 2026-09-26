@@ -109,7 +109,7 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
         if (field == ItemField.Assignee)
         {
             var role = Text(value) is { } name && !string.IsNullOrWhiteSpace(name) ? new RoleName(name) : null;
-            if (value is not null && (role is null || WorkflowRoles.Reserved.Contains(role) || !type.Stages.Any(s => s.Role == role)))
+            if (value is not null && (role is null || !type.IsAssignable(role)))
             {
                 violations.Add(Reject(target, field, $"{Show(value)} is not a role owning a stage of type '{type.Name}'."));
                 return null;

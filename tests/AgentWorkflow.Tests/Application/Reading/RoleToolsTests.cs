@@ -21,7 +21,7 @@ public class RoleToolsTests
         { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
         { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
         { "security-reviewer", [.. AgentBase, ClaimNext, Submit] },
-        { "human", [.. ToolNames.Read, Submit, AnswerDecision] },
+        { "human", [.. ToolNames.Read, Submit, AnswerDecision, Assign] },
     };
 
     [Theory]
@@ -49,6 +49,7 @@ public class RoleToolsTests
             tools.Contains(Submit).ShouldBe(transitions.Any(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer), role.Value);
             tools.Contains(CheckFileScope).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
             tools.Contains(AnswerDecision).ShouldBe(answers, role.Value);
+            tools.Contains(Assign).ShouldBe(answers, role.Value);
             tools.Contains(RaiseFlag).ShouldBe(!answers, role.Value);
             tools.Contains(AskDecision).ShouldBe(!answers, role.Value);
             ToolNames.Read.ShouldBeSubsetOf(tools);

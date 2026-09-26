@@ -19,6 +19,33 @@ public class ReconcileTests
     private static (ViolationCode Code, string? Target)[] Pairs(IEnumerable<Violation> violations) =>
         violations.Select(v => (v.Code, v.Target)).ToArray();
 
+    [Theory]
+    [InlineData("ghost")]
+    [InlineData("human")]
+    [InlineData("rollup")]
+    [InlineData("effect")]
+    public void Assignee_owning_no_stage_of_the_type_warns_only(string role)
+    {
+        var item = Item(InProgress, transitions: ToInProgress);
+        item.Assign(new RoleName(role));
+
+        var report = Reconcile(item);
+
+        report.Blocking.ShouldBeEmpty();
+        var warning = report.Warnings.ShouldHaveSingleItem();
+        (warning.Code, warning.Target).ShouldBe((ViolationCode.UnknownAssignee, "AGENTWF-US-001"));
+        warning.Message.ShouldContain(role);
+    }
+
+    [Fact]
+    public void Assignee_owning_a_stage_is_clean()
+    {
+        var item = Item(InProgress, transitions: ToInProgress);
+        item.Assign(Reviewer);
+
+        Reconcile(item).Warnings.ShouldBeEmpty();
+    }
+
     // TP-35
     [Fact]
     public void Consistent_item_is_clean_and_unchanged()
