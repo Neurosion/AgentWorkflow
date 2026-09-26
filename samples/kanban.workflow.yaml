@@ -1,5 +1,7 @@
 # Vault pipeline kanban: stories with typed task, finding and flag children.
 # Validated by the embedded workflow.schema.json; output-schema paths are relative to this file.
+# Status ownership follows .agents/pipeline.md. A stage has one role, so security-reviewer
+# acts on in-review through its transitions but is not the stage's claim/ask owner.
 id: kanban
 flag-type: flag
 finding-type: finding
@@ -23,14 +25,17 @@ types:
       - {from: defined, to: architected, trigger: architected, roles: architect,
          guards: [{name: sections-present, args: Description}]}
       - {from: architected, to: test-planned, trigger: test-planned, roles: qa}
-      - {from: test-planned, to: in-progress, trigger: started, roles: human}
+      - {from: test-planned, to: in-progress, trigger: started, roles: dev}
       - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}
-      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,
-         when: {outcome: clean}}
+      # A clean review stays in-review (derived `reviewed`) until a human confirms done.
+      - {from: in-review, to: in-review, trigger: review-passed,
+         roles: [code-reviewer, security-reviewer], when: {outcome: clean}}
       - {from: in-review, to: in-progress, trigger: changes-requested,
-         roles: code-reviewer, when: {outcome: findings}}
+         roles: [code-reviewer, security-reviewer], when: {outcome: findings}}
+      - {from: in-review, to: done, trigger: approved, roles: human}
       - {from: [backlog, defined, architected, test-planned, in-progress, in-review],
-         to: obsolete, trigger: obsoleted, roles: human}
+         to: obsolete, trigger: obsoleted,
+         roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]}
       - {from: [backlog, defined, architected, test-planned, in-progress, in-review],
          to: cancelled, trigger: cancelled, roles: human}
       - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
@@ -83,9 +88,9 @@ types:
       - {from: in-review, to: done, trigger: approved, roles: code-reviewer,
          when: {outcome: clean}}
       - {from: in-review, to: backlog, trigger: changes-requested,
-         roles: code-reviewer, when: {outcome: findings}}
+         roles: [code-reviewer, security-reviewer], when: {outcome: findings}}
       - {from: [backlog, in-review], to: obsolete, trigger: obsoleted,
-         roles: [dev, code-reviewer]}
+         roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]}
       - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
     stages:
       - {state: backlog, role: dev, parent-states: in-progress,

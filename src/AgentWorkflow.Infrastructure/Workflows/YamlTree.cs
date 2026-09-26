@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Infrastructure.Yaml;
 using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 
@@ -23,8 +24,13 @@ internal sealed partial class YamlTree
     public JsonElement Root { get; private set; }
 
     // No document at all (empty or comment-only) is a broken file, not an invalid definition.
-    public static Outcome<YamlTree> Parse(string yaml)
+    public static Outcome<YamlTree> Parse(string yaml, int maxLength, int maxDepth)
     {
+        if (YamlShape.Check(yaml, "Workflow definition", maxLength, maxDepth) is { } rejected)
+        {
+            return Outcome.Fail<YamlTree>(Invalid(YamlPath.Root, rejected.Start, rejected.Message));
+        }
+
         var stream = new YamlStream();
         try
         {
@@ -45,7 +51,15 @@ internal sealed partial class YamlTree
 
         var tree = new YamlTree();
         var root = tree.Convert(stream.Documents[0].RootNode, YamlPath.Root, "");
-        tree.Root = JsonSerializer.SerializeToElement(root);
+        try
+        {
+            tree.Root = JsonSerializer.SerializeToElement(root);
+        }
+        catch (JsonException ex)
+        {
+            return Outcome.Fail<YamlTree>(Invalid(YamlPath.Root, stream.Documents[0].RootNode.Start, ex.Message));
+        }
+
         return tree._violations.Count == 0 ? Outcome.Ok(tree) : Outcome.Fail<YamlTree>(tree._violations);
     }
 

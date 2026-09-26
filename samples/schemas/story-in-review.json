@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "story in-review: code-reviewer output, findings as finding children",
+  "title": "story in-review: code- or security-reviewer output, findings as finding children",
   "type": "object",
   "additionalProperties": false,
   "required": ["outcome", "findings"],

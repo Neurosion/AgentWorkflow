@@ -13,7 +13,6 @@ public class SampleGateTests
     private static readonly ItemTypeName StoryType = new("story");
     private static readonly ItemTypeName TaskType = new("task");
     private static readonly ItemTypeName FindingType = new("finding");
-    private static readonly StageOutput CleanReview = StageOutput.Parse("""{"outcome":"clean","findings":[]}""");
 
     private readonly WorkflowPolicy _policy = new(WorkflowYaml.Sample.Guards);
 
@@ -66,7 +65,7 @@ public class SampleGateTests
         var story = InReview();
 
         Evaluate(story, [Child(story, TaskType, new("done"), "T1"), Child(story, FindingType, new("wont-fix"), "R1")],
-                new Actor(new ActorId("reviewer-1"), new RoleName("code-reviewer")), "approved", CleanReview)
+                HumanActor, "approved", StageOutput.Empty)
             .ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
     }
 
@@ -97,10 +96,10 @@ public class SampleGateTests
     private static readonly Actor Qa = new(new ActorId("qa-1"), new RoleName("qa"));
 
     private static WorkItem InReview() =>
-        Item("S", StoryType, new("in-review"), lease: LiveLease(new Actor(new ActorId("reviewer-1"), new RoleName("code-reviewer"))));
+        Item("S", StoryType, new("in-review"), lease: LiveLease(HumanActor));
 
     private IReadOnlyList<Violation> ToDone(WorkItem story, params WorkItem[] children) =>
-        Failures(Evaluate(story, children, new Actor(new ActorId("reviewer-1"), new RoleName("code-reviewer")), "approved", CleanReview));
+        Failures(Evaluate(story, children, HumanActor, "approved", StageOutput.Empty));
 
     private Outcome<TransitionDefinition> Evaluate(WorkItem item, WorkItem[] children, Actor actor, string trigger, StageOutput output) =>
         _policy.Evaluate(WorkflowYaml.Definition, Ctx(item, children: children), actor, new TriggerName(trigger), output, Now);

@@ -51,19 +51,28 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Time
     private static StateDefinition State(StateDto dto) =>
         new(new(dto.Name), dto.Kind is { } kind ? ClosedValues<StateKind>.Parse(kind) : StateKind.Normal, dto.SatisfiesDependencies, dto.SatisfiesSiblings);
 
-    // One transition per `from`; submits leaving a stage with an output schema are checked against it.
+    // One transition per `from`. The stage schema checks the stage role's submit only, so the other roles'
+    // share (obsolete, cancel, a human confirm) is split off without it.
     private IEnumerable<TransitionDefinition> Transitions(TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages)
     {
         var declared = dto.Guards.Select((g, j) => Guard(g, YamlPath.Index(YamlPath.Key(path, "guards"), j))).ToList();
         TransitionTarget target = dto.ReturnToOrigin ? TransitionTarget.ReturnToOrigin.Instance : new TransitionTarget.State(new(Required(dto.To)));
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
-        return dto.From.Select(from =>
+        var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
+        var authored = declared.Any(g => g.Name == OutputSchemaGuard.GuardName);
+        return dto.From.SelectMany<string, TransitionDefinition>(from =>
         {
             var state = new StateName(from);
-            IReadOnlyList<GuardRef> checks = stages.FirstOrDefault(s => s.State == state)?.OutputSchema is { } schema
-                ? [.. declared, new(OutputSchemaGuard.GuardName, [schema.Value])]
-                : declared;
-            return new TransitionDefinition(state, target, new(dto.Trigger), [.. dto.Roles.Select(r => new RoleName(r))], when, checks);
+            TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) => new(state, target, new(dto.Trigger), by, when, checks);
+
+            if (authored || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
+            {
+                return [For(roles, declared)];
+            }
+
+            var owned = For([owner], [.. declared, new(OutputSchemaGuard.GuardName, [schema.Value])]);
+            var others = roles.Where(r => r != owner).ToList();
+            return others.Count == 0 ? [owned] : [owned, For(others, declared)];
         });
     }
 
