@@ -757,14 +757,38 @@ public sealed record ChildIdBlock(IReadOnlyDictionary<string, int> FirstBySuffix
 - Order: reserve (parent PATCH) → create (temp POST + MOVE) → rest.
   Create fails after reserve → numbers are gaps, never reused; the counter
   bump carries no workflow meaning (not a commit marker, not a record).
+- Legacy target (F-47; F-32, F-38): reserving on a legacy note or one of
+  its embedded children migrates that family first (Legacy format steps
+  1–4, under the `migration` marker lease), then reserves on the target's
+  own note with the post-migration token. `MigratingChildIdAllocator`
+  (T16) decorates the T18 allocator; undecorated, a legacy target →
+  `legacy-format`, zero writes. Live marker / marker 412 →
+  `precondition-failed` (token-less: retried like a 412). With `expected`
+  (submit): migrate, then `precondition-failed` (plan tokens stale;
+  re-submit hits the migrated notes). Normally unreachable: the claim
+  that precedes submit already migrated. Migrated children keep ids
+  F1…Fn, so start = n + 1 unchanged.
 - Cost (accepted with F-45): every child create bumps the parent token, so
   a concurrent parent save (its claim/submit) fails `precondition-failed`.
 - Root items: the server never creates them (no create tool, no AC). Ids
   come from whoever creates the note (human / BA tooling). A future
   root-create tool needs its own allocator (e.g. a per-project counter
   note) — design then.
-- Residual: a create outside the allocator (hand-made note, migrator past
-  its lease) can still collide; the create nonce detects some of those.
+- Overwrite guarantee (F-48), precise:
+  - Note already at the target path when MOVE checks → 409 →
+    `already-exists`, untouched. Covers hand-made notes created before
+    the create and a migrator acting after a successor finished.
+  - Migrator ownership: before each step-2 write, renew the marker
+    (PATCH `migration.expires`, ifMatch = its chained parent token). A
+    successor's marker PATCH changed the token → 412 → stop, zero further
+    writes. Step-2 "differs" PATCHes are token-checked on the child note.
+  - Residual (true): a foreign create landing at the same path inside
+    one MOVE's check-then-rename window: a hand/foreign-tool note, or a
+    migrator paused > `LeaseDuration` between its renewal and its next
+    MOVE racing its successor's MOVE of that child. Whether rename then
+    overwrites is the F-9 live gate (Obsidian rename-onto-existing). If it
+    does, the nonce verify catches it only when the loser re-reads after
+    the winner's rename.
 
 ### Obsidian layout
 
@@ -856,11 +880,13 @@ writer. Any save to a legacy note or one of its embedded children:
    MigrationOptions.LeaseDuration}` with ifMatch = expected → t1 (F-45:
    serializes migrators; deterministic child ids never race). 412 →
    `precondition-failed`, nothing else written.
-2. Each embedded child: `CreateNoteAsync`. `already-exists` → read it;
+2. Each embedded child: renew the marker (PATCH `migration.expires`,
+   ifMatch chained; 412 → stop, F-48), then `CreateNoteAsync`.
+   `already-exists` → read it;
    equal → skip; differs → token-checked PATCH to match the embedded entry (the
    embedded entry is truth until step 4 commits).
 3. Verify-read every child note against its embedded entry.
-4. Parent (ifMatch = t1, chained): replace `## Tasks`/`## Flags` with
+4. Parent (ifMatch = latest chained token): replace `## Tasks`/`## Flags` with
    `- [[<child-id>]]` link lists, then set `type` last = commit marker.
 5. Apply the original change set to the parent (fresh token) or to the
    child's new note.
@@ -872,11 +898,13 @@ writer. Any save to a legacy note or one of its embedded children:
   still-embedded children; step 4 link list = link bullets ∪ migrated ids.
 - Marker stays after commit (T9 mapper ignores it). `LeaseDuration`
   default 5 min, validated > 2 × `ObsidianOptions.Timeout`. Residual: a
-  migrator stalled past its lease can still overwrite a child a later
-  migrator created (nonce detection only).
-- An id reservation on the legacy parent mid-migration bumps its token →
-  step 4 412 → `precondition-failed`; re-run after marker expiry completes.
-  Reserved ids start above embedded ids, so they never collide.
+  migrator paused past its lease between renewal and MOVE (Id allocation
+  › Overwrite guarantee, F-48).
+- Id reservation on a legacy target goes through this migration first
+  (Id allocation › Legacy target, F-47); mid-migration it meets the live
+  marker → `precondition-failed`. Any other parent write mid-migration →
+  step 4 412; re-run after marker expiry completes. Reserved ids start
+  above embedded ids, so they never collide.
 - Only the touched item and its embedded children convert; no vault
   sweep. Undecorated, the T11 writer rejects legacy saves with
   `legacy-format`.
