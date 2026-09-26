@@ -339,7 +339,7 @@ public sealed class WorkItem
             return new(ViolationCode.Rejected, "'references' is derived from prose and can't be set.", kind.Value);
         }
 
-        return kind == RelationKind.Parent || kind == RelationKind.Child
+        return kind.IsHierarchy
             ? new(ViolationCode.Rejected, $"'{kind}' is the item hierarchy, fixed at creation.", kind.Value)
             : null;
     }

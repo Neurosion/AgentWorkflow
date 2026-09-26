@@ -1440,7 +1440,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - Review carry-over (T2 review): back `ReconcileReport` with `ValueList`
     (value equality, null-guarded, copied) or share one report type with
     `StoreReport` (DRY); rename/drop `ValueListTests.cs:37` misnamed test.
-- **AGENTWF-US-001-T6**: Persistence ports. status: backlog (reopened Rev 6).
+- **AGENTWF-US-001-T6**: Persistence ports. status: done (Rev 6 rework reviewed clean).
   - `IWriter.SaveAsync` `expected` nullable (create); `WorkItemFields.Type`,
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
   - scope: `D/Persistence/**`, `T/Domain/Persistence/**`.

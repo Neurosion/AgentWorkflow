@@ -12,6 +12,8 @@ public sealed record RelationKind : KindValue
 
     public RelationKind(string value) : base(value) { }
 
+    public bool IsHierarchy => this == Parent || this == Child;
+
     private protected override IEnumerable<KindValue> Known => WellKnown;
 
     public static Outcome<RelationKind> Create(string? value) => Create(value, v => new RelationKind(v));

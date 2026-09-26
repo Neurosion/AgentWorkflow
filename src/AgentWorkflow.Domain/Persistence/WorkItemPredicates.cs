@@ -43,7 +43,7 @@ public sealed class RelationTo : ISpecification<WorkItem>
     // One item holds only its own edges; answering multi-hop from them would be a silently partial result.
     // Hierarchy isn't an edge (see QueryTerm.IsHierarchyRelation): a false here would read as "no parent".
     public bool IsSatisfiedBy(WorkItem candidate) =>
-        (Hops, QueryTerm.IsHierarchy(Kind)) switch
+        (Hops, Kind.IsHierarchy) switch
         {
             (_, true) => throw new NotSupportedException($"'{Kind.Value}' is the hierarchy; query it with the parent field (ChildOf)."),
             (1, _) => candidate.Relations.Contains(new Relation(Kind, Target)),

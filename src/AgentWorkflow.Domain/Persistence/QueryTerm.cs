@@ -20,8 +20,6 @@ public sealed record QueryTerm
     // Parent/child are stored as the parent field, never as edges, so no store answers them as a relation.
     public bool IsHierarchyRelation { get; }
 
-    internal static bool IsHierarchy(RelationKind kind) => kind == RelationKind.Parent || kind == RelationKind.Child;
-
     public static QueryTerm OnField(string name, QueryFeature feature) => new("field", name, feature);
 
     public static QueryTerm OnSection(SectionName section, QueryFeature feature) =>
@@ -30,6 +28,6 @@ public sealed record QueryTerm
     public static QueryTerm OnRelation(RelationKind kind, QueryFeature feature)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        return new("relation", kind.Value, feature, IsHierarchy(kind));
+        return new("relation", kind.Value, feature, kind.IsHierarchy);
     }
 }
