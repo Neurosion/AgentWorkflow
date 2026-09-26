@@ -218,7 +218,7 @@ public sealed partial class ObsidianClient(
         NoteFileName(id) is { } fileName ? VaultUri(current, VaultPath(current.NotesFolder, fileName)) : null;
 
     // The id becomes a path segment, so anything that could leave the notes folder is refused before any request.
-    private static string? NoteFileName(WorkItemId id)
+    internal static string? NoteFileName(WorkItemId id)
     {
         var name = id.Value;
         return name.Contains("..", StringComparison.Ordinal) || name.IndexOfAny(['/', '\\', ':']) >= 0 || name.Any(char.IsControl)
