@@ -14,6 +14,7 @@ internal static class Given
     public static readonly Lease ItemLease = new(new ActorId("architect-1"), Now.AddHours(1));
 
     public static readonly WorkItemId ItemId = new("AGENTWF-US-001");
+    public static readonly ItemTypeName Story = new("story");
 
     public static PipelineTask Task(string id, Lease? lease = null, IEnumerable<TaskDependency>? dependsOn = null) =>
         new(new TaskId(id), $"Task {id}", Backlog, new FileScope(["src/**"]), [.. dependsOn ?? []], lease);
@@ -34,6 +35,7 @@ internal static class Given
         int? priority = null) =>
         new(
             ItemId,
+            Story,
             "Build it",
             new StateName("architected"),
             lease: lease,

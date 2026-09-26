@@ -12,6 +12,7 @@ public class SpecificationTests
 
     private static readonly WorkItem Item = new(
         new WorkItemId("AGENTWF-US-001"),
+        new ItemTypeName("story"),
         "Build it",
         new StateName("backlog"),
         lease: new Lease(new ActorId("dev-1"), DateTimeOffset.UnixEpoch),
@@ -34,7 +35,7 @@ public class SpecificationTests
     [Fact]
     public void FieldEquals_on_absent_value_is_false() =>
         new FieldEquals<WorkItem>(WorkItemFields.Owner, "dev-1")
-            .IsSatisfiedBy(new WorkItem(new WorkItemId("X-1"), "t", new StateName("backlog")))
+            .IsSatisfiedBy(new WorkItem(new WorkItemId("X-1"), new ItemTypeName("story"), "t",new StateName("backlog")))
             .ShouldBeFalse();
 
     [Theory]

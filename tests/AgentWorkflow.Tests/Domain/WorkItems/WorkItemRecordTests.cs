@@ -57,6 +57,32 @@ public class WorkItemRecordTests
     }
 
     [Fact]
+    public void AppendActivity_keeps_findings_in_order()
+    {
+        FindingRecord[] findings = [new("B", "second"), new("A", "first")];
+        var item = Given.Item();
+
+        var appended = item.AppendActivity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now, findings: findings)
+            .ShouldBeOfType<Outcome<Activity>.Ok>().Value;
+
+        appended.Findings.ShouldBe(findings);
+        item.PendingChanges.ShouldBe(
+            [new ActivityAppended(new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now, Findings: [.. findings]))]);
+    }
+
+    [Fact]
+    public void Activity_without_findings_has_empty_list() =>
+        new Activity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now).Findings.ShouldBeEmpty();
+
+    [Theory]
+    [InlineData(" ", "text")]
+    [InlineData("title", "")]
+    [InlineData(null, "text")]
+    [InlineData("title", null)]
+    public void Finding_requires_title_and_text(string? title, string? text) =>
+        Should.Throw<ArgumentException>(() => new FindingRecord(title!, text!));
+
+    [Fact]
     public void ResolveActivity_marks_only_that_activity()
     {
         var first = new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now.AddDays(-2));
@@ -113,12 +139,26 @@ public class WorkItemRecordTests
     [Fact]
     public void SetRelations_empty_clears_kind()
     {
-        var item = Given.Item(relations: [new Relation(RelationKind.Parent, new WorkItemId("P-1"))]);
+        var item = Given.Item(relations: [new Relation(RelationKind.Blocks, new WorkItemId("B-1"))]);
 
-        item.SetRelations(RelationKind.Parent, []);
+        item.SetRelations(RelationKind.Blocks, []);
 
         item.Relations.ShouldBeEmpty();
-        item.PendingChanges.ShouldBe([new RelationsReplaced(RelationKind.Parent, [])]);
+        item.PendingChanges.ShouldBe([new RelationsReplaced(RelationKind.Blocks, [])]);
+    }
+
+    // Hierarchy is the item's Parent, fixed at creation; relations can't re-parent it.
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("child")]
+    public void Hierarchy_relations_are_not_settable(string kind)
+    {
+        var item = Given.Item();
+
+        item.SetRelations(new RelationKind(kind), [new WorkItemId("P-1")])
+            .ShouldBeOfType<Outcome<IReadOnlyList<Relation>>.Failed>().Violations.Single().Code.ShouldBe(ViolationCode.Rejected);
+        item.Relations.ShouldBeEmpty();
+        item.PendingChanges.ShouldBeEmpty();
     }
 
     // References are derived from prose on read; persisting them would drift from the prose.

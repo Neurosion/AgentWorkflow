@@ -111,6 +111,7 @@ internal static class Kanban
         WorkItemId? id = null) =>
         new(
             id ?? ItemId,
+            new ItemTypeName("story"),
             "Build it",
             state,
             lease: lease,
