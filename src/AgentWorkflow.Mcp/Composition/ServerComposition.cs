@@ -1,12 +1,21 @@
 using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Enforcement.Claiming;
+using AgentWorkflow.Application.Enforcement.Decisions;
+using AgentWorkflow.Application.Enforcement.Flags;
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
+using AgentWorkflow.Infrastructure.Obsidian.Writing;
 using AgentWorkflow.Infrastructure.Workflows;
+using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
+using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
+using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
 using AgentWorkflow.Mcp.Tools.Reading;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,9 +66,17 @@ public static class ServerComposition
         services.AddSingleton<GetContext>();
         services.AddSingleton<GetDerivedState>();
         services.AddSingleton<ListPermittedActions>();
+        services.AddSingleton<ClaimNext>();
+        services.AddSingleton<RaiseFlag>();
+        services.AddSingleton<DecisionWrite>();
+        services.AddSingleton<AskDecision>();
+        services.AddSingleton<AnswerDecision>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
+            .WithTools<ClaimTools>()
+            .WithTools<FlagTools>()
+            .WithTools<DecisionTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(ToolAccess.Listed)
                 .AddCallToolFilter(ToolAccess.Contained)
@@ -93,6 +110,7 @@ public static class ServerComposition
         services.AddSingleton<TempNoteSweeper>();
         services.AddSingleton<ObsidianClient>();
         services.AddSingleton<IWorkItemReader, ObsidianWorkItemReader>();
+        services.AddSingleton<IWriter<WorkItemId, WorkItem>, ObsidianWorkItemWriter>();
     }
 
     private static IEnumerable<string> DeclaredRelationKinds(IWorkflowRuntime workflow) =>
