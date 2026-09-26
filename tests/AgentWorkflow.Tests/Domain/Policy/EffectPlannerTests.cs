@@ -1,0 +1,207 @@
+using System.Text.Json.Nodes;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
+using AgentWorkflow.Tests.Domain.Workflows;
+using Shouldly;
+using static AgentWorkflow.Tests.Domain.Workflows.DefinitionBuilder;
+
+namespace AgentWorkflow.Tests.Domain.Policy;
+
+// Task A submits backlog -> in-review; its effects act on sibling tasks B (done, leased by another agent), C (backlog) and story S.
+public class EffectPlannerTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 9, 26, 12, 0, 0, TimeSpan.Zero);
+    private static readonly ActorId Actor = new("dev-1");
+    private static readonly OperationId Op = new("op-1");
+    private static readonly TriggerName Reopen = new("reopen");
+    private static readonly WorkItemId StoryId = new("S-1");
+
+    private readonly WorkItem _story = new(StoryId, Story, "s", Work);
+    private readonly WorkItem _a = Task("S-1-T1", InReview);
+    private readonly WorkItem _b = Task("S-1-T2", Done, new Lease(new ActorId("reviewer-9"), Now.AddHours(1)));
+    private readonly WorkItem _c = Task("S-1-T3", Backlog);
+
+    private static WorkItem Task(string id, StateName state, Lease? lease = null) =>
+        new(new WorkItemId(id), TaskType, id, state, parent: StoryId, lease: lease);
+
+    private static IValueExpression Literal(JsonNode? value) => new LiteralExpression(value);
+
+    private static IValueExpression Expr(Func<JsonObject, JsonNode?> eval) => new Computed(eval);
+
+    private static EffectDefinition Effect(
+        EffectTarget target, ItemField field, IValueExpression value, StateSelector? states = null, params ItemTypeName[] types) =>
+        new(target, types, states, new Dictionary<ItemField, IValueExpression> { [field] = value });
+
+    private static EffectDefinition ResetDone => Effect(EffectTarget.Siblings, ItemField.Status, Literal("backlog"), In(Done), TaskType);
+
+    private static (WorkflowDefinition Def, TransitionDefinition Fired) Definition(IEnumerable<GateRule>? gates, params EffectDefinition[] effects)
+    {
+        var fired = Transition(Backlog, InReview, Submit, Dev) with { Effects = effects };
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
+        {
+            Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.Effect], null, [])],
+        });
+        b.Gates.AddRange(gates ?? []);
+        return (b.BuildOk(), fired);
+    }
+
+    private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<WorkItem> siblings, string output, params EffectDefinition[] effects) =>
+        Plan(null, siblings, output, effects);
+
+    private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<GateRule>? gates, IEnumerable<WorkItem> siblings, string output, params EffectDefinition[] effects)
+    {
+        var (def, fired) = Definition(gates, effects);
+        var scope = new EffectScope(_a, _story, [], [_a, .. siblings], StageOutput.Parse(output));
+        return new EffectPlanner(new WorkflowPolicy(new TestGuards())).Plan(def, fired, scope, Actor, Op, Now);
+    }
+
+    private void NothingChanged()
+    {
+        foreach (var item in new[] { _a, _b, _c, _story })
+        {
+            item.PendingChanges.ShouldBeEmpty(item.Id.Value);
+        }
+    }
+
+    [Fact]
+    public void Status_effect_moves_matching_siblings_through_their_effect_transition()
+    {
+        var targets = Plan([_b, _c], "{}", ResetDone).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value;
+
+        targets.ShouldBe([_b]);
+        _b.State.ShouldBe(Backlog);
+        _b.Transitions.ShouldBe([new TransitionRecord(Done, Backlog, WorkflowRoles.Effect, Actor, Now, Op, _a.Id)]);
+        _b.Lease.ShouldBeNull();
+        _c.PendingChanges.ShouldBeEmpty();
+        _a.PendingChanges.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Selector_matching_nothing_is_a_no_op()
+    {
+        Plan([_c], "{}", ResetDone).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value.ShouldBeEmpty();
+
+        NothingChanged();
+    }
+
+    [Fact]
+    public void Self_assignee_comes_from_an_expression_over_the_output()
+    {
+        var route = Effect(EffectTarget.Self, ItemField.Assignee, Expr(d => d["output"]!["route"]?.DeepClone()));
+
+        Plan([], """{"route": "reviewer"}""", route).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value.ShouldBeEmpty();
+
+        _a.Assignee.ShouldBe(Reviewer);
+    }
+
+    [Fact]
+    public void Expressions_see_the_planned_item_and_each_target()
+    {
+        var copy = Effect(EffectTarget.Siblings, ItemField.Assignee, Expr(d =>
+            d["item"]!["status"]!.GetValue<string>() == InReview.Value && d["target"]!["id"]!.GetValue<string>() == _c.Id.Value ? "dev" : null));
+
+        Plan([_b, _c], "{}", copy).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>();
+
+        _c.Assignee.ShouldBe(Dev);
+        _b.Assignee.ShouldBeNull();
+    }
+
+    public static TheoryData<string, string> BadValues => new()
+    {
+        { "assignee", "\"ghost\"" },
+        { "assignee", "\"rollup\"" },
+        { "priority", "\"high\"" },
+        { "priority", "1.5" },
+        { "status", "\"nowhere\"" },
+    };
+
+    [Theory]
+    [MemberData(nameof(BadValues))]
+    public void Value_the_field_does_not_accept_rejects_with_zero_commands(string field, string json)
+    {
+        var bad = Effect(EffectTarget.Siblings, new ItemField(field), Expr(_ => JsonNode.Parse(json)));
+
+        Plan([_b, _c], "{}", ResetDone, bad).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Failed>()
+            .Violations.ShouldContain(v => v.Target == _c.Id.Value && v.Message.Contains(field));
+
+        NothingChanged();
+    }
+
+    [Fact]
+    public void Two_effects_setting_one_field_differently_reject()
+    {
+        var one = Effect(EffectTarget.Siblings, ItemField.Priority, Literal(1));
+        var two = Effect(EffectTarget.Siblings, ItemField.Priority, Literal(2));
+
+        Plan([_c], "{}", one, two).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Failed>();
+
+        NothingChanged();
+    }
+
+    [Fact]
+    public void Status_without_an_effect_transition_from_the_current_state_rejects_naming_the_target()
+    {
+        var bad = Effect(EffectTarget.Siblings, ItemField.Status, Expr(_ => "in-review"), In(Done), TaskType);
+
+        Plan([_b], "{}", bad).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Failed>()
+            .Violations.ShouldContain(v => v.Target == _b.Id.Value && v.Code == ViolationCode.IllegalTransition);
+
+        NothingChanged();
+    }
+
+    [Fact]
+    public void Targets_are_ordered_siblings_then_parent()
+    {
+        var parent = Effect(EffectTarget.Parent, ItemField.Priority, Literal(1));
+        var siblings = Effect(EffectTarget.Siblings, ItemField.Priority, Literal(2));
+
+        Plan([_b, _c], "{}", parent, siblings).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value.ShouldBe([_b, _c, _story]);
+
+        _story.Priority.ShouldBe(1);
+        _b.Lease.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Planned_state_its_parent_gate_blocks_rejects()
+    {
+        GateRule[] gates = [new(Story, [Work], [TaskType], Quantifier.AllIn, Class(StateClass.SatisfiesSiblings))];
+
+        Plan(gates, [_b], "{}", ResetDone).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Failed>()
+            .Violations.ShouldContain(v => v.Code == ViolationCode.RollupBlocked);
+
+        NothingChanged();
+    }
+
+    private sealed class Computed(Func<JsonObject, JsonNode?> eval) : IValueExpression
+    {
+        public Outcome<JsonNode?> Evaluate(JsonObject data) => Outcome.Ok(eval(data));
+    }
+}
+
+public class CascadeGuardTests
+{
+    private static readonly WorkItemId Submitted = new("S-1");
+
+    [Fact]
+    public void Item_already_moved_in_the_operation_is_skipped()
+    {
+        var guard = new CascadeGuard(new RollupOptions(8), Submitted);
+
+        guard.Admit([Submitted]).ShouldNotBeNull().Code.ShouldBe(ViolationCode.UnfiredRollup);
+    }
+
+    [Fact]
+    public void Writes_past_the_cap_are_skipped()
+    {
+        var guard = new CascadeGuard(new RollupOptions(2), Submitted);
+
+        guard.Admit([new WorkItemId("P-1"), new WorkItemId("P-2")]).ShouldBeNull();
+        guard.Admit([new WorkItemId("P-3")]).ShouldNotBeNull().Code.ShouldBe(ViolationCode.UnfiredRollup);
+    }
+
+    [Fact]
+    public void Cap_must_be_positive() =>
+        Should.Throw<ArgumentOutOfRangeException>(() => new RollupOptions(0));
+}

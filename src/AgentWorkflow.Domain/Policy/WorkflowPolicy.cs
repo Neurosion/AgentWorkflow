@@ -7,6 +7,7 @@ namespace AgentWorkflow.Domain.Policy;
 public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hierarchy = null)
 {
     private static readonly Actor Rollup = new(new ActorId(WorkflowRoles.Rollup.Value), WorkflowRoles.Rollup);
+    private static readonly Actor Effect = new(new ActorId(WorkflowRoles.Effect.Value), WorkflowRoles.Effect);
 
     private readonly HierarchyOptions _hierarchy = hierarchy ?? HierarchyOptions.Default;
 
@@ -34,6 +35,22 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
             .Select(rule => rule.Trigger)
             .FirstOrDefault(trigger =>
                 Evaluate(def, parent, Rollup, trigger, StageOutput.Empty, now, checkLease: false) is Outcome<TransitionDefinition>.Ok);
+
+    // An effect moves a target only through a declared transition into `to` that role effect fires.
+    // The target's holder doesn't stop it; gates and guards (over no output) still apply.
+    public Outcome<TransitionDefinition> EvaluateEffect(WorkflowDefinition def, ItemContext target, StateName to, DateTimeOffset now)
+    {
+        var item = target.Item;
+        if (def.TypeOf(item.Type) is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        {
+            return Outcome.Fail<TransitionDefinition>(new Violation(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value));
+        }
+
+        return type.Transitions.FirstOrDefault(t => t.From == item.State && t.IsEffectInto(to)) is { } declared
+            ? Evaluate(def, target, Effect, declared.Trigger, StageOutput.Empty, now, checkLease: false)
+            : Outcome.Fail<TransitionDefinition>(new Violation(
+                ViolationCode.IllegalTransition, $"No '{WorkflowRoles.Effect}' transition '{item.State}' -> '{to}' in type '{type.Name}'.", item.Id.Value));
+    }
 
     public IReadOnlyList<Violation> CheckReadiness(
         WorkflowDefinition def, StageDefinition stage, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>

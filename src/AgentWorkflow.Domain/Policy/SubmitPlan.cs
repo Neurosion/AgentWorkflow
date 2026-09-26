@@ -3,7 +3,7 @@ using AgentWorkflow.Domain.WorkItems;
 
 namespace AgentWorkflow.Domain.Policy;
 
-// Every note a submit writes: new children first (ids reserved on Item), then updated children, Item last as the commit.
+// Every note a submit writes: new children first (ids reserved on Item), then updated children, effect targets, Item last as the commit.
 public sealed record SubmitPlan
 {
     public SubmitPlan(WorkItem item, IEnumerable<ChildDraft> newChildren, IEnumerable<WorkItem> updatedChildren)
@@ -18,4 +18,7 @@ public sealed record SubmitPlan
     public IReadOnlyList<ChildDraft> NewChildren { get; }
 
     public IReadOnlyList<WorkItem> UpdatedChildren { get; }
+
+    // Effect targets (EffectPlanner), written after updated children and before Item.
+    public IReadOnlyList<WorkItem> EffectTargets { get; init => field = ValueList<WorkItem>.From(value); } = ValueList<WorkItem>.From([]);
 }
