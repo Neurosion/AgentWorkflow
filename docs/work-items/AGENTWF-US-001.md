@@ -1314,7 +1314,7 @@ T4 — `WorkflowDefinition` (type registry)
 - [x] TP-21 [T4] Transition/stage/rule referencing an undeclared state (e.g. `reviewed`) → `undeclared-state`.
 - [x] TP-22 [T4] Same (from, trigger, role) without distinguishing `when` → load fails.
 - [x] TP-23 [T4] Park: 0 or 2 park states; exit not `answer`; target not `ReturnToOrigin`; agent role on `answer` → each fails.
-- [x] TP-25 [T4] Boundaries per type: duplicate state names fail; empty states fail; `initial` undeclared or missing fails; minimal valid (one staged type with park + flag type, `*`→flag) loads.
+- [x] TP-25 [T4] Boundaries per type: duplicate state names fail; empty states fail; `initial` undeclared fails (missing `initial` → TP-51, T7 config DTO); minimal valid (one staged type with park + flag type, `*`→flag) loads.
 - [x] TP-26 [T4] Derived rule on undeclared state/activity → load fails.
 - [x] TP-27 [T4] Declared `ask` transition → load fails; `Create` synthesizes exactly one `ask` per stage state → park, role = that stage's role; none from park, terminal or non-stage states.
 - [x] TP-28 [T4] Output map `relations` listing `references`, `parent` or `child` → load fails.
@@ -1378,7 +1378,7 @@ T6 — ports
 
 T7 — definition adapter
 - [ ] TP-50 [T7] Sample loads: story, task, finding, flag; pairs story→task, story→finding, task→finding, *→flag; story review `child-items`, task review `activity-records`; per-type park with `human` `answer`; `reviewed`/`needs-revision` rules; no declared `ask`, synthesized asks present per stage.
-- [ ] TP-51 [T7] Schema rejects unknown key, missing required key, wrong type; error carries YAML path.
+- [ ] TP-51 [T7] Schema rejects unknown key, missing required key (incl. a type without `initial`; Domain `Initial` is non-null), wrong type; error carries YAML path.
 - [ ] TP-52 [T7] Unknown guard name or unresolvable/uncompilable `SchemaRef` → load fails (fail fast).
 - [ ] TP-53 [T7] `OutputSchemaGuard`: invalid output → `schema-invalid` with every schema error; valid → pass.
 - [ ] TP-54 [T7] Mermaid: one state diagram per type + one type-hierarchy graph; byte-stable across runs (snapshot).
