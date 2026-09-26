@@ -219,6 +219,8 @@ public class ObsidianClientTests
         hits.Select(h => (h.Filename, h.IsReadable)).ShouldBe([("a.md", true), ("deep.md", false), ("b.md", true)]);
         hits[0].Result.GetString().ShouldBe("[[X]]");
         hits[2].Result[0].GetString().ShouldBe("[[Y]]");
+        hits[1].Strings.ShouldBe(["[[AW-US-1]]"]);
+        hits[0].Strings.ShouldBeEmpty();
     }
 
     [Fact]

@@ -7,6 +7,9 @@ public sealed record SearchHit(string Filename, JsonElement Result)
 {
     public bool IsReadable => Result.ValueKind != JsonValueKind.Undefined;
 
+    // Unreadable result's string values at any depth, so callers can still find what it names.
+    public IReadOnlyList<string> Strings { get; init; } = [];
+
     // Unbounded reader depth only to skip a result; each result is then parsed alone under the default depth limit.
     internal static IReadOnlyList<SearchHit> ParseAll(ReadOnlyMemory<byte> json)
     {
@@ -28,7 +31,7 @@ public sealed record SearchHit(string Filename, JsonElement Result)
     private static SearchHit ParseHit(ReadOnlyMemory<byte> json, ref Utf8JsonReader reader)
     {
         string? filename = null;
-        JsonElement result = default;
+        (JsonElement Value, IReadOnlyList<string> Strings) result = default;
         while (reader.Read() && reader.TokenType == JsonTokenType.PropertyName)
         {
             var isFilename = reader.ValueTextEquals("filename"u8);
@@ -47,19 +50,34 @@ public sealed record SearchHit(string Filename, JsonElement Result)
             }
         }
 
-        return new(filename ?? throw new InvalidOperationException("Search hit has no filename."), result);
+        return new(filename ?? throw new InvalidOperationException("Search hit has no filename."), result.Value) { Strings = result.Strings ?? [] };
     }
 
-    private static JsonElement Bounded(ReadOnlyMemory<byte> value)
+    private static (JsonElement Value, IReadOnlyList<string> Strings) Bounded(ReadOnlyMemory<byte> value)
     {
         try
         {
             using var document = JsonDocument.Parse(value);
-            return document.RootElement.Clone();
+            return (document.RootElement.Clone(), []);
         }
         catch (JsonException)
         {
-            return default;
+            return (default, StringsIn(value.Span));
         }
+    }
+
+    private static List<string> StringsIn(ReadOnlySpan<byte> value)
+    {
+        var reader = new Utf8JsonReader(value, new JsonReaderOptions { MaxDepth = int.MaxValue });
+        var strings = new List<string>();
+        while (reader.Read())
+        {
+            if (reader.TokenType == JsonTokenType.String)
+            {
+                strings.Add(reader.GetString()!);
+            }
+        }
+
+        return strings;
     }
 }

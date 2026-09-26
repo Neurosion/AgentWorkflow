@@ -5,7 +5,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
 // Nested JSON a note's frontmatter can produce: arrays and objects mixed at random around a wikilink.
 internal static class DeepJson
 {
-    public static string Nested(int depth, int seed = 0)
+    public static string Nested(int depth, int seed = 0, string link = "[[AW-US-1]]")
     {
         var random = new Random(seed);
         var closers = new Stack<char>();
@@ -17,7 +17,7 @@ internal static class DeepJson
             closers.Push(array ? ']' : '}');
         }
 
-        json.Append("\"[[AW-US-1]]\"");
+        json.Append(System.Text.Json.JsonSerializer.Serialize(link));
         while (closers.Count > 0)
         {
             json.Append(closers.Pop());

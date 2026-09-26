@@ -107,10 +107,12 @@ public sealed class ObsidianWorkItemReader(
             .Select(h => (Child: NotePaths.IdOf(h.Filename, folder), Hit: h))
             .Where(h => h.Child is not null)
             .ToList();
-        return new(
-            hits.Where(h => h.Hit.IsReadable).SelectMany(h => Links(h.Hit.Result).Select(parent => (h.Child!, parent))),
-            hits.Where(h => !h.Hit.IsReadable).Select(h => h.Child!));
+        return new(hits.SelectMany(h => Links(h.Hit).Select(parent => (h.Child!, parent))));
     }
+
+    // Too deep to read as a value: any wikilink string inside may be the parent, so all count (never under-match).
+    private static IEnumerable<WorkItemId> Links(SearchHit hit) =>
+        hit.IsReadable ? Links(hit.Result) : hit.Strings.Select(Wikilink.TryParse).OfType<WorkItemId>();
 
     // Every listed value counts: the mapper keeps extras as parent relations, so none may lose its child.
     private static IEnumerable<WorkItemId> Links(JsonElement parent) => parent.ValueKind switch
