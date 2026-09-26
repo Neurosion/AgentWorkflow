@@ -28,7 +28,7 @@ internal static class Reconciliation
             .. Rollups.GateViolations(def, ctx, item.State),
             .. ctx.Store.Blocking,
         ];
-        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. UnknownAssignee(type, item), .. warnings]);
+        return new(blocking, [.. Untracked(type, item), .. Unfired(def, type, ctx), .. UnknownAssignee(type, item), .. UncommittedEffect(ctx), .. warnings]);
     }
 
     private static IEnumerable<Violation> ItemState(ItemTypeDefinition type, WorkItem item) =>
@@ -127,6 +127,12 @@ internal static class Reconciliation
     private static IEnumerable<Violation> Uncommitted(ItemContext ctx) =>
         ctx.Item.Origin is { } origin && ctx.Parent is { } parent && !ItemContext.IsCommitted(ctx.Item, parent)
             ? [new(ViolationCode.UncommittedChild, $"Created by operation '{origin.Op}', which '{parent.Id}' never committed.", ctx.Item.Id.Value)]
+            : [];
+
+    // The cause's record carrying the effect's Op is its commit marker, as for children; a warning since the target's own state is legal.
+    private static IEnumerable<Violation> UncommittedEffect(ItemContext ctx) =>
+        ctx.Item.Transitions is [.., { Op: { } op, Cause: { } cause }] && ctx.Cause is { } item && item.Id == cause && item.Transitions.All(t => t.Op != op)
+            ? [new(ViolationCode.UncommittedEffect, $"Moved by operation '{op}' of '{cause}', which '{cause}' never committed.", ctx.Item.Id.Value)]
             : [];
 
     private static IEnumerable<Violation> Unfired(WorkflowDefinition def, ItemTypeDefinition type, ItemContext ctx) =>
