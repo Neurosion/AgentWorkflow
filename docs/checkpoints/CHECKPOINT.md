@@ -17,14 +17,10 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 962 tests green at 0559920.
     (base 66736ee; `git apply --3way` onto head, then finish). Reader
     contract: extra parent values → `parent` relations; accept
     `aw-create-nonce`; suffixes ASCII letters, case-insensitive unique.
-  - **Architect spec sync** (not yet written): TD should record
-    `WorkflowPolicy.CheckReadiness` + `HierarchyOptions.MaxDepth` default 8
-    (bound at T10); `ItemContext.Parent = Ancestors[0]`, carries
-    `StoreReport`; reader multi-parent contract; `not-ready`;
-    `PermittedTriggers(ItemContext)`; `Initial` shape; follow-up task to
-    unify `ReconcileReport`/`StoreReport` after T9; finding shapes
-    (child-items: title/scope/depends-on/sections; activity-records:
-    `{title, text}`).
+  - Spec synced (7fc12bd): TD, T5/T9/T10 entries updated; new task T19
+    (unify `ReconcileReport`/`StoreReport`, after T9). qa still to apply
+    the Test Plan amend list (TP-06/37/41/235/89 + new lines) noted by the
+    architect.
 - Next after those: T5/T9 reviews → T7 (definition adapter), T18 (id
   allocator), then T10/T11/T16/T17 per Parallelism.
 - Open gates: F-9 (live plugin: MOVE atomicity/rename-onto-existing,
