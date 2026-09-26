@@ -19,9 +19,37 @@ public sealed class ObsidianWorkItemReader(
 {
     public ProviderCapabilities Capabilities => ObsidianQueryCapabilities.For(reading.CurrentValue);
 
-    public async Task<Versioned<WorkItem>?> GetAsync(WorkItemId id, CancellationToken ct)
+    public Task<Versioned<WorkItem>?> GetAsync(WorkItemId id, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(id);
+        return StoreTransport.GuardAsync(() => ReadItemAsync(id, ct));
+    }
+
+    public Task<Versioned<IReadOnlyDictionary<SectionName, string>>?> GetSectionsAsync(
+        WorkItemId id, IReadOnlyCollection<SectionName> sections, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(sections);
+        return StoreTransport.GuardAsync(() => ReadSectionsAsync(id, sections, ct));
+    }
+
+    // Unsupported specs fail before any request: callers are expected to have run Capabilities.Check.
+    public async IAsyncEnumerable<Versioned<WorkItem>> QueryAsync(ISpecification<WorkItem> spec, [EnumeratorCancellation] CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        if (new JsonLogicTranslator(Capabilities, obsidian.CurrentValue.NotesFolder).Translate(spec) is not Outcome<JsonNode>.Ok { Value: var query } )
+        {
+            throw new NotSupportedException(string.Join(" ", Capabilities.Check(spec).Select(v => v.Message).DefaultIfEmpty("Query is not supported by this store.")));
+        }
+
+        foreach (var item in await StoreTransport.GuardAsync(() => MatchingAsync(spec, query, ct)))
+        {
+            yield return item;
+        }
+    }
+
+    private async Task<Versioned<WorkItem>?> ReadItemAsync(WorkItemId id, CancellationToken ct)
+    {
         if (await ReadNoteAsync(id, ct) is not { } note)
         {
             return await EmbeddedAsync(id, ct);
@@ -34,11 +62,9 @@ public sealed class ObsidianWorkItemReader(
             : item;
     }
 
-    public async Task<Versioned<IReadOnlyDictionary<SectionName, string>>?> GetSectionsAsync(
+    private async Task<Versioned<IReadOnlyDictionary<SectionName, string>>?> ReadSectionsAsync(
         WorkItemId id, IReadOnlyCollection<SectionName> sections, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        ArgumentNullException.ThrowIfNull(sections);
         if (await ReadNoteAsync(id, ct) is { } note)
         {
             var all = MarkdownNote.Parse(note.Markdown, reading.CurrentValue).FirstSections();
@@ -50,16 +76,9 @@ public sealed class ObsidianWorkItemReader(
             : null;
     }
 
-    // Unsupported specs fail before any request: callers are expected to have run Capabilities.Check.
-    public async IAsyncEnumerable<Versioned<WorkItem>> QueryAsync(ISpecification<WorkItem> spec, [EnumeratorCancellation] CancellationToken ct)
+    private async Task<List<Versioned<WorkItem>>> MatchingAsync(ISpecification<WorkItem> spec, JsonNode query, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(spec);
         var folder = obsidian.CurrentValue.NotesFolder;
-        if (new JsonLogicTranslator(Capabilities, folder).Translate(spec) is not Outcome<JsonNode>.Ok { Value: var query } )
-        {
-            throw new NotSupportedException(string.Join(" ", Capabilities.Check(spec).Select(v => v.Message).DefaultIfEmpty("Query is not supported by this store.")));
-        }
-
         var hits = await client.SearchAsync(query, ct);
         var legacyHits = await client.SearchAsync(JsonLogicTranslator.LegacyNotes.DeepClone(), ct);
         var index = await ChildIndexAsync(ct);
@@ -85,10 +104,7 @@ public sealed class ObsidianWorkItemReader(
             }
         }
 
-        foreach (var item in items.Values.Where(i => spec.IsSatisfiedBy(i.Value)))
-        {
-            yield return item;
-        }
+        return [.. items.Values.Where(i => spec.IsSatisfiedBy(i.Value))];
     }
 
     private NoteAssembler Assembler() => new(new LegacyNoteParser(legacy.CurrentValue), reading.CurrentValue);

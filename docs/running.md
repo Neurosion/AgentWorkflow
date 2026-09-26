@@ -4,12 +4,12 @@ Read-only server (M1). One server entry per role.
 
 ## Settings
 
-Sources, later wins: `appsettings.json` (content root = working directory), env vars (`__` = `:`), command line.
+Sources, later wins: `appsettings.json` next to the server binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
 | Key | Env var | Notes |
 |---|---|---|
 | `role` | — | `--role <role>`. Must be a role the definition names; not `rollup`. |
-| `actor` | — | `--actor <id>`. Lease owner identity. |
+| `actor` | — | `--actor <id>`. Lease owner identity; 1–64 of `A-Z a-z 0-9 . _ -`. |
 | `Obsidian:BaseAddress` | `Obsidian__BaseAddress` | Local REST API plugin, e.g. `https://127.0.0.1:27124/`. Trailing `/`. https (http only for loopback). |
 | `Obsidian:ApiKey` | `Obsidian__ApiKey` | Plugin API key. Keep in env, not in files. |
 | `Obsidian:CertificateThumbprint` | `Obsidian__CertificateThumbprint` | SHA-256 hex of the plugin's self-signed cert. Unset = normal chain validation. |

@@ -49,11 +49,11 @@ internal sealed class FakeVault
 
     public string Path(string id) => Options.NotesFolder.Length == 0 ? $"{id}.md" : $"{Options.NotesFolder}/{id}.md";
 
-    public ObsidianWorkItemReader Reader()
+    public ObsidianWorkItemReader Reader(HttpMessageHandler? handler = null)
     {
         var time = new FakeTimeProvider();
         var client = new ObsidianClient(
-            new HttpClient(Handler), Monitor(Options), time, new TempNoteSweeper(Monitor(Options), time, NullLogger<TempNoteSweeper>.Instance),
+            new HttpClient(handler ?? Handler), Monitor(Options), time, new TempNoteSweeper(Monitor(Options), time, NullLogger<TempNoteSweeper>.Instance),
             NullLogger<ObsidianClient>.Instance);
         return new ObsidianWorkItemReader(client, Monitor(Options), Monitor(Reading), Monitor(Legacy));
     }

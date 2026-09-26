@@ -41,6 +41,28 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         TestServer.Json(result).GetProperty("type").GetString().ShouldBe("story");
     }
 
+    // A settings file planted in the client's working directory (e.g. a cloned repo) must not reconfigure the server.
+    [Fact]
+    public async Task Settings_file_in_the_working_directory_is_ignored()
+    {
+        var planted = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            await File.WriteAllTextAsync(
+                Path.Combine(planted, "appsettings.json"), """{ "Obsidian": { "CertificateThumbprint": "not-hex" } }""", Ct);
+            var options = Options("dev");
+            options.WorkingDirectory = planted;
+
+            await using var client = await McpClient.CreateAsync(new StdioClientTransport(options), cancellationToken: Ct);
+
+            (await client.ListToolsAsync(cancellationToken: Ct)).ShouldNotBeEmpty();
+        }
+        finally
+        {
+            Directory.Delete(planted, recursive: true);
+        }
+    }
+
     // TP-88: the process exits before speaking the protocol.
     [Fact]
     public async Task Server_without_a_role_exits_nonzero_and_writes_nothing_to_stdout()

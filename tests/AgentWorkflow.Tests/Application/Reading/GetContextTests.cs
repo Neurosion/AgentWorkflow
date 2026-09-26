@@ -19,7 +19,7 @@ public class GetContextTests
     private readonly InMemoryReader _reader = new InMemoryReader().Add(
         Item("S1", state: "in-progress", sections: StorySections),
         Item("S1-T1", "task", parent: "S1", sections: [("Plan", "p"), ("Scratch", "s")]),
-        Item("S1-R1", "finding", "fixed", parent: "S1", sections: [("Plan", "p")]),
+        Item("S1-R1", "finding", "open", parent: "S1", sections: [("Plan", "p")]),
         Item("S2", state: "defined", sections: StorySections));
 
     private async Task<Outcome<ContextView>> Run(string item, string stage) =>
@@ -50,7 +50,7 @@ public class GetContextTests
     [Fact]
     public async Task No_parent_sections_without_a_declaration()
     {
-        var view = (await Run("S1-R1", "fixed")).ShouldBeOfType<Outcome<ContextView>.Ok>().Value;
+        var view = (await Run("S1-R1", "open")).ShouldBeOfType<Outcome<ContextView>.Ok>().Value;
 
         view.Parent.ShouldBeNull();
         _reader.Gets.ShouldNotContain(new WorkItemId("S1"));
