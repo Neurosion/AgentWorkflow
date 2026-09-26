@@ -2175,3 +2175,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   items). `claim_next(role)` prefers items assigned to that role; other
   roles skip them. Named actors deferred. Needs UC/AC (BA), design + task
   (architect); M2 alongside T12.
+- **F-51** (open, user → architect, design-gap): two reviewer roles
+  (code + security) on `in-review`; a stage has one role. User decision
+  2026-09-26: review child items — entering review creates one `review`
+  child per reviewer role; each is claimed/passed independently; a rollup
+  gate advances the parent when all reviews are clean. Architect: define
+  the `review` type, creation trigger, gate, how findings attach (to the
+  review child or the reviewed item), and update the sample kanban.
+- **F-52** (resolved, orchestrator, design-gap): a stage's own role
+  obsoleting/cancelling its item no longer needs the stage output: the
+  output-schema guard is not attached to transitions whose target is
+  terminal and not dependency-satisfying (obsolete/cancelled). T7.
