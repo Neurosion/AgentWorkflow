@@ -725,7 +725,7 @@ public interface IWriter<TId, TAggregate>
   header, overwrite false). Create-if-absent; the note appears complete in
   one step. 409 → `DELETE` the temp note, `already-exists`. Other MOVE
   failure → best-effort temp `DELETE`, fault.
-- Temp notes: `ObsidianOptions.TempFolder` (default `.agentworkflow/tmp`),
+- Temp notes: `ObsidianOptions.TempFolder` (default `_agentworkflow/tmp`, F-44),
   `TempNoteMaxAge`, `TempSweepInterval`. Validator (F-41), on normalized
   paths: `TempFolder` non-empty, TP-69 path rules; rejects `TempFolder` =
   `NotesFolder` and `NotesFolder` inside `TempFolder`. A subfolder of
@@ -1176,7 +1176,7 @@ T8 — transport (+ `T/Architecture`)
 - [ ] TP-268 [T8] MOVE 409 → temp DELETEd, `already-exists`, destination untouched; other MOVE failure → best-effort temp DELETE, then fault; failing DELETE doesn't mask the original result; POST failure → fault, no MOVE.
 - [ ] TP-269 [T8] Two creates in the same tick → distinct temp names.
 - [ ] TP-270 [T8] `TempNoteSweeper`: runs before the first create per process, then ≤ once per `TempSweepInterval`; DELETEs only `TempFolder` entries whose name ticks are older than `TempNoteMaxAge` (exactly max age kept); unparseable names never deleted; 404 ignored.
-- [ ] TP-271 [T8] `TempFolder` default `.agentworkflow/tmp`; = `NotesFolder` or containing it → invalid; subfolder of `NotesFolder` valid, incl. default under root `""` (F-41); same path rules as TP-69; `TempNoteMaxAge`, `TempSweepInterval` > 0.
+- [ ] TP-271 [T8] `TempFolder` default `_agentworkflow/tmp`; = `NotesFolder` or containing it → invalid; subfolder of `NotesFolder` valid, incl. default under root `""` (F-41); same path rules as TP-69; `TempNoteMaxAge` > 2 × `Timeout` (POST and MOVE each up to `Timeout`), `TempSweepInterval` > 0.
 - [ ] TP-272 [T8] Fitness: POST and MOVE only inside `CreateNoteAsync`; DELETE only on `TempFolder` paths; detector self-tests catch and ignore samples (as TP-60).
 
 T9 — reader
@@ -1472,7 +1472,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     temp note frontmatter; after MOVE re-read the final note and compare —
     mismatch → `already-exists` (another create won); default `TempFolder`
     `_agentworkflow/tmp` (non-dot, still excluded from queries/search);
-    validate `TempNoteMaxAge` > `Timeout` (sweep must not delete an
+    validate `TempNoteMaxAge` > 2 × `Timeout` (sweep must not delete an
     in-flight temp note).
 - **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
@@ -1759,7 +1759,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   `null`. AC Claiming 3: either has no parent → non-sibling. TP-232 pins
   the AC; align the wording. Non-blocking.
   Resolved 2026-09-26 (architect): Work item model reworded to AC (both have same non-null parent).
-- **F-43** (resolved, dev, design-gap): plugin MOVE is check-then-rename
+- **F-43** (resolved, dev, design-gap): nonce key `aw-create-nonce`
+  stays in the note (T9 mapper must accept it). plugin MOVE is check-then-rename
   with awaits between (`moveVaultFile`), so create-if-absent isn't atomic.
   User decision 2026-09-26: keep temp POST + MOVE, add verify-after via a
   per-create nonce; mismatch → `already-exists`; reconcile flags any
