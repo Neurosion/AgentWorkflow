@@ -1770,3 +1770,16 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   by Obsidian (medium confidence), breaking MOVE/sweep from
   `.agentworkflow/tmp`. User decision 2026-09-26: non-dot default
   `_agentworkflow/tmp`; verify under F-9.
+- **F-45** (open, code-reviewer, design-gap): plugin MOVE is
+  check-then-rename, so two creates of the same child id can both "win";
+  the later rename overwrites the earlier note (data loss; nonce verify
+  can't prevent it). User decision 2026-09-26: allocate child ids via a
+  token-checked counter on the parent (`next-child`, PATCH + `ifMatch`,
+  412 → re-read + retry) so no two creates target one path. Architect:
+  design allocation (incl. root items and F-32 micro-migration, whose
+  deterministic child ids race the same way), assign tasks, reword the
+  nonce/F-43 claims (detection only). T8 carry-overs (orchestrator
+  decision): sweep errors other than cancellation never fail a create;
+  log swallowed cleanup errors; consider `permanent` DELETE for temp
+  notes (trash pile-up); fix overstated nonce comments
+  (CreateNonce.cs:83-84).
