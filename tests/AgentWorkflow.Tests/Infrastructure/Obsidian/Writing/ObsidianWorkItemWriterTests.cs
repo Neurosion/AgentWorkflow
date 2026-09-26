@@ -247,6 +247,22 @@ public class ObsidianWorkItemWriterTests
         note.Sections.Single(s => s.Level == 3 && s.Name == "Plan").Content.Trim().ShouldBe("nested text");
     }
 
+    // A hand-made note without an H1: new sections must land at level 2 or the reader never sees them.
+    [Fact]
+    public async Task New_sections_on_a_note_without_a_title_heading_read_back()
+    {
+        _vault.Add(Story.Value, Notes.Typed("story", "backlog", body: "Loose intro."));
+        var read = await Read(Story);
+        read.Value.ReplaceSection(new SectionName("Description"), "D.");
+        read.Value.ReplaceSection(new SectionName("Use Cases"), "U.");
+
+        (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
+
+        var sections = (await Read(Story)).Value.Sections;
+        (sections[new SectionName("Description")], sections[new SectionName("Use Cases")]).ShouldBe(("D.", "U."));
+        MarkdownNote.Parse(_vault.Markdown(Story.Value)!).TitleHeading.ShouldBe(Story.Value);
+    }
+
     [Fact]
     public async Task Section_name_with_a_line_break_is_rejected_before_any_write()
     {
