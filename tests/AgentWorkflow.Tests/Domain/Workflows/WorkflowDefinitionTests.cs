@@ -360,7 +360,7 @@ public class WorkflowDefinitionTests
     [Fact]
     public void Missing_initial_fails()
     {
-        var b = WithStory(t => t with { Initial = null! });
+        var b = WithStory(t => t with { Initial = null });
 
         var v = b.BuildFailed().ShouldHaveSingleItem();
 

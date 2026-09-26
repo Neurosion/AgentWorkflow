@@ -55,11 +55,10 @@ internal sealed class TypeInvariants
         }
     }
 
-    // Initial is null only when config omitted it.
     private IEnumerable<Violation> Initial() =>
-        _type.Initial is null
-            ? [Rejected($"No initial state is declared for {Name}.", _type.Name.Value)]
-            : Declared(_type.Initial, "Initial state");
+        _type.Initial is { } initial
+            ? Declared(initial, "Initial state")
+            : [Rejected($"No initial state is declared for {Name}.", _type.Name.Value)];
 
     private IEnumerable<Violation> Park()
     {

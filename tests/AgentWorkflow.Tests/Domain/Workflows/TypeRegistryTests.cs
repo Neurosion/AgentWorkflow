@@ -12,6 +12,7 @@ public class TypeRegistryTests
     private static readonly ItemTypeName Ghost = new("ghost");
     private static readonly StateName Verified = new("verified");
     private static readonly StateName Nowhere = new("nowhere");
+    private static readonly DerivedCondition AnyFlagResolved = new DerivedCondition.Children(Flag, Quantifier.AnyIn, Class(StateClass.Terminal));
 
     private static IEnumerable<ViolationCode> Codes(IEnumerable<Violation> violations) => violations.Select(v => v.Code);
 
@@ -107,7 +108,7 @@ public class TypeRegistryTests
     [Fact]
     public void Derived_rule_on_another_types_state_is_undeclared_state_naming_the_type()
     {
-        var b = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("stale"), Work, [])] });
+        var b = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("stale"), Work, [AnyFlagResolved])] });
 
         Single(b, ViolationCode.UndeclaredState).Message.ShouldContain("'flag'");
     }
@@ -256,6 +257,30 @@ public class TypeRegistryTests
         var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with { IdSuffix = "F" });
 
         Single(b, ViolationCode.Rejected).Target.ShouldBe("F");
+    }
+
+    // TP-215: ids stay case-insensitively unambiguous.
+    [Fact]
+    public void Suffixes_differing_only_in_case_fail()
+    {
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with { IdSuffix = "f" });
+
+        var v = Single(b, ViolationCode.Rejected);
+        v.Target.ShouldBe("F");
+        v.Message.ShouldContain("'task'");
+    }
+
+    // TP-215: <parent>-<suffix><n> must parse back unambiguously.
+    [Theory]
+    [InlineData("T1")]
+    [InlineData("T-")]
+    [InlineData("T_x")]
+    [InlineData("Té")]
+    public void Suffix_that_is_not_letters_only_fails(string suffix)
+    {
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with { IdSuffix = suffix });
+
+        Single(b, ViolationCode.Rejected).Target.ShouldBe(suffix);
     }
 
     // TP-215
@@ -636,13 +661,24 @@ public class TypeRegistryTests
     [Fact]
     public void Derived_rule_state_is_optional_and_when_set_must_be_the_item_types()
     {
-        var any = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), null, [])] });
-        var own = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Open, [])] });
-        var foreign = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Work, [])] });
+        var any = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), null, [AnyFlagResolved])] });
+        var own = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Open, [AnyFlagResolved])] });
+        var foreign = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Work, [AnyFlagResolved])] });
 
         any.BuildOk();
         own.BuildOk();
         Single(foreign, ViolationCode.UndeclaredState).Message.ShouldContain("'flag'");
+    }
+
+    // TP-224: an empty conjunction would hold on every item.
+    [Fact]
+    public void Derived_rule_without_conditions_fails()
+    {
+        var b = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), null, [])] });
+
+        var v = Single(b, ViolationCode.Rejected);
+        v.Target.ShouldBe("x");
+        v.Message.ShouldContain("'flag'");
     }
 
     // TP-222: one mutation per load invariant; each alone yields exactly its code, all together yield all.
@@ -668,7 +704,9 @@ public class TypeRegistryTests
             Stages = [.. t.Stages.Select(s => s.State == Work ? s with { Output = OutputMap.Empty with { Children = [Story] } } : s)],
         }), ViolationCode.IllegalChild),
         ["no-suffix"] = (b => b.Edit(Flag, t => t with { IdSuffix = null }), ViolationCode.Rejected),
-        ["foreign-derived-state"] = (b => b.Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Work, [])] }), ViolationCode.UndeclaredState),
+        ["foreign-derived-state"] = (b => b.Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Work, [AnyFlagResolved])] }), ViolationCode.UndeclaredState),
+        ["suffix-not-letters"] = (b => b.Edit(Story, t => t with { IdSuffix = "S1" }), ViolationCode.Rejected),
+        ["empty-derived"] = (b => b.Edit(Story, t => t with { DerivedRules = [new(new StateName("y"), null, [])] }), ViolationCode.Rejected),
         ["gate-min"] = (b => b.Gates.Add(Gate([Flag], Class(StateClass.Terminal), -1)), ViolationCode.Rejected),
         ["class-empty"] = (b => b.Gates.Add(Gate([Flag], Class(StateClass.Park))), ViolationCode.Rejected),
         ["advance-no-rollup"] = (b => b.Advances.Add(new(Flag, Class(StateClass.Terminal), Story, TasksComplete)), ViolationCode.Rejected),
