@@ -2356,7 +2356,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
     [[AGENTWF-US-001-T17]], [[AGENTWF-US-001-T24]]
 - **AGENTWF-US-001-T15**: Integration tests (fake Obsidian handler).
-  status: backlog (rescoped).
+  status: done (lean; full flows through the server on FakeVault; found + fixed writer H1 bug).
   - Rev 5 cases, plus: sibling claims concurrently both succeed; review
     creates N findings, one moves alone; last task done advances the
     story; item 412 after child creates → uncommitted children blocked;
@@ -2419,7 +2419,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T9]],
     [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
 - **AGENTWF-US-001-T19**: Unify `ReconcileReport` and `StoreReport`
-  (identical shapes; DRY). status: backlog.
+  (identical shapes; DRY). status: done (StoreReport merged into ReconcileReport).
   - One type in `D/Primitives`; `Versioned<T>`, `ItemContext`,
     `Reconcile` and the T9 reader use it.
   - scope: `D/Primitives/**`, `D/Policy/**`, `I/Obsidian/Reading/**`,

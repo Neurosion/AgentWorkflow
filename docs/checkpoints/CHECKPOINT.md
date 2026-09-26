@@ -1,6 +1,7 @@
 # Checkpoint — AGENTWF-US-001 (2026-09-26, end of cloud budget)
 
-Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2866 tests, 0 failed.
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2889 tests, 0 failed, 1 skipped
+(on-disk casing test needs a case-insensitive filesystem).
 
 ## Built
 
@@ -8,7 +9,8 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2866 tests, 0 failed.
   (T8, T9, T11), child ids (T18), claim/flags/decisions (T12), submit + rollups (T17),
   data-driven transition effects (T20–T22), assignment (T23/T24), file-scope hook
   (T13), client samples (T14), reliability pass (uncommitted-effect warning,
-  partial-write/race tests).
+  partial-write/race tests), reporting (`workflow_state`, `get_workflow` json|mermaid,
+  F-59), integration tests (T15), report unify (T19), file-scope on-disk casing.
 - Setup: `docs/running.md`, `samples/claude-code/` (mcp.json, settings.json with vault
   deny + PreToolUse hook, README with live checks).
 
@@ -20,8 +22,9 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2866 tests, 0 failed.
 
 ## Deferred
 
-- T16 legacy migration + F-49; T15 integration tests; T19 report unify; Mermaid export,
-  describe_position / workflow_summary; custom fields; `check-vault` live-check command.
+- T16 legacy migration + F-49; custom fields; `check-vault` live-check command.
+- Known limit: `workflow_state` blockers use a synthesized output; guards needing real
+  fields may show as false blockers (submit itself is exact).
 
 ## Process
 
