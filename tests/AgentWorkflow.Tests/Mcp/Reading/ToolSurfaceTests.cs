@@ -10,11 +10,9 @@ namespace AgentWorkflow.Tests.Mcp.Reading;
 
 public class ToolSurfaceTests
 {
-    private static readonly string[] Unbuilt = [ToolNames.CheckFileScope];
-
     private static readonly string[] Registered =
     [
-        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
+        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit, ToolNames.CheckFileScope,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
@@ -29,7 +27,6 @@ public class ToolSurfaceTests
         var listed = await server.ToolNamesAsync();
 
         listed.ShouldBe(RoleTools.For(WorkflowYaml.Definition, new(role)).Intersect(Registered), ignoreOrder: true);
-        listed.ShouldNotContain(t => Unbuilt.Contains(t));
     }
 
     [Fact]
@@ -47,7 +44,7 @@ public class ToolSurfaceTests
 
     // TP-87
     [Fact]
-    public async Task Build_registers_read_claim_flag_decision_and_submit_tools_only()
+    public async Task Build_registers_read_claim_flag_decision_submit_and_scope_tools_only()
     {
         await using var server = await TestServer.StartAsync("dev");
 
@@ -55,12 +52,12 @@ public class ToolSurfaceTests
     }
 
     [Fact]
-    public async Task Read_tools_are_marked_read_only_and_writes_are_not()
+    public async Task Read_and_scope_check_tools_are_marked_read_only_and_writes_are_not()
     {
         await using var server = await TestServer.StartAsync("dev");
 
         server.Services.GetServices<McpServerTool>().ShouldAllBe(t =>
-            (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == ToolNames.Read.Contains(t.ProtocolTool.Name));
+            (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == (ToolNames.Read.Contains(t.ProtocolTool.Name) || t.ProtocolTool.Name == ToolNames.CheckFileScope));
     }
 
     // TP-85: rejected by the filter, before any tool code touches the store.
