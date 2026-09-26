@@ -17,7 +17,6 @@ public sealed class ObsidianClient(HttpClient http, IOptionsMonitor<ObsidianOpti
     private const string JsonMediaType = "application/json";
     private const string MarkdownMediaType = "text/markdown";
 
-
     public Task<Outcome<ConcurrencyToken>> GetVersionAsync(WorkItemId id, CancellationToken ct) =>
         SendToNoteAsync(id, uri => Get(uri, DocumentMapMediaType), async response =>
         {
