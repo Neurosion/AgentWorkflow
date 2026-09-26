@@ -2316,7 +2316,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Application/Context/**`, `T/Mcp/Reading/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T7]],
     [[AGENTWF-US-001-T9]]
-- **AGENTWF-US-001-T11**: Obsidian writer. status: backlog (rescoped). Gate:
+- **AGENTWF-US-001-T11**: Obsidian writer. status: done (writer; lean review fix: section match by level). Gate:
   F-9.
   - `ObsidianWorkItemWriter`: change → PATCH in the layout order; `Created`
     → render + `CreateNoteAsync`; token chaining or re-GET (F-9); legacy
@@ -2407,7 +2407,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
     [[AGENTWF-US-001-T18]], [[AGENTWF-US-001-T21]],
     [[AGENTWF-US-001-T22]], [[AGENTWF-US-001-T23]]
-- **AGENTWF-US-001-T18**: Child id allocation (F-45). status: backlog.
+- **AGENTWF-US-001-T18**: Child id allocation (F-45). status: done (reviewed clean incl. security).
   - `IChildIdAllocator` + `ChildIdBlock` (D/Persistence);
     `ObsidianChildIdAllocator` (GET → children via reader → PATCH
     `next-child` ifMatch); `ChildIdReservation` retry +

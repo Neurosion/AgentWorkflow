@@ -57,7 +57,7 @@ internal static class NotePatchPlan
     // A section the note lacks is created under its H1, where the reader and later PATCHes find it.
     private static PatchInstruction Section(WorkItem item, MarkdownNote note, SectionName name)
     {
-        var existing = note.Sections.FirstOrDefault(s => s.Name == name.Value);
+        var existing = note.Sections.FirstOrDefault(s => s.Level == NoteRenderer.SectionLevel && s.Name == name.Value);
         IReadOnlyList<string> path = existing?.Path ?? [.. note.TitleHeading is { } h1 ? [h1] : Array.Empty<string>(), name.Value];
         var content = SectionText.Escape(item.Sections[name], existing?.Level ?? NoteRenderer.SectionLevel);
         return PatchInstruction.Heading(path, PatchOperation.Replace, content, createTargetIfMissing: existing is null);

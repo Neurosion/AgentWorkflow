@@ -200,6 +200,22 @@ public class ObsidianWorkItemWriterTests
     }
 
     [Fact]
+    public async Task Nested_heading_named_like_a_section_is_not_the_patch_target()
+    {
+        var read = await Seeded();
+        read.Value.ReplaceSection(new SectionName("Description"), "Intro.\n\n### Plan\n\nnested text");
+        (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
+
+        var again = await Read(Task2);
+        again.Value.ReplaceSection(new SectionName("Plan"), "Top plan.");
+        (await _vault.Writer().SaveAsync(again.Value, again.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
+
+        var note = MarkdownNote.Parse(_vault.Markdown(Task2.Value)!);
+        note.Sections.Single(s => s.Level == 2 && s.Name == "Plan").Content.Trim().ShouldBe("Top plan.");
+        note.Sections.Single(s => s.Level == 3 && s.Name == "Plan").Content.Trim().ShouldBe("nested text");
+    }
+
+    [Fact]
     public async Task Section_name_with_a_line_break_is_rejected_before_any_write()
     {
         var read = await Seeded();
