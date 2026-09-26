@@ -2746,3 +2746,10 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   still requires ≥1 passed review per review type. Config only; if the
   gate selector can't express "exclude class", flag the minimal Domain
   change.
+- **F-58** (resolved, user, design-gap): M2 effect decisions 2026-09-26:
+  (1) terminal states are left only via transitions whose sole role is
+  `effect` (no agent/human reopens directly); (2) an effect targeting an
+  item leased by another agent applies and releases that lease (as
+  rollups do); the holder's next write fails clearly and it re-claims;
+  (3) custom frontmatter fields deferred — M2 effects set built-in
+  fields only (state via effect transitions, assignee, priority).
