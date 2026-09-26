@@ -47,16 +47,24 @@ internal sealed class HierarchyInvariants(
             ? []
             : scope.Types.DistinctBy(t => t.Name).SelectMany(t => scope.Allowed(t.Name, flagType!, "Flag type"));
 
-    // Child ids are <parent>-<suffix><n>, so every child-capable type needs its own suffix.
+    // Child ids are <parent>-<suffix><n>: letters-only keeps the split unambiguous; case-insensitive
+    // uniqueness keeps ids distinct on case-insensitive stores.
     private IEnumerable<Violation> Suffixes()
     {
-        var children = scope.Types.DistinctBy(t => t.Name).Where(t => scope.CanBeChild(t.Name)).ToList();
+        var types = scope.Types.DistinctBy(t => t.Name).ToList();
+        foreach (var t in types.Where(t => !string.IsNullOrWhiteSpace(t.IdSuffix) && !t.IdSuffix.All(char.IsAsciiLetter)))
+        {
+            yield return Rejected($"Id-suffix '{t.IdSuffix}' of type '{t.Name}' must be letters only (A-Z, a-z).", t.IdSuffix);
+        }
+
+        var children = types.Where(t => scope.CanBeChild(t.Name)).ToList();
         foreach (var t in children.Where(t => string.IsNullOrWhiteSpace(t.IdSuffix)))
         {
             yield return Rejected($"Type '{t.Name}' can be a child but declares no id-suffix.", t.Name.Value);
         }
 
-        foreach (var dup in children.Where(t => !string.IsNullOrWhiteSpace(t.IdSuffix)).GroupBy(t => t.IdSuffix).Where(g => g.Count() > 1))
+        var suffixed = children.Where(t => !string.IsNullOrWhiteSpace(t.IdSuffix));
+        foreach (var dup in suffixed.GroupBy(t => t.IdSuffix, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
         {
             yield return Rejected($"Id-suffix '{dup.Key}' is used by types {string.Join(", ", dup.Select(t => $"'{t.Name}'"))}.", dup.Key);
         }

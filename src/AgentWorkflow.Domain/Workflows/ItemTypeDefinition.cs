@@ -3,11 +3,11 @@ using AgentWorkflow.Domain.Primitives;
 namespace AgentWorkflow.Domain.Workflows;
 
 // One type's state machine. Once loaded, Transitions include the synthesized asks.
-// Initial may arrive null from config; load reports it rather than throwing.
+// Config and loaded shapes share this record: Initial is null only in config, which load rejects.
 public sealed record ItemTypeDefinition(
     ItemTypeName Name,
     string? IdSuffix,
-    StateName Initial,
+    StateName? Initial,
     IReadOnlyList<StateDefinition> States,
     IReadOnlyList<TransitionDefinition> Transitions,
     IReadOnlyList<StageDefinition> Stages,

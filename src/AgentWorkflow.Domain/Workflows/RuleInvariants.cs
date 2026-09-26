@@ -69,6 +69,11 @@ internal sealed class RuleInvariants(
     private IEnumerable<Violation> Derived(ItemTypeDefinition type, DerivedStateRule rule)
     {
         var what = $"Derived rule '{rule.Name}' of type '{type.Name}'";
+        if (rule.Conditions.Count == 0)
+        {
+            yield return Rejected($"{what} has no conditions, so it would hold on every item.", rule.Name.Value);
+        }
+
         if (rule.State is { } state && !type.IsDeclared(state))
         {
             yield return State(type, state, $"{what} state");
