@@ -2386,7 +2386,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `M/Composition/ObsidianMigration.cs`.
   - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T10]],
     [[AGENTWF-US-001-T11]], [[AGENTWF-US-001-T18]]
-- **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: backlog.
+- **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: done (lean; review fix: inferred trigger never abandons; partial-write/race tests + Cause persistence deferred).
   - `Submit` (single and multi-note order: reserve with t0 → create →
     commit with t1, F-45; `IOperationIdSource`, review
     feedback modes, uncommitted-child result, lease release),

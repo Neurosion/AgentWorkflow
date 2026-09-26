@@ -13,7 +13,7 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2744 tests, 0 failed (94f87
   transition requirement; qa adds/amends TPs (TP-360/361 + list under "F-56 / F-50").
 - Small follow-ups: F-57 sample `done` gate ignores abandoned reviews (T7 config).
 - **Lean plan built:** T11 writer, T18 ids, T12 claim/flags/decisions, T20–T22 effects,
-  T17 submit+rollups+effects, T14 client samples. T17 lean review pending.
+  T17 submit+rollups+effects, T14 client samples. T17 reviewed; fix merged.
   Deferred: T23/T24 assignment (+ TransitionRecord.Cause persistence), reconcile
   effect warnings, T13, T15, T16/F-49 legacy, T19, Mermaid/reporting.
   **Before real use: run F-9 live checks on a scratch vault** (samples/claude-code/README.md).

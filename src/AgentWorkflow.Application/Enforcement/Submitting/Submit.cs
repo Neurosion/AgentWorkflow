@@ -147,7 +147,7 @@ public sealed class Submit(
         var forward = leaving.Where(t => !Abandons(type, t)).ToList();
         IEnumerable<IEnumerable<TransitionDefinition>> tiers =
         [
-            own.Where(t => t.When is { } when && output.Matches(when.Field, when.Value)),
+            own.Intersect(forward).Where(t => t.When is { } when && output.Matches(when.Field, when.Value)),
             own.Intersect(forward).Where(t => t.When is null || output.Matches(t.When.Field, t.When.Value)),
             forward,
         ];

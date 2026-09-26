@@ -182,6 +182,22 @@ public class SubmitTests
     }
 
     // Cascade cap: a refused step is reported, the submit itself stands.
+    // Review fix: an own-role abandoning transition is never inferred, even when its `when` matches.
+    [Fact]
+    public async Task Omitted_trigger_never_picks_an_abandoning_transition()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText,
+            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: human}",
+            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: [human, dev], when: {note: drop}}"));
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"));
+
+        var result = await Run("AW-US-1-CR1-R1", "dev", "dev-1", output: """{"note": "drop"}""");
+
+        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldNotBe("wont-fix", result is Outcome<SubmitView>.Failed f ? string.Join("; ", f.Violations.Select(v => v.Code + ": " + v.Message)) : null);
+    }
+
     [Fact]
     public async Task Rollup_step_over_max_cascade_is_skipped_and_reported()
     {
