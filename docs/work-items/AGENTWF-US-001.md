@@ -284,7 +284,7 @@ Review feedback
   child item is created, and the activity stays unresolved until a stage
   that declares it resolves that activity kind is accepted.
 
-Review children (sample; F-51, F-54)
+Review children (sample; F-51, F-54, F-55)
 - Given the sample definition, when the architect's planning submit omits
   a child of any declared review type, then the story's move to
   `test-planned` is rejected naming the missing type, and nothing is
