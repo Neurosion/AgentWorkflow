@@ -2,7 +2,6 @@ using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
-using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Tests.Application.Context;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
@@ -66,8 +65,13 @@ public class ItemReadTests
     [Fact]
     public async Task Derived_state_returns_rule_names_from_the_definition()
     {
-        var clean = new Activity(ActivityKind.ReviewPass, ActivityOutcome.Clean, null, new ActorId("r-1"), Now);
-        _reader.Add(Item("S1", state: "in-review", activities: [clean]), Item("S2", state: "in-review"), Item("S2-R1", "finding", "open", parent: "S2"));
+        _reader.Add(
+            Item("S1", state: "in-review"),
+            Item("S1-CR1", "code-review", "passed", parent: "S1"),
+            Item("S1-SR1", "security-review", "passed", parent: "S1"),
+            Item("S2", state: "in-review"),
+            Item("S2-CR1", "code-review", "changes-requested", parent: "S2"),
+            Item("S2-SR1", "security-review", "pending", parent: "S2"));
 
         var derive = new GetDerivedState(Loader, Sample());
 

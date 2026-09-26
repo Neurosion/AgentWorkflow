@@ -20,7 +20,7 @@ public class RoleToolsTests
         { "qa", [.. AgentBase, ClaimNext, Submit] },
         { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
         { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
-        { "security-reviewer", [.. AgentBase, Submit] },
+        { "security-reviewer", [.. AgentBase, ClaimNext, Submit] },
         { "human", [.. ToolNames.Read, Submit, AnswerDecision] },
     };
 
