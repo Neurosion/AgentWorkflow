@@ -2352,7 +2352,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T14**: Client samples (`samples/claude-code/`): per-role
   `.mcp.json` (agent roles + `human`), vault Write/Edit deny, PreToolUse
   hook entry, README residual. Test parses the samples. Gate: F-10.
-  status: backlog.
+  status: done (lean; F-10 fallback = one session per role).
   - scope: `samples/claude-code/**`, `T/Samples/**`.
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
     [[AGENTWF-US-001-T17]], [[AGENTWF-US-001-T24]]

@@ -13,9 +13,10 @@ Read `docs/running.md` first (settings, thumbprint, build steps).
    replace `/abs/path/to/vault` with the real vault root. This is the
    only enforced write barrier here — the file-scope `PreToolUse` hook
    (T13) is deferred and not part of this sample.
-4. Each entry serves one role's tools only (read tools now; enforcement
-   tools land with later tasks). Match the entry to the agent/session
-   acting as that role.
+4. Each entry serves one role's tools only (read tools, `claim_next`,
+   `raise_flag`, `ask_decision`; `answer_decision` for `human`; `submit`
+   once T17 lands). Match the entry to the agent/session acting as that
+   role.
 
 ## Per-role subagent scoping — F-10 unverified
 
@@ -44,6 +45,12 @@ depending on any of this:
   not just code review).
 - Confirm `--role`/`--actor` validation: an unknown role, or `rollup`,
   fails startup (exit 1, stderr, nothing served).
+- Writer behavior on the live plugin (F-9): whether PATCH returns the
+  new `version`; `replace` with object, list and `null` values; heading
+  targets as the full path incl. the H1; `createTargetIfMissing` puts a
+  new heading at `##` under the H1; newlines in heading `replace`;
+  MOVE create-if-absent (409, rename-onto-existing); `DELETE
+  ?permanent=true`; `_agentworkflow/tmp` is indexed. Use a scratch vault.
 - Confirm the deny rules in `settings.json` actually block a Write/Edit
   attempt at the vault path in your Claude Code build — deny-rule syntax
   across Claude Code versions isn't guaranteed stable; re-check after any
