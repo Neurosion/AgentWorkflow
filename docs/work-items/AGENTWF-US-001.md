@@ -572,8 +572,9 @@ Load invariants (`Create` returns all at once)
 - `WorkItem.Create(id, type, title, initial, parent, origin?, scope,
   relations, sections)` records one `Created` change: the only change that
   carries a whole note, because the note doesn't exist yet.
-- Dependencies are plain `depends-on` item ids. A target sharing the
-  item's parent is a sibling dependency; any other is an item dependency.
+- Dependencies are plain `depends-on` item ids. Sibling dependency: both
+  items have a parent and it is the same. Any other (different parents,
+  or either top-level) is an item dependency (AC Claiming 3, F-42).
 - Deleted: `PipelineTask`, `Flag`, `TaskDependency`, `TaskId`, task/flag
   commands and changes, `TransitionRecord.Task`, `Activity.Task`.
 
@@ -724,12 +725,16 @@ public interface IWriter<TId, TAggregate>
   header, overwrite false). Create-if-absent; the note appears complete in
   one step. 409 → `DELETE` the temp note, `already-exists`. Other MOVE
   failure → best-effort temp `DELETE`, fault.
-- Temp notes: `ObsidianOptions.TempFolder` (default `.agentworkflow/tmp`;
-  validator rejects it inside `NotesFolder`), `TempNoteMaxAge`,
-  `TempSweepInterval`. Sweep runs before the first create per process and
-  then at most once per interval: list `TempFolder`, `DELETE` entries whose
-  name ticks are older than `TempNoteMaxAge`; 404 ignored. Reads and
-  queries drop anything outside `NotesFolder`.
+- Temp notes: `ObsidianOptions.TempFolder` (default `.agentworkflow/tmp`),
+  `TempNoteMaxAge`, `TempSweepInterval`. Validator (F-41), on normalized
+  paths: `TempFolder` non-empty, TP-69 path rules; rejects `TempFolder` =
+  `NotesFolder` and `NotesFolder` inside `TempFolder`. A subfolder of
+  `NotesFolder` (incl. default under root `""`) is valid: notes are flat,
+  so nothing below `NotesFolder` is a note. Sweep runs before the first
+  create per process and then at most once per interval: list
+  `TempFolder`, `DELETE` entries whose name ticks are older than
+  `TempNoteMaxAge`; 404 ignored. Reads and queries drop anything not
+  directly in `NotesFolder` (`TempFolder` entries included).
 - Query: `type`, `parent`, `status`, `owner` are frontmatter scalars →
   JsonLogic `==`/`in`. Supported set otherwise unchanged (FieldEquals,
   FieldIn, TagContains, And/Or/Not, SectionMatches, single-hop RelationTo).
@@ -754,6 +759,12 @@ Read (T9)
   (`precondition-failed`, no retry); its re-claim hits the migrated notes
   and succeeds. AC Types 6 holds from the first write on; one-time window
   per legacy parent.
+- Link bullet `- [[<id>]]` under `## Tasks`/`## Flags` (half-migrated
+  note: step-4 section PATCH done, `type` not yet set; F-40) → not
+  embedded, not unparseable; that child comes from its note (`parent` =
+  this item). Link to a missing note, or to a note whose `parent` isn't
+  this item → blocking `legacy-unparseable`. A section may mix shapes
+  (only one of the two sections replaced).
 - Unparseable bullet → blocking `legacy-unparseable` on the parent (reads
   work; writes are rejected until a human fixes the bullet). Never guessed.
 - Store warning `legacy-format` on the parent.
@@ -777,7 +788,8 @@ writer. Any save to a legacy note or one of its embedded children:
 - Embedded data is removed only after every child note is verified. A
   failure before step 4 leaves the parent legacy and intact; between the
   two step-4 PATCHes the child notes are already readable via the union.
-  Re-running is idempotent.
+  Re-running is idempotent: on a half-migrated note step 2 sees only the
+  still-embedded children; step 4 link list = link bullets ∪ migrated ids.
 - Only the touched item and its embedded children convert; no vault
   sweep. Undecorated, the T11 writer rejects legacy saves with
   `legacy-format`.
@@ -893,7 +905,7 @@ writer. Any save to a legacy note or one of its embedded children:
 - Obsidian: create = POST temp → MOVE no-overwrite; 409 → temp DELETEd +
   `already-exists`; sweep deletes only expired temp notes; temp folder
   excluded from reads/queries; fitness: no `PUT` anywhere, POST/MOVE only
-  in `CreateNoteAsync`, DELETE only on `TempFolder` paths; legacy parse per bullet shape, unparseable → blocking;
+  in `CreateNoteAsync`, DELETE only on `TempFolder` paths; legacy parse per bullet shape (task, flag, link), unparseable → blocking;
   migration fault injected at each step → re-read loses nothing, re-run
   completes; union read with `migration-incomplete`.
 - Mcp: role → tools map from the sample; `answer_decision` hidden for
@@ -1164,7 +1176,7 @@ T8 — transport (+ `T/Architecture`)
 - [ ] TP-268 [T8] MOVE 409 → temp DELETEd, `already-exists`, destination untouched; other MOVE failure → best-effort temp DELETE, then fault; failing DELETE doesn't mask the original result; POST failure → fault, no MOVE.
 - [ ] TP-269 [T8] Two creates in the same tick → distinct temp names.
 - [ ] TP-270 [T8] `TempNoteSweeper`: runs before the first create per process, then ≤ once per `TempSweepInterval`; DELETEs only `TempFolder` entries whose name ticks are older than `TempNoteMaxAge` (exactly max age kept); unparseable names never deleted; 404 ignored.
-- [ ] TP-271 [T8] `TempFolder` default `.agentworkflow/tmp`; inside `NotesFolder` → invalid (root `NotesFolder` per F-41); same path rules as TP-69; `TempNoteMaxAge`, `TempSweepInterval` > 0.
+- [ ] TP-271 [T8] `TempFolder` default `.agentworkflow/tmp`; = `NotesFolder` or containing it → invalid; subfolder of `NotesFolder` valid, incl. default under root `""` (F-41); same path rules as TP-69; `TempNoteMaxAge`, `TempSweepInterval` > 0.
 - [ ] TP-272 [T8] Fitness: POST and MOVE only inside `CreateNoteAsync`; DELETE only on `TempFolder` paths; detector self-tests catch and ignore samples (as TP-60).
 
 T9 — reader
@@ -1176,7 +1188,7 @@ T9 — reader
 - [ ] TP-75 [T9] Malformed frontmatter (see fuzz) → `Failed`/reconcile, never unhandled exception.
 - [ ] TP-76 [T9] `lease` missing owner, missing expiry, or bad timestamp → no lease + `malformed-lease` warning; well-formed lease read as-is (hand edits undetectable, pinned).
 - [ ] TP-77 [T9] `child` relation derived from children's `parent`, never read from the note; `priority` missing or non-integer → null, no violation.
-- [ ] TP-78 [T9] Version GET before note GET; `SearchHit.Filename` re-validated by the id guard (`../x`, `a/b` dropped); hits outside `NotesFolder` incl. `TempFolder` dropped from query and get.
+- [ ] TP-78 [T9] Version GET before note GET; `SearchHit.Filename` re-validated by the id guard (`../x`, `a/b` dropped); hits not directly in `NotesFolder` incl. `TempFolder` (also under root `""`) dropped from query and get.
 - [ ] TP-79 [T9] Unknown `type` value read verbatim (policy flags `undeclared-type`); `parent` as list/object/number → surfaced for `illegal-child`, never first-element.
 - [ ] TP-273 [T9] Legacy = no `type`: type from first matching `TypeByIdPattern`; no match → `undeclared-type` blocking; parent carries `legacy-format` warning.
 - [ ] TP-274 [T9] `## Tasks` bullets → `TaskType` children with parent, title, status, `depends-on`, scope; whole bullet kept as `## Description`; `untracked-history`. Golden: this note at 3a61955 → T0–T17 (18 children).
@@ -1186,7 +1198,7 @@ T9 — reader
 - [ ] TP-278 [T9] Legacy children = embedded ∪ notes with `parent` = it; same id in both → embedded wins + `migration-incomplete`.
 - [ ] TP-279 [T9] Query = hits ∪ embedded children of legacy notes, filtered by `IsSatisfiedBy`; each match once; unsupported predicate → `not-supported` before any HTTP.
 - [ ] TP-280 [T9] Legacy status not declared for the child type → read verbatim, reconcile `undeclared-state` (never dropped or mapped).
-- [ ] TP-281 [T9] Half-migrated note (link-list `## Tasks`/`## Flags`, no `type`): `- [[id]]` bullets → children come from notes, not `legacy-unparseable` (F-40).
+- [ ] TP-281 [T9] Half-migrated note (link-list `## Tasks`/`## Flags`, no `type`): `- [[id]]` bullets → children come from notes, not `legacy-unparseable`; link to missing note or note with other `parent` → `legacy-unparseable`; mixed shapes in one section parse (F-40).
 
 T10 — read path
 - [ ] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
@@ -1447,7 +1459,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
     DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
   - `TempNoteSweeper`; `ObsidianOptions` `TempFolder`, `TempNoteMaxAge`,
-    `TempSweepInterval` + validation (not inside `NotesFolder`).
+    `TempSweepInterval` + validation (≠ `NotesFolder`, doesn't contain
+    it; subfolder of it valid; F-41).
   - Fitness: `PUT` never; POST/MOVE only inside `CreateNoteAsync`; DELETE
     only on `TempFolder` paths.
   - scope: `I/Obsidian/Transport/**`, `T/Infrastructure/Obsidian/Transport/**`,
@@ -1456,11 +1469,11 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
     `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
-    before note GET; `SearchHit.Filename` re-validated (F-27); hits
-    outside `NotesFolder` (incl. `TempFolder`) dropped.
+    before note GET; `SearchHit.Filename` re-validated (F-27); hits not
+    directly in `NotesFolder` (incl. `TempFolder`) dropped.
   - Legacy read: `LegacyNoteParser`, `LegacyReadingOptions`
-    (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, query
-    merge, store warnings.
+    (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, link
+    bullets (F-40), query merge, store warnings.
   - scope: `I/Obsidian/Reading/**`, `I/Obsidian/Legacy/Parsing/**`,
     `T/Infrastructure/Obsidian/Reading/**`,
     `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
@@ -1720,18 +1733,21 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   Resolved: business-analyst split P1 into P1-P4 (edit = token-checked
   partial update; create-if-absent → `already-exists`; delete temp only;
   Obsidian verb fitness). Traceability row P1 → P1-P4 is qa's.
-- **F-40** (open, qa, design-gap): half-migrated legacy note (after the
+- **F-40** (resolved, qa, design-gap): half-migrated legacy note (after the
   step-4 section PATCH, before `type`) has `- [[id]]` bullets under
   `## Tasks`/`## Flags`. Legacy parse lists only task/flag bullet shapes,
   so these read as `legacy-unparseable` (blocking) and the idempotent
   re-run is rejected. TP-281/TP-166 pin: link bullets are not
   unparseable; children come from notes. Confirm in Legacy format.
   Non-blocking.
-- **F-41** (open, qa, design-gap): `NotesFolder` `""` (vault root) is
+  Resolved 2026-09-26 (architect): link bullet shape added (Legacy format, T9); re-run idempotent.
+- **F-41** (resolved, qa, design-gap): `NotesFolder` `""` (vault root) is
   valid (TP-69), but `TempFolder` must not be inside `NotesFolder`, so
   every `TempFolder`, incl. the default, fails validation at root. TP-271
   needs the rule. Non-blocking (T8).
-- **F-42** (open, qa, data-discrepancy): Work item model says a dep
+  Resolved 2026-09-26 (architect): reject = / containing `NotesFolder`; subfolder valid (Obsidian layout, T8, TP-271).
+- **F-42** (resolved, qa, data-discrepancy): Work item model says a dep
   "sharing the item's parent" is a sibling; two top-level items share
   `null`. AC Claiming 3: either has no parent → non-sibling. TP-232 pins
   the AC; align the wording. Non-blocking.
+  Resolved 2026-09-26 (architect): Work item model reworded to AC (both have same non-null parent).
