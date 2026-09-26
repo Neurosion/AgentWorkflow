@@ -179,7 +179,7 @@ public class HierarchyReconcileTests
 
         var report = Reconcile(Item("E", new ItemTypeName("epic"), Backlog), store: new StoreReport([], [legacy]));
 
-        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "E")]);
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
         report.Warnings.ShouldBe([legacy]);
     }
 }

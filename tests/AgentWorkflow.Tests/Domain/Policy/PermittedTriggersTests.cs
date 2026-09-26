@@ -16,7 +16,7 @@ public class PermittedTriggersTests
     {
         var item = Item(Architected, lease: LiveLease(ArchitectActor));
 
-        _policy.PermittedTriggers(Definition(), item, ArchitectActor, Now).ShouldBe([Submit, WorkflowTriggers.Ask]);
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), ArchitectActor, Now).ShouldBe([Submit, WorkflowTriggers.Ask]);
     }
 
     [Fact]
@@ -24,8 +24,8 @@ public class PermittedTriggersTests
     {
         var item = Item(Architected, lease: LiveLease(ArchitectActor));
 
-        _policy.PermittedTriggers(Definition(), item, ArchitectActor with { Id = new ActorId("architect-2") }, Now).ShouldBeEmpty();
-        _policy.PermittedTriggers(Definition(), item, DevActor, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), ArchitectActor with { Id = new ActorId("architect-2") }, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), DevActor, Now).ShouldBeEmpty();
     }
 
     [Fact]
@@ -33,8 +33,8 @@ public class PermittedTriggersTests
     {
         var item = Item(InProgress, lease: LiveLease(DevActor));
 
-        _policy.PermittedTriggers(Definition(), item, DevActor, Now).ShouldBe([TasksComplete, WorkflowTriggers.Ask]);
-        _policy.PermittedTriggers(Definition(), item, OtherDev, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), DevActor, Now).ShouldBe([TasksComplete, WorkflowTriggers.Ask]);
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), OtherDev, Now).ShouldBeEmpty();
     }
 
     [Fact]
@@ -42,20 +42,20 @@ public class PermittedTriggersTests
     {
         var item = Item(Parked, lease: LiveLease(ArchitectActor), transitions: [Moved(Architected, Parked)]);
 
-        _policy.PermittedTriggers(Definition(), item, HumanActor, Now).ShouldBe([WorkflowTriggers.Answer]);
-        _policy.PermittedTriggers(Definition(), item, ArchitectActor, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), HumanActor, Now).ShouldBe([WorkflowTriggers.Answer]);
+        _policy.PermittedTriggers(Definition(), new ItemContext(item), ArchitectActor, Now).ShouldBeEmpty();
     }
 
     [Fact]
     public void Non_stage_state_needs_no_lease()
     {
-        _policy.PermittedTriggers(Definition(), Item(Backlog), ArchitectActor, Now).ShouldBe([Plan]);
+        _policy.PermittedTriggers(Definition(), new ItemContext(Item(Backlog)), ArchitectActor, Now).ShouldBe([Plan]);
     }
 
     [Fact]
     public void Undeclared_type_permits_nothing()
     {
-        _policy.PermittedTriggers(Definition(), Item(Backlog, type: new ItemTypeName("epic")), ArchitectActor, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition(), new ItemContext(Item(Backlog, type: new ItemTypeName("epic"))), ArchitectActor, Now).ShouldBeEmpty();
     }
 
     [Fact]
@@ -64,7 +64,7 @@ public class PermittedTriggersTests
         var def = Definition();
         var item = Item(InReview, lease: LiveLease(ReviewerActor));
 
-        var permitted = _policy.PermittedTriggers(def, item, ReviewerActor, Now);
+        var permitted = _policy.PermittedTriggers(def, new ItemContext(item), ReviewerActor, Now);
 
         permitted.ShouldBe([Submit, WorkflowTriggers.Ask]);
         _policy.Evaluate(def, new ItemContext(item), ReviewerActor, Submit, Output("""{"result":"clean"}"""), Now)

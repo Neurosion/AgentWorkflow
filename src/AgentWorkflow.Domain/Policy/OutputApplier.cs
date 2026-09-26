@@ -234,9 +234,8 @@ public static class OutputApplier
             return;
         }
 
-        // Definition load rejects a null Initial, so any loaded type has one.
         plan.Drafts.Add(new(
-            childType.Name, title, childType.Initial!, plan.Item.Id, new(plan.Op, plan.Stage.State),
+            childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Stage.State),
             spec.Scope ?? FileScope.Empty, spec.DependsOn ?? [], spec.Sections ?? []));
     }
 

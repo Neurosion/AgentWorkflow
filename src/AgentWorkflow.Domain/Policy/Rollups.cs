@@ -20,14 +20,8 @@ internal static class Rollups
         return children.Count > 0 && children.All(c => In(def, c, rule.Selector));
     }
 
-    public static bool Holds(WorkflowDefinition def, ItemContext ctx, DerivedCondition.Children condition)
-    {
-        var tested = ChildrenOf(ctx, [condition.Type]).Select(c => In(def, c, condition.Selector)).ToList();
-        return condition.Quantifier == Quantifier.AllIn ? tested.All(x => x)
-            : condition.Quantifier == Quantifier.AnyIn ? tested.Any(x => x)
-            : condition.Quantifier == Quantifier.NoneIn ? !tested.Any(x => x)
-            : throw Unknown(condition.Quantifier);
-    }
+    public static bool Holds(WorkflowDefinition def, ItemContext ctx, DerivedCondition.Children condition) =>
+        condition.Quantifier.Holds(ChildrenOf(ctx, [condition.Type]).Select(c => In(def, c, condition.Selector)));
 
     public static string Describe(AdvanceRule rule) =>
         $"advance '{rule.ParentType}' --{rule.Trigger}--> when every '{rule.ChildType}' is in {Describe(rule.Selector)}";
@@ -41,15 +35,9 @@ internal static class Rollups
             return [new(ViolationCode.RollupBlocked, $"{Describe(gate)} (min {gate.Min}) has {children.Count} child(ren).", ctx.Item.Id.Value)];
         }
 
-        return Offenders(gate.Quantifier, children.Select(c => (c, In(def, c, gate.Selector))).ToList())
+        return gate.Quantifier.Offenders(children.Select(c => (c, In(def, c, gate.Selector))).ToList())
             .Select(c => new Violation(ViolationCode.RollupBlocked, $"Child '{c.Id}' is '{c.State}'; {Describe(gate)}.", c.Id.Value));
     }
-
-    private static IEnumerable<WorkItem> Offenders(Quantifier quantifier, IReadOnlyList<(WorkItem Child, bool In)> tested) =>
-        quantifier == Quantifier.AllIn ? tested.Where(t => !t.In).Select(t => t.Child)
-        : quantifier == Quantifier.NoneIn ? tested.Where(t => t.In).Select(t => t.Child)
-        : quantifier == Quantifier.AnyIn ? (tested.Any(t => t.In) ? [] : tested.Select(t => t.Child))
-        : throw Unknown(quantifier);
 
     private static List<WorkItem> ChildrenOf(ItemContext ctx, IReadOnlyList<ItemTypeName> types) =>
         ctx.CommittedChildren.Where(c => types.Contains(c.Type)).ToList();
@@ -67,6 +55,4 @@ internal static class Rollups
         StateSelector.Class c => $"{{class: {c.Of}}}",
         _ => throw new InvalidOperationException($"Unknown selector {selector}."),
     };
-
-    private static InvalidOperationException Unknown(Quantifier quantifier) => new($"Unknown quantifier '{quantifier}'.");
 }

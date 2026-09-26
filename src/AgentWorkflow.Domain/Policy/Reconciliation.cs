@@ -11,9 +11,10 @@ internal static class Reconciliation
     {
         var item = ctx.Item;
         IReadOnlyList<Violation> warnings = [.. MalformedLease(item), .. ctx.Store.Warnings];
-        if (def.TypeOf(item.Type) is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
+        var typeOf = def.TypeOf(item.Type);
+        if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
         {
-            return new([new(ViolationCode.UndeclaredType, $"Type '{item.Type}' is not declared.", item.Id.Value), .. ctx.Store.Blocking], warnings);
+            return new([.. ((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations, .. ctx.Store.Blocking], warnings);
         }
 
         IReadOnlyList<Violation> blocking =

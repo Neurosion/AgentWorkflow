@@ -90,7 +90,7 @@ public class ReconcileTests
     {
         var report = Reconcile(Item(Backlog, malformedLease: "owner: ?", type: new ItemTypeName("epic")));
 
-        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "AGENTWF-US-001")]);
+        Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
         Pairs(report.Warnings).ShouldBe([(ViolationCode.MalformedLease, "AGENTWF-US-001")]);
     }
 

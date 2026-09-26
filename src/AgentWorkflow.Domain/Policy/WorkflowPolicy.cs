@@ -10,14 +10,15 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     private readonly HierarchyOptions _hierarchy = hierarchy ?? HierarchyOptions.Default;
 
-    // Output-dependent checks (`when`, gates on the resolved target, guards) are left to Evaluate at submit time.
-    public IReadOnlyList<TriggerName> PermittedTriggers(WorkflowDefinition def, WorkItem item, Actor actor, DateTimeOffset now) =>
-        def.TypeOf(item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
+    // Offered if some admitted transition's target clears its gates; `when` and guards need output, so Evaluate decides those.
+    public IReadOnlyList<TriggerName> PermittedTriggers(WorkflowDefinition def, ItemContext ctx, Actor actor, DateTimeOffset now) =>
+        def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
             ? type.Transitions
-                .Where(t => t.From == item.State)
+                .Where(t => t.From == ctx.Item.State)
                 .Select(t => t.Trigger)
                 .Distinct()
-                .Where(trigger => Admit(type, item, actor, trigger, now, checkLease: true).Violations.Count == 0)
+                .Where(trigger => Admit(type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
+                    && admitted.Candidates.Any(t => !Landing(def, ctx, t).Any()))
                 .ToList()
             : [];
 
@@ -100,21 +101,22 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         }
 
         var transition = matched[0];
-        switch (TargetOf(item, transition))
-        {
-            case Outcome<StateName>.Ok target:
-                violations.AddRange(Rollups.GateViolations(def, ctx, target.Value));
-                break;
-            case Outcome<StateName>.Failed unresolved:
-                violations.AddRange(unresolved.Violations);
-                break;
-        }
+        violations.AddRange(Landing(def, ctx, transition));
 
         var context = new GuardContext(def, ctx, actor, transition, output, now);
         violations.AddRange(transition.Guards.SelectMany(g => guards.Resolve(g).Check(context)));
 
         return violations.Count == 0 ? Outcome.Ok(transition) : Outcome.Fail<TransitionDefinition>(violations);
     }
+
+    // Target resolution, then its gates: output-independent once the transition is chosen.
+    private static IEnumerable<Violation> Landing(WorkflowDefinition def, ItemContext ctx, TransitionDefinition transition) =>
+        TargetOf(ctx.Item, transition) switch
+        {
+            Outcome<StateName>.Ok target => Rollups.GateViolations(def, ctx, target.Value),
+            Outcome<StateName>.Failed unresolved => unresolved.Violations,
+            _ => throw new InvalidOperationException("Unknown outcome."),
+        };
 
     // State, trigger, role and lease: the checks that don't depend on output.
     private static (IReadOnlyList<TransitionDefinition> Candidates, List<Violation> Violations) Admit(

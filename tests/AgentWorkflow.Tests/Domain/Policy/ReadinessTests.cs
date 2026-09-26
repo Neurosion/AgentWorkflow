@@ -30,6 +30,7 @@ public class ReadinessTests
     {
         var violation = Check(Task(S, "1", InReview), []).ShouldHaveSingleItem();
 
+        violation.Code.ShouldBe(ViolationCode.NotReady);
         violation.Target.ShouldBe("S-T1");
         violation.Message.ShouldContain("in-review");
     }
@@ -56,13 +57,14 @@ public class ReadinessTests
 
         var violation = Check(Task(planned, "1"), [], ancestors: [planned]).ShouldHaveSingleItem();
 
+        violation.Code.ShouldBe(ViolationCode.NotReady);
         violation.Target.ShouldBe("S");
         violation.Message.ShouldContain("test-planned");
     }
 
     [Fact]
     public void Missing_parent_with_parent_states_is_not_ready() =>
-        Check(Task(S, "1"), [], ancestors: []).ShouldContain(v => v.Target == "S");
+        Pairs(Check(Task(S, "1"), [], ancestors: [])).ShouldContain((ViolationCode.NotReady, "S"));
 
     // TP-37
     public static TheoryData<string, string> UnmetDeps() => new()
