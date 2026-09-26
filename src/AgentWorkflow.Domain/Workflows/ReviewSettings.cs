@@ -1,0 +1,17 @@
+using AgentWorkflow.Domain.Primitives;
+
+namespace AgentWorkflow.Domain.Workflows;
+
+// Feedback null = the definition's finding type as child items; resolved at load.
+public sealed record ReviewSettings
+{
+    public ReviewSettings(FeedbackMode? feedback = null, ActivityKind? activityKind = null)
+    {
+        Feedback = feedback;
+        ActivityKind = activityKind ?? ActivityKind.ReviewPass;
+    }
+
+    public ActivityKind ActivityKind { get; init; }
+
+    public FeedbackMode? Feedback { get; init; }
+}

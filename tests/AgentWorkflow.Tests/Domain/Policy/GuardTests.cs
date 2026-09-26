@@ -11,38 +11,7 @@ public class GuardTests
     private static GuardContext Context(WorkItem item, StageOutput? output = null)
     {
         var def = Definition();
-        return new(def, item, DevActor, def.Transitions[0], output ?? StageOutput.Empty, Now);
-    }
-
-    // TP-39
-    [Fact]
-    public void All_tasks_at_passes_when_every_task_reached_target()
-    {
-        var item = Item(InProgress, tasks: [Task("T1", InReview), Task("T2", Done)]);
-
-        new AllTasksAtGuard(InReview).Check(Context(item)).ShouldBeEmpty();
-    }
-
-    // TP-39
-    [Fact]
-    public void All_tasks_at_names_each_task_below_target()
-    {
-        var item = Item(InProgress, tasks: [Task("T1", InReview), Task("T2"), Task("T3", new StateName("wip"))]);
-
-        var violations = new AllTasksAtGuard(InReview).Check(Context(item));
-
-        violations.Select(v => (v.Code, v.Target)).ShouldBe(
-            [(ViolationCode.GuardFailed, "T2"), (ViolationCode.GuardFailed, "T3")]);
-    }
-
-    // TP-39
-    [Fact]
-    public void All_tasks_at_fails_with_no_tasks()
-    {
-        var v = new AllTasksAtGuard(InReview).Check(Context(Item(InProgress))).ShouldHaveSingleItem();
-
-        v.Code.ShouldBe(ViolationCode.GuardFailed);
-        v.Target.ShouldBe(ItemId.Value);
+        return new(def, item, DevActor, Value(def.TypeOf(Story)).Transitions[0], output ?? StageOutput.Empty, Now);
     }
 
     // TP-40
@@ -100,7 +69,6 @@ public class GuardTests
     {
         new SectionsPresentGuard([]).Name.ShouldBe("sections-present");
         new FieldsPresentGuard([]).Name.ShouldBe("fields-present");
-        new AllTasksAtGuard(InReview).Name.ShouldBe("all-tasks-at");
     }
 
     [Fact]

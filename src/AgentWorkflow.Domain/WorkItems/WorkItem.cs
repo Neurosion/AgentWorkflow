@@ -8,8 +8,6 @@ namespace AgentWorkflow.Domain.WorkItems;
 public sealed class WorkItem
 {
     private readonly List<Relation> _relations;
-    private readonly List<PipelineTask> _tasks;
-    private readonly List<Flag> _flags;
     private readonly Dictionary<SectionName, string> _sections;
     private readonly List<Activity> _activities;
     private readonly List<TransitionRecord> _transitions;
@@ -28,8 +26,6 @@ public sealed class WorkItem
         string? malformedLease = null,
         IEnumerable<string>? tags = null,
         IEnumerable<Relation>? relations = null,
-        IEnumerable<PipelineTask>? tasks = null,
-        IEnumerable<Flag>? flags = null,
         IEnumerable<KeyValuePair<SectionName, string>>? sections = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<TransitionRecord>? transitions = null,
@@ -48,18 +44,10 @@ public sealed class WorkItem
         Priority = priority;
         Tags = ValueList<string>.From(tags ?? []);
         _relations = [.. relations ?? []];
-        _tasks = [.. tasks ?? []];
-        _flags = [.. flags ?? []];
         _sections = new(sections ?? []);
         _activities = [.. activities ?? []];
         _transitions = [.. transitions ?? []];
         _decisions = [.. decisions ?? []];
-
-        var duplicate = _tasks.GroupBy(t => t.Id).FirstOrDefault(g => g.Count() > 1);
-        if (duplicate is not null)
-        {
-            throw new ArgumentException($"Duplicate task id '{duplicate.Key}'.", nameof(tasks));
-        }
     }
 
     public WorkItemId Id { get; }
@@ -88,10 +76,6 @@ public sealed class WorkItem
     public IReadOnlyList<string> Tags { get; }
 
     public IReadOnlyList<Relation> Relations => _relations.AsReadOnly();
-
-    public IReadOnlyList<PipelineTask> Tasks => _tasks.AsReadOnly();
-
-    public IReadOnlyList<Flag> Flags => _flags.AsReadOnly();
 
     public IReadOnlyDictionary<SectionName, string> Sections => _sections.AsReadOnly();
 
@@ -169,31 +153,9 @@ public sealed class WorkItem
         _changes.Add(new ScopeSet(scope));
     }
 
-    public Outcome<PipelineTask> ClaimTask(TaskId taskId, Lease lease)
-    {
-        ArgumentNullException.ThrowIfNull(lease);
-        return UpdateTask(taskId, t => t with { Lease = lease, MalformedLease = null });
-    }
-
-    public Outcome<PipelineTask> ReleaseTask(TaskId taskId) =>
-        UpdateTask(taskId, t => t with { Lease = null, MalformedLease = null });
-
-    public Outcome<TransitionRecord> ApplyTaskTransition(TaskId taskId, StateName to, RoleName role, ActorId actor, DateTimeOffset now)
-    {
-        if (FindTask(taskId) is not { } index)
-        {
-            return Outcome.Fail<TransitionRecord>(TaskNotFound(taskId));
-        }
-
-        var record = new TransitionRecord(_tasks[index].Status, to, role, actor, now, taskId);
-        UpdateTask(taskId, t => t with { Status = to });
-        AppendTransition(record);
-        return Outcome.Ok(record);
-    }
-
     public TransitionRecord ApplyTransition(StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null)
     {
-        var record = new TransitionRecord(State, to, role, actor, now, Op: op);
+        var record = new TransitionRecord(State, to, role, actor, now, op);
         AppendTransition(record);
         State = to;
         _changes.Add(new StateSet(to));
@@ -206,15 +168,9 @@ public sealed class WorkItem
         string? note,
         ActorId actor,
         DateTimeOffset now,
-        TaskId? taskId = null,
         IEnumerable<FindingRecord>? findings = null)
     {
-        if (taskId is not null && FindTask(taskId) is null)
-        {
-            return Outcome.Fail<Activity>(TaskNotFound(taskId));
-        }
-
-        var activity = new Activity(kind, outcome, note, actor, now, taskId, Findings: [.. findings ?? []]);
+        var activity = new Activity(kind, outcome, note, actor, now, Findings: [.. findings ?? []]);
         _activities.Add(activity);
         _changes.Add(new ActivityAppended(activity));
         return Outcome.Ok(activity);
@@ -237,15 +193,6 @@ public sealed class WorkItem
         _activities[index] = resolved;
         _changes.Add(new ActivityResolved(index, resolved));
         return Outcome.Ok(resolved);
-    }
-
-    public Flag RaiseFlag(RoleName raisedBy, string category, string summary, TaskId? taskId = null)
-    {
-        var number = _flags.Count == 0 ? 1 : _flags.Max(f => f.Number) + 1;
-        var flag = new Flag(number, Flag.Open, raisedBy, category, summary, taskId);
-        _flags.Add(flag);
-        _changes.Add(new FlagAppended(flag));
-        return flag;
     }
 
     public Decision AskDecision(string question, IEnumerable<string> options, ActorId actor, DateTimeOffset now)
@@ -292,44 +239,10 @@ public sealed class WorkItem
         return Outcome.Ok<IReadOnlyList<Relation>>(replaced.AsReadOnly());
     }
 
-    public void UpsertTask(PipelineTask task)
-    {
-        ArgumentNullException.ThrowIfNull(task);
-        if (FindTask(task.Id) is { } index)
-        {
-            _tasks[index] = task;
-        }
-        else
-        {
-            _tasks.Add(task);
-        }
-
-        _changes.Add(new TaskUpserted(task));
-    }
-
-    private Outcome<PipelineTask> UpdateTask(TaskId taskId, Func<PipelineTask, PipelineTask> update)
-    {
-        if (FindTask(taskId) is not { } index)
-        {
-            return Outcome.Fail<PipelineTask>(TaskNotFound(taskId));
-        }
-
-        var updated = update(_tasks[index]);
-        _tasks[index] = updated;
-        _changes.Add(new TaskUpserted(updated));
-        return Outcome.Ok(updated);
-    }
-
     private void AppendTransition(TransitionRecord record)
     {
         _transitions.Add(record);
         _changes.Add(new TransitionAppended(record));
-    }
-
-    private int? FindTask(TaskId taskId)
-    {
-        var index = _tasks.FindIndex(t => t.Id == taskId);
-        return index < 0 ? null : index;
     }
 
     private static Violation? UnsettableKind(RelationKind kind)
@@ -343,7 +256,4 @@ public sealed class WorkItem
             ? new(ViolationCode.Rejected, $"'{kind}' is the item hierarchy, fixed at creation.", kind.Value)
             : null;
     }
-
-    private static Violation TaskNotFound(TaskId taskId) =>
-        new(ViolationCode.NotFound, $"Task '{taskId}' not found.", taskId.Value);
 }

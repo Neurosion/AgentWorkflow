@@ -6,38 +6,25 @@ using AgentWorkflow.Domain.Workflows;
 namespace AgentWorkflow.Domain.Policy;
 
 // Output map → WorkItem commands. Validates everything first, so a failure issues zero commands.
-// `activities`, `relations` and `tasks` are reserved parts: present but undeclared → schema-invalid.
+// `activities` and `relations` are reserved parts: present but undeclared → schema-invalid.
 // Other fields are section fields or schema-only (e.g. a `when` field) and belong to the output-schema guard.
 public static class OutputApplier
 {
     public const string ActivitiesPart = "activities";
     public const string RelationsPart = "relations";
-    public const string TasksPart = "tasks";
 
     public static Outcome<WorkItem> Apply(
-        WorkflowDefinition def,
         StageDefinition stage,
         WorkItem item,
         StageOutput output,
         ActorId actor,
-        DateTimeOffset now,
-        TaskId? task = null)
+        DateTimeOffset now)
     {
         var plan = new Plan();
-        var scope = TaskScope(stage, item, task, plan);
-        if (scope is { Valid: true })
-        {
-            Resolves(stage, item, scope.Task, now, plan);
-        }
-
+        Resolves(stage, item, now, plan);
         Sections(stage, output, plan);
-        if (scope is { Valid: true })
-        {
-            Activities(stage, output, actor, now, scope.Task, plan);
-        }
-
+        Activities(stage, output, actor, now, plan);
         Relations(stage, output, plan);
-        Tasks(def, stage, item, output, plan);
 
         if (plan.Violations.Count > 0)
         {
@@ -48,35 +35,13 @@ public static class OutputApplier
         return Outcome.Ok(item);
     }
 
-    private static (bool Valid, TaskId? Task) TaskScope(StageDefinition stage, WorkItem item, TaskId? task, Plan plan)
-    {
-        if (stage.Unit != WorkUnit.Task)
-        {
-            return (true, null);
-        }
-
-        if (task is null)
-        {
-            plan.Fail(ViolationCode.Rejected, $"Task stage '{stage.State}' output needs the actor's held task.", stage.State.Value);
-            return (false, null);
-        }
-
-        if (item.Tasks.All(t => t.Id != task))
-        {
-            plan.Fail(ViolationCode.NotFound, $"Task '{task}' not found.", task.Value);
-            return (false, null);
-        }
-
-        return (true, task);
-    }
-
     // Before appends, so this submit's own activities are never resolved by it.
-    private static void Resolves(StageDefinition stage, WorkItem item, TaskId? task, DateTimeOffset now, Plan plan)
+    private static void Resolves(StageDefinition stage, WorkItem item, DateTimeOffset now, Plan plan)
     {
         for (var i = 0; i < item.Activities.Count; i++)
         {
             var a = item.Activities[i];
-            if (a.Task == task && !a.IsResolved && stage.Output.Resolves.Contains(a.Kind))
+            if (!a.IsResolved && stage.Output.Resolves.Contains(a.Kind))
             {
                 var index = i;
                 plan.Commands.Add(w => w.ResolveActivity(index, now));
@@ -104,7 +69,7 @@ public static class OutputApplier
         }
     }
 
-    private static void Activities(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, TaskId? task, Plan plan)
+    private static void Activities(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
     {
         if (Part(output, ActivitiesPart, stage.Output.Activities.Count > 0, JsonValueKind.Array, plan) is not { } list)
         {
@@ -124,7 +89,7 @@ public static class OutputApplier
             }
 
             var note = Text(entry, "note");
-            plan.Commands.Add(w => w.AppendActivity(kind, outcome, note, actor, now, task));
+            plan.Commands.Add(w => w.AppendActivity(kind, outcome, note, actor, now));
         }
     }
 
@@ -151,93 +116,6 @@ public static class OutputApplier
         }
     }
 
-    private static void Tasks(WorkflowDefinition def, StageDefinition stage, WorkItem item, StageOutput output, Plan plan)
-    {
-        if (Part(output, TasksPart, stage.Output.Tasks, JsonValueKind.Array, plan) is not { } list)
-        {
-            return;
-        }
-
-        if (EntryStatus(def) is not { } entry)
-        {
-            plan.Fail(ViolationCode.SchemaInvalid, "The definition declares no task states.", TasksPart);
-            return;
-        }
-
-        var i = 0;
-        foreach (var element in list.EnumerateArray())
-        {
-            var target = $"{TasksPart}[{i++}]";
-            if (ParseTask(element, entry) is not { } parsed)
-            {
-                plan.Fail(ViolationCode.SchemaInvalid, "Task needs 'id', 'title', repo-relative 'scope' globs and 'depends-on' [{item, task?}].", target);
-                continue;
-            }
-
-            var existing = item.Tasks.FirstOrDefault(t => t.Id == parsed.Id);
-            if (existing is not null && existing.Status != entry)
-            {
-                plan.Fail(ViolationCode.Rejected, $"Task '{existing.Id}' is '{existing.Status}', past '{entry}'; it can't be changed.", existing.Id.Value);
-                continue;
-            }
-
-            var upserted = existing is null
-                ? parsed
-                : existing with { Title = parsed.Title, Scope = parsed.Scope, DependsOn = parsed.DependsOn };
-            plan.Commands.Add(w => w.UpsertTask(upserted));
-        }
-    }
-
-    // New tasks start where the first task stage claims them.
-    private static StateName? EntryStatus(WorkflowDefinition def) =>
-        def.Stages.Select(s => s.Tasks?.EntryStatus).FirstOrDefault(s => s is not null)
-        ?? def.TaskStates.Statuses.FirstOrDefault();
-
-    private static PipelineTask? ParseTask(JsonElement element, StateName status)
-    {
-        if (Text(element, "id") is not { } id || Text(element, "title") is not { } title)
-        {
-            return null;
-        }
-
-        var globs = Optional(element, "scope", Texts);
-        var deps = Optional(element, "depends-on", Dependencies);
-        if (globs is null || deps is null || FileScope.Create(globs) is not Outcome<FileScope>.Ok scope)
-        {
-            return null;
-        }
-
-        return new PipelineTask(new TaskId(id), title, status, scope.Value, deps);
-    }
-
-    private static List<TaskDependency>? Dependencies(JsonElement list)
-    {
-        if (list.ValueKind != JsonValueKind.Array)
-        {
-            return null;
-        }
-
-        var deps = new List<TaskDependency>();
-        foreach (var entry in list.EnumerateArray())
-        {
-            if (Text(entry, "item") is not { } dependencyItem)
-            {
-                return null;
-            }
-
-            var task = Text(entry, "task");
-            var hasTask = entry.TryGetProperty("task", out var raw) && raw.ValueKind != JsonValueKind.Null;
-            if (hasTask && task is null)
-            {
-                return null;
-            }
-
-            deps.Add(new TaskDependency(new WorkItemId(dependencyItem), task is null ? null : new TaskId(task)));
-        }
-
-        return deps;
-    }
-
     private static JsonElement? Part(StageOutput output, string name, bool declared, JsonValueKind kind, Plan plan)
     {
         if (!output.TryGet(name, out var value))
@@ -259,10 +137,6 @@ public static class OutputApplier
 
         return value;
     }
-
-    private static T? Optional<T>(JsonElement obj, string name, Func<JsonElement, T?> parse)
-        where T : class, new() =>
-        obj.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? parse(value) : new T();
 
     private static string? Text(JsonElement obj, string name) =>
         obj.ValueKind == JsonValueKind.Object

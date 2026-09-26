@@ -2,78 +2,90 @@ using AgentWorkflow.Domain.Primitives;
 
 namespace AgentWorkflow.Domain.Workflows;
 
+// Type registry: per-type state machines, parent→child pairs, rollups. Code names no type; the definition does.
 public sealed class WorkflowDefinition
 {
+    private readonly DefinitionScope _scope;
+
     private WorkflowDefinition(
         WorkflowId id,
-        IReadOnlyList<StateDefinition> states,
-        StateName initial,
-        TaskStates taskStates,
-        IReadOnlyList<StageDefinition> stages,
-        IReadOnlyList<TransitionDefinition> transitions,
-        IReadOnlyList<DerivedStateRule> derivedRules)
+        DefinitionScope scope,
+        ItemTypeName flagType,
+        ItemTypeName? findingType,
+        IReadOnlyList<GateRule> gates,
+        IReadOnlyList<AdvanceRule> advances)
     {
         Id = id;
-        States = states;
-        Initial = initial;
-        TaskStates = taskStates;
-        Stages = stages;
-        Transitions = transitions;
-        DerivedRules = derivedRules;
-        Park = states.Single(s => s.Kind == StateKind.Park);
+        _scope = scope;
+        FlagType = flagType;
+        FindingType = findingType;
+        Gates = gates;
+        Advances = advances;
     }
 
     public WorkflowId Id { get; }
 
-    public IReadOnlyList<StateDefinition> States { get; }
+    public IReadOnlyList<ItemTypeDefinition> Types => _scope.Types;
 
-    public StateName Initial { get; }
+    public ItemTypeName FlagType { get; }
 
-    public StateDefinition Park { get; }
+    // Default feedback type for review stages without an explicit mode.
+    public ItemTypeName? FindingType { get; }
 
-    public TaskStates TaskStates { get; }
+    // `*` parents already expanded.
+    public IReadOnlyList<ChildRule> ChildRules => _scope.ChildRules;
 
-    public IReadOnlyList<StageDefinition> Stages { get; }
+    public IReadOnlyList<GateRule> Gates { get; }
 
-    // Declared transitions followed by the synthesized `ask` transitions.
-    public IReadOnlyList<TransitionDefinition> Transitions { get; }
-
-    public IReadOnlyList<DerivedStateRule> DerivedRules { get; }
+    public IReadOnlyList<AdvanceRule> Advances { get; }
 
     public static Outcome<WorkflowDefinition> Create(
         WorkflowId id,
-        IEnumerable<StateDefinition> states,
-        StateName? initial,
-        TaskStates taskStates,
-        IEnumerable<StageDefinition> stages,
-        IEnumerable<TransitionDefinition> transitions,
-        IEnumerable<DerivedStateRule> derivedRules)
+        IEnumerable<ItemTypeDefinition> types,
+        ItemTypeName? flagType,
+        ItemTypeName? findingType,
+        IEnumerable<ChildRule> children,
+        IEnumerable<GateRule> gates,
+        IEnumerable<AdvanceRule> advances)
     {
         ArgumentNullException.ThrowIfNull(id);
-        ArgumentNullException.ThrowIfNull(taskStates);
-        var stateList = states.ToList().AsReadOnly();
-        var stageList = stages.ToList().AsReadOnly();
-        var transitionList = transitions.ToList();
-        var ruleList = derivedRules.ToList().AsReadOnly();
+        var typeList = types.ToList().AsReadOnly();
+        var ruleList = children.ToList().AsReadOnly();
+        var gateList = gates.ToList().AsReadOnly();
+        var advanceList = advances.ToList().AsReadOnly();
 
-        var violations = new DefinitionInvariants(stateList, initial, taskStates, stageList, transitionList, ruleList).Check();
+        var violations = new DefinitionInvariants(
+            new DefinitionScope(typeList, ruleList), ruleList, flagType, findingType, gateList, advanceList).Check();
         if (violations.Count > 0)
         {
             return Outcome.Fail<WorkflowDefinition>(violations);
         }
 
-        var park = stateList.Single(s => s.Kind == StateKind.Park).Name;
-        transitionList.AddRange(stageList.Select(stage => SynthesizeAsk(stage, park)));
-
+        var loaded = typeList.Select(t => Load(t, findingType)).ToList().AsReadOnly();
         return Outcome.Ok(new WorkflowDefinition(
-            id, stateList, initial!, taskStates, stageList, transitionList.AsReadOnly(), ruleList));
+            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList));
     }
 
-    public StateDefinition? StateOf(StateName name) => States.FirstOrDefault(s => s.Name == name);
+    public Outcome<ItemTypeDefinition> TypeOf(ItemTypeName? type) =>
+        _scope.Find(type) is { } found
+            ? Outcome.Ok(found)
+            : Outcome.Fail<ItemTypeDefinition>(new Violation(
+                ViolationCode.UndeclaredType, $"Type '{type?.Value ?? "(none)"}' is not declared.", type?.Value));
 
-    public bool IsDeclared(StateName name) => StateOf(name) is not null;
+    public bool IsAllowedChild(ItemTypeName parent, ItemTypeName child) => _scope.IsAllowed(parent, child);
 
-    public StageDefinition? StageAt(StateName state) => Stages.FirstOrDefault(s => s.State == state);
+    private static ItemTypeDefinition Load(ItemTypeDefinition type, ItemTypeName? findingType)
+    {
+        var stages = type.Stages.Select(s => s.Review is { Feedback: null } review
+                ? s with { Review = review with { Feedback = new FeedbackMode.ChildItems(findingType!) } }
+                : s)
+            .ToList()
+            .AsReadOnly();
+        IReadOnlyList<TransitionDefinition> transitions = type.Park is { } park
+            ? [.. type.Transitions, .. stages.Select(stage => SynthesizeAsk(stage, park.Name))]
+            : type.Transitions;
+        return type with { Stages = stages, Transitions = transitions };
+    }
 
     // Every stage state gets an ask for its own role, so "ask is always a way out" holds by construction.
     private static TransitionDefinition SynthesizeAsk(StageDefinition stage, StateName park) =>

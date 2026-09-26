@@ -8,7 +8,7 @@ public sealed record OutputMap(
     IReadOnlyList<ActivityKind> Activities,
     IReadOnlyList<ActivityKind> Resolves,
     IReadOnlyList<RelationKind> Relations,
-    bool Tasks)
+    IReadOnlyList<ItemTypeName> Children)
 {
-    public static OutputMap Empty { get; } = new(new Dictionary<string, SectionName>(), [], [], [], false);
+    public static OutputMap Empty { get; } = new(new Dictionary<string, SectionName>(), [], [], [], []);
 }

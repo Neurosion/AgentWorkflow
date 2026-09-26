@@ -11,8 +11,8 @@ public class DeriveTests
 {
     private readonly WorkflowPolicy _policy = new(new TestGuards());
 
-    private static Activity Review(ActivityOutcome outcome, int minutesAgo, bool resolved = false, TaskId? task = null) =>
-        new(ActivityKind.ReviewPass, outcome, null, ReviewerActor.Id, Now.AddMinutes(-minutesAgo), task, resolved ? Now : null);
+    private static Activity Review(ActivityOutcome outcome, int minutesAgo, bool resolved = false) =>
+        new(ActivityKind.ReviewPass, outcome, null, ReviewerActor.Id, Now.AddMinutes(-minutesAgo), resolved ? Now : null);
 
     private IReadOnlyList<StateName> Derive(StateName state, params Activity[] activities) =>
         _policy.Derive(Definition(), Item(state, activities: activities));
@@ -44,8 +44,9 @@ public class DeriveTests
     }
 
     [Fact]
-    public void Task_scoped_activities_do_not_derive_item_state()
+    public void Undeclared_type_derives_nothing()
     {
-        Derive(InReview, Review(ActivityOutcome.Clean, 1, task: new TaskId("T1"))).ShouldBeEmpty();
+        _policy.Derive(Definition(), Item(InReview, activities: [Review(ActivityOutcome.Clean, 1)], type: new ItemTypeName("epic")))
+            .ShouldBeEmpty();
     }
 }

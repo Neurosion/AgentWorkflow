@@ -13,7 +13,6 @@ public class NameTests
     private static readonly Dictionary<string, Factory> Factories = new()
     {
         [nameof(WorkItemId)] = Factory.Of(v => new WorkItemId(v), WorkItemId.Create),
-        [nameof(TaskId)] = Factory.Of(v => new TaskId(v), TaskId.Create),
         [nameof(WorkflowId)] = Factory.Of(v => new WorkflowId(v), WorkflowId.Create),
         [nameof(StateName)] = Factory.Of(v => new StateName(v), StateName.Create),
         [nameof(RoleName)] = Factory.Of(v => new RoleName(v), RoleName.Create),
@@ -88,7 +87,7 @@ public class NameTests
     [Fact]
     public void Different_types_with_same_value_are_not_equal()
     {
-        ((object)new WorkItemId("x")).ShouldNotBe(new TaskId("x"));
+        ((object)new WorkItemId("x")).ShouldNotBe(new ItemTypeName("x"));
     }
 
     [Fact]

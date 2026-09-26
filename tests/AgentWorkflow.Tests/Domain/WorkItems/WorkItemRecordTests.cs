@@ -7,53 +7,18 @@ namespace AgentWorkflow.Tests.Domain.WorkItems;
 
 public class WorkItemRecordTests
 {
-    private static Flag ExistingFlag(int number) => new(number, Flag.Open, Given.Role, "design-gap", $"flag {number}");
-
-    [Fact]
-    public void RaiseFlag_takes_next_number_after_highest()
-    {
-        var item = Given.Item(lease: Given.ItemLease, flags: [ExistingFlag(1), ExistingFlag(5), ExistingFlag(3)]);
-
-        var flag = item.RaiseFlag(Given.Role, "build-failure", "broken", new TaskId("T1"));
-
-        flag.ShouldBe(new Flag(6, Flag.Open, Given.Role, "build-failure", "broken", new TaskId("T1")));
-        flag.Id.ShouldBe("F-6");
-        item.Flags.Last().ShouldBe(flag);
-        item.PendingChanges.ShouldBe([new FlagAppended(flag)]);
-        item.State.ShouldBe(new StateName("architected"));
-        item.Lease.ShouldBe(Given.ItemLease);
-    }
-
-    [Fact]
-    public void First_flag_is_F_1() =>
-        Given.Item().RaiseFlag(Given.Role, "design-gap", "gap").Id.ShouldBe("F-1");
-
-    [Fact]
-    public void Flag_summary_required() =>
-        Should.Throw<ArgumentException>(() => new Flag(1, Flag.Open, Given.Role, "design-gap", ""));
-
     [Fact]
     public void AppendActivity_appends_without_touching_earlier()
     {
         var earlier = new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, "n", Given.Actor, Given.Now.AddDays(-1));
-        var item = Given.Item(activities: [earlier], tasks: [Given.Task("T1")]);
+        var item = Given.Item(activities: [earlier]);
 
-        var appended = item.AppendActivity(ActivityKind.TestRun, ActivityOutcome.Clean, "ok", Given.Actor, Given.Now, new TaskId("T1"))
+        var appended = item.AppendActivity(ActivityKind.TestRun, ActivityOutcome.Clean, "ok", Given.Actor, Given.Now)
             .ShouldBeOfType<Outcome<Activity>.Ok>().Value;
 
-        appended.ShouldBe(new Activity(ActivityKind.TestRun, ActivityOutcome.Clean, "ok", Given.Actor, Given.Now, new TaskId("T1")));
+        appended.ShouldBe(new Activity(ActivityKind.TestRun, ActivityOutcome.Clean, "ok", Given.Actor, Given.Now));
         item.Activities.ShouldBe([earlier, appended]);
         item.PendingChanges.ShouldBe([new ActivityAppended(appended)]);
-    }
-
-    [Fact]
-    public void AppendActivity_for_unknown_task_fails()
-    {
-        var item = Given.Item();
-
-        item.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now, new TaskId("T9"))
-            .ShouldBeOfType<Outcome<Activity>.Failed>().Violations.Single().Code.ShouldBe(ViolationCode.NotFound);
-        item.PendingChanges.ShouldBeEmpty();
     }
 
     [Fact]
