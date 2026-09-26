@@ -208,11 +208,21 @@ Rollups
 Claiming (any type)
 - An item is ready when: it is in its stage's entry state with no live
   lease held by another actor; its parent (if any) is in a state the stage
-  declares (sample: task only while story `in-progress`); every
-  `depends-on` item of it and of its ancestors is in a state its own type
-  declares dependency-satisfying (F-29); every sibling dependency is in a
-  state its type declares sibling-satisfying (sample task: `in-review`,
-  `done`).
+  declares (sample: task only while story `in-progress`); and every
+  `depends-on` edge of it and of its ancestors is satisfied (F-29, F-34).
+- Given a definition, then each type declares two state lists:
+  dependency-satisfying and sibling-satisfying (sample task: `done`;
+  `in-review`, `done`).
+- Given a `depends-on` edge from item A to item B, when readiness is
+  evaluated, then: if A and B share the same parent, it is satisfied iff B
+  is in a state B's type declares sibling-satisfying; otherwise
+  (different parents, or either has none) it is satisfied iff B is in a
+  state B's type declares dependency-satisfying. No edge is tested against
+  both lists.
+- Given the sample definition, stories S and S2 `in-progress`, S's tasks
+  T1, T2 and S2's task T3, T2 and T3 otherwise ready, each `depends-on`
+  T1: when T1 is `in-review`, then T2 is ready and T3 is not (unmet reason
+  names T1 + `in-review`); when T1 is `done`, then both are ready.
 - Given an agent with no live claim, when it claims, then it is assigned
   exactly one ready item (lowest parent `priority` first, unset last, then
   child order; top-level items by own `priority`), with owner + lease
