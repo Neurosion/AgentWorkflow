@@ -1382,7 +1382,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T1**: Scaffold (`.slnx`, 5 projects, references, test
   packages, layer fitness test, stdio host). status: done (cloud, DSL
   waived). depends-on: [[AGENTWF-US-001-T0]]
-- **AGENTWF-US-001-T2**: Domain primitives. status: backlog (reopened Rev 6;
+- **AGENTWF-US-001-T2**: Domain primitives. status: done (Rev 6 rework reviewed clean; reopened Rev 6;
   f97d6e3 reviewed clean).
   - Add `ItemTypeName`, `OperationId`.
   - `ViolationCode` + `undeclared-type`, `illegal-child`,
@@ -1437,6 +1437,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `OutputKeys` consts for every wire key; `ChildIds`.
   - scope: `D/Policy/**`, `T/Domain/Policy/**`.
   - depends-on: [[AGENTWF-US-001-T4]]
+  - Review carry-over (T2 review): back `ReconcileReport` with `ValueList`
+    (value equality, null-guarded, copied) or share one report type with
+    `StoreReport` (DRY); rename/drop `ValueListTests.cs:37` misnamed test.
 - **AGENTWF-US-001-T6**: Persistence ports. status: backlog (reopened Rev 6).
   - `IWriter.SaveAsync` `expected` nullable (create); `WorkItemFields.Type`,
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
