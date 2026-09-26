@@ -1060,6 +1060,14 @@ F-45 — qa to add / amend Test Plan lines
 - [T8] nonce mismatch → `already-exists` (detection only); sweep fault ≠
   cancellation → create still succeeds, error logged; temp DELETE failure
   logged.
+- [T18] F-47: amend TP-314 → undecorated reserve on a legacy note →
+  `legacy-format`, zero writes; TP-313 legacy case → migrated family
+  (F1…F35 notes) → F36. Relabel TP-317 [T16]: `MigratingChildIdAllocator`
+  on legacy parent or embedded child → family migrated, counter on the
+  target's note; live marker → `precondition-failed`, zero creates;
+  with `expected` → migrated, then `precondition-failed`.
+- [T16] F-48: renewal PATCH before each step-2 write; renewal 412 → zero
+  further POST/MOVE/PATCH; TP-160/163 "t1" → latest chained token.
 - [T15] per T15 F-45 bullet. Drop any line expecting reconcile to flag an
   overwritten note (no nonce reconcile check).
 
@@ -1067,10 +1075,10 @@ F-45 — qa to add / amend Test Plan lines
 
 T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
 so every commit builds). T3 → T6. T8 reopen is independent.
-{T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11} → T16.
+{T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11, T18} → T16 (F-47).
 {T5, T7, T9} → T10. {T5, T9, T10, T11} → T18 → T12 ∥ T17. T10 → T13.
 {T12, T13, T17} → T14 (F-10). {T12, T13, T16, T17} → T15.
-Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T16, T18},
+Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 {T12, T13, T16, T17}.
 
 ## Test Plan
@@ -1751,11 +1759,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     Claims on legacy children route through it (F-38).
   - F-45: step 1 `migration` marker (live → reject; token-checked PATCH
     → t1; step 4 chains t1); `MigrationOptions.LeaseDuration` + validation.
+  - F-47: `MigratingChildIdAllocator` decorates `IChildIdAllocator`
+    (Id allocation › Legacy target); registered in composition.
+  - F-48: marker renewal before each step-2 write; 412 → stop.
   - scope: `I/Obsidian/Legacy/Migration/**`,
     `T/Infrastructure/Obsidian/Legacy/Migration/**`,
     `M/Composition/ObsidianMigration.cs`.
   - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T10]],
-    [[AGENTWF-US-001-T11]]
+    [[AGENTWF-US-001-T11]], [[AGENTWF-US-001-T18]]
 - **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: backlog.
   - `Submit` (single and multi-note order: reserve with t0 → create →
     commit with t1, F-45; `IOperationIdSource`, review
@@ -1772,7 +1783,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `ObsidianChildIdAllocator` (GET → children via reader → PATCH
     `next-child` ifMatch); `ChildIdReservation` retry +
     `IdAllocationOptions` + validation; DI registration.
-  - Per Technical Direction › Id allocation.
+  - Per Technical Direction › Id allocation. Legacy target →
+    `legacy-format`, zero writes (migration is T16's decorator, F-47).
   - scope: `D/Persistence/IChildIdAllocator.cs`,
     `D/Persistence/ChildIdBlock.cs`, `I/Obsidian/Ids/**`, `A/Ids/**`,
     `M/Composition/ChildIds.cs`, `T/Infrastructure/Obsidian/Ids/**`,
@@ -2014,11 +2026,17 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   four: caller write never retried; counter-only bounded jittered retry
   when caller gave no parent token; exhausted → `PreconditionFailed`, no
   child; no other retry. qa: Traceability P5 row may need the new ACs.
-- **F-47** (open, qa, design-gap, blocking T18/T12): Id allocation doesn't
+- **F-47** (resolved, qa, design-gap, blocking T18/T12): Id allocation doesn't
   say what reserving a child id does when the parent is a legacy note
   whose children are embedded (no own notes). AC H8 implies the family is
   migrated first; TP-317 pins that. Architect to state it.
+  Resolved 2026-09-26 (architect): migrate family under marker, then reserve (Id allocation › Legacy target; T16 decorator, T16 → T18; TP-317 → [T16]). BA: AC P6 "only the counter" excludes the prior migration.
 - **F-48** (open, qa, scope-question): AC P2 says a create never
   overwrites, but the documented F-45 residuals (a hand-made note at the
   target path; a migrator past its lease) still can. Needs a carve-out or
   an accepted residual.
+  Architect 2026-09-26: TD side done (Id allocation › Overwrite guarantee;
+  marker renewal, T16). BA carve-out for P2: "…the existing note is
+  unchanged, except when another writer creates the same note inside the
+  adapter's non-atomic create window (store limitation, F-9 gate);
+  detected by the create nonce when observable."
