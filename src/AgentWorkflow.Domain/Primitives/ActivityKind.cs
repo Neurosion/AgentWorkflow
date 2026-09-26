@@ -1,6 +1,6 @@
 namespace AgentWorkflow.Domain.Primitives;
 
-public sealed record ActivityKind : NonBlankString
+public sealed record ActivityKind : KindValue
 {
     public static readonly ActivityKind ReviewPass = new("review-pass");
     public static readonly ActivityKind TestRun = new("test-run");
@@ -11,7 +11,7 @@ public sealed record ActivityKind : NonBlankString
 
     public ActivityKind(string value) : base(value) { }
 
-    public bool IsCustom => !WellKnown.Contains(this);
+    private protected override IEnumerable<KindValue> Known => WellKnown;
 
     public static Outcome<ActivityKind> Create(string? value) => Create(value, v => new ActivityKind(v));
 }
