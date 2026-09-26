@@ -1136,7 +1136,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 
 - Format: `TP-NN [task] check`. Tests live in the task's `T/...` scope.
   Ids grouped per task; Rev 6 additions use 150+ blocks, F-45 additions
-  310+ (gaps intended).
+  310+, T19 340+ (gaps intended).
 - UC-n = nth use case above. AC ids = group letter + position: Q query,
   E enforcement, H types/hierarchy, R rollups, C claiming, F review
   feedback, G flags, D decisions, S file scope, V derived, P persistence,
@@ -1175,8 +1175,8 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | UC-16 allowed child types | TP-50, TP-214, TP-216, TP-235, TP-237 |
 | UC-17 gate rollups | TP-39, TP-58, TP-177, TP-223, TP-230, TP-236, TP-245 |
 | UC-18 advance rollups | TP-59, TP-178–TP-180, TP-231, TP-302 |
-| UC-19 findings as child items | TP-175, TP-184, TP-238, TP-300 |
-| UC-20 feedback mode per review stage | TP-176, TP-216, TP-238, TP-301 |
+| UC-19 findings as child items | TP-175, TP-184, TP-238, TP-248, TP-300 |
+| UC-20 feedback mode per review stage | TP-176, TP-216, TP-238, TP-248, TP-301 |
 | UC-21 flag as child item | TP-112, TP-183, TP-263, TP-290, TP-291, TP-330 |
 | UC-22 parent sections in context | TP-81, TP-89, TP-262 |
 
@@ -1200,13 +1200,13 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | H1 per-type states/initial/transitions; one park per staged type; foreign state/type fails load | TP-23, TP-210–TP-212 |
 | H2 exactly one declared type, else blocking | TP-79, TP-243, TP-273 |
 | H3 disallowed parent→child create rejected, nothing written | TP-214, TP-237 |
-| H4 ≤ 1 parent, acyclic; persisted break blocking | TP-201, TP-235, TP-89 |
+| H4 ≤ 1 parent, acyclic; persisted break blocking | TP-201, TP-235, TP-247, TP-79, TP-89 |
 | H5 child owns state/lease/records; parent + siblings unchanged | TP-110, TP-113, TP-184, TP-186, TP-244 |
 | H6 concurrent claims/submits on typed sibling children both succeed | TP-149, TP-186, TP-292 |
 | H7 legacy siblings concurrent → one migrates + succeeds, other `precondition-failed`, retry succeeds (F-38) | TP-160, TP-307, TP-321 |
 | H8 write to legacy embedded child → family migrated first, lands on child's note | TP-99, TP-164, TP-296, TP-304, TP-317 |
 | H9 stage creates only declared child types; update only own, initial | TP-237, TP-174 |
-| H10 missing parent / disallowed pair on read → blocking | TP-235 |
+| H10 missing parent / disallowed pair on read → blocking | TP-235, TP-79 |
 | R1 gate reject names each child id + state | TP-39, TP-177 |
 | R2 sample story → done blocked by unfinished task / non-terminal finding | TP-58, TP-245, TP-302 |
 | R3 direct children only; no rule → never gated | TP-230 |
@@ -1214,7 +1214,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | R5 advance fail → child stands, parent `unfired-rollup` | TP-179, TP-236 |
 | R6 persisted gate break → reconcile naming rule + child | TP-236 |
 | R7 rule with undeclared type/state/trigger or disallowed pair → load fails | TP-218, TP-219, TP-223 |
-| C1 readiness (stage state, lease, parent state, own + ancestor deps) | TP-37, TP-38, TP-234, TP-293 |
+| C1 readiness (stage state, lease, parent state, own + ancestor deps) | TP-37, TP-41, TP-38, TP-234, TP-293 |
 | C2 per-type dependency- and sibling-satisfying lists | TP-213, TP-59 |
 | C3 sibling vs non-sibling edge, never both lists | TP-232 |
 | C4 S/T1/T2/T3 example | TP-233, TP-293 |
@@ -1228,7 +1228,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | C12 live claim = claimed item for scope | TP-123, TP-127 |
 | C13 sample task `in-review → done` via own review stage | TP-59 |
 | F1 feedback mode declared, default `child-items`, bad finding type fails load | TP-216 |
-| F2 `findings`/`clean` mismatch → `schema-invalid` | TP-238 |
+| F2 `findings`/`clean` mismatch → `schema-invalid` | TP-238, TP-248 |
 | F3 `child-items`: N finding children + activity, one operation | TP-175, TP-238, TP-300 |
 | F4 one finding moves, siblings + activity unchanged | TP-184, TP-300 |
 | F5 `activity-records`: records, no children, unresolved until resolving stage | TP-176, TP-239, TP-301 |
@@ -1279,6 +1279,8 @@ Decisions without an AC
 | F-47 legacy target: migrate family, then reserve (T16 decorator) | TP-313, TP-314, TP-317 |
 | F-48 stale migrator stopped by marker renewal | TP-163, TP-322, TP-333 |
 | T8 sweep cap, permanent temp DELETE | TP-327 |
+| T5 decisions (`CheckReadiness`, gated `PermittedTriggers`, multi-parent contract, finding shapes) | TP-06, TP-37, TP-41, TP-51, TP-79, TP-89, TP-235, TP-247, TP-248 |
+| T19 one report type | TP-340 |
 | F-27 review notes | TP-09, TP-78, TP-182, TP-260, TP-290, TP-295 |
 
 ### Test cases
@@ -1289,7 +1291,7 @@ T2 — primitives
 - [x] TP-03 [T2] `Lease` live iff `now < expires`: `now == expires` expired, `expires − 1 tick` live.
 - [x] TP-04 [T2] `FileScope` accepts repo-relative globs; rejects empty glob, rooted (`/x`, `C:\x`), and `..`-containing globs; empty list allowed (policy fails closed).
 - [x] TP-05 [T2] `ActivityKind`/`ActivityOutcome`/`RelationKind`/`ViolationCode`: well-known strings round-trip; unknown → `Custom`, no throw.
-- [x] TP-06 [T2] New codes (`undeclared-type`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`, `uncommitted-child`, `legacy-format`, `legacy-unparseable`, `migration-incomplete`, `malformed-note`, `already-exists`) round-trip and are in `WellKnown`; `ItemTypeName`, `OperationId` follow TP-02.
+- [x] TP-06 [T2/T5] New codes (`undeclared-type`, `not-ready`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `unfired-rollup`, `uncommitted-child`, `legacy-format`, `legacy-unparseable`, `migration-incomplete`, `malformed-note`, `already-exists`) round-trip and are in `WellKnown`; `ItemTypeName`, `OperationId` follow TP-02.
 - [x] TP-07 [T2] `ValueList<T>` (Primitives): order-sensitive equality + matching hash; `FileScope` and `Outcome` equality give the same results as before the move.
 - [x] TP-08 [T2] `Versioned<T>` carries value, token, `StoreReport` (default empty, never null); `ReconcileReport` behaves as before its move.
 - [x] TP-09 [T2] `Outcome.Combine` with a null element → `ArgumentNullException`; `NonBlankString` ctor `private protected` (reflection); every kind VO answers `IsCustom` identically for the same value.
@@ -1336,38 +1338,40 @@ T4 — `WorkflowDefinition` (type registry)
 - [x] TP-224 [T4] Stageless type: no park required, no synthesized `ask`, not claimable; derived rule `State` optional, when set must be the item type's.
 
 T5 — policy
-- [ ] TP-30 [T5] `Evaluate` with wrong role + foreign live lease + 2 failing guards + gate miss → all 5 violations.
-- [ ] TP-31 [T5] `when` picks clean vs findings target; both match → `ambiguous-transition`; none → `illegal-transition`.
-- [ ] TP-32 [T5] Trigger not declared from current state of the item's type → `illegal-transition`.
-- [ ] TP-33 [T5] Lease check: foreign live → `lease-held`; own expired → pass; no lease / foreign expired → `lease-held`.
-- [ ] TP-34 [T5] `ReturnToOrigin` = `from` of the transition into the type's own park; from a story stage and from a task stage.
-- [ ] TP-35 [T5] `Reconcile`: state not in its type; last `to` ≠ state; illegal `from → to`; chain break `records[i].From ≠ records[i-1].To`; clean → empty; returns only, records no change.
-- [ ] TP-36 [T5] `Derive` (sample-shaped): in-review + latest review-pass clean + no non-terminal finding child → `reviewed`; finding `open`, `fixed` or parked, or latest review-pass `findings` unresolved → `needs-revision`; all findings `verified`/`wont-fix` and activity resolved → neither; other state → no `reviewed`; older activity of the kind ignored.
-- [ ] TP-37 [T5] `Readiness` one case per rule: not in stage state; foreign live lease; parent state ∉ `ParentStates`; own dep unmet; missing dep id; unflagged terminal dep (`obsolete`) → `dependency-unmet` naming the state; blocking reconcile on the item; all failures returned with dep id + state, parent state, or lease holder.
-- [ ] TP-38 [T5] Foreign expired lease → ready; own expired lease → ready for self.
-- [ ] TP-39 [T5] Gates `all-in`/`any-in`/`none-in`: pass; one and several offenders → one `rollup-blocked` each (target = child id, message = child state + rule); `Min: 1` with 0 children → one `rollup-blocked` naming `Min`; `Min: 0` with 0 children passes.
-- [ ] TP-40 [T5] `SectionsPresent`/`FieldsPresent`: missing, empty, whitespace-only → fail.
-- [ ] TP-41 [T5] `PermittedTriggers` = triggers `Evaluate` would accept (sans output) from the item's own type; `ask` only for the lease holder in a stage state; no `answer` for agents; no `rollup`-only trigger for agents.
-- [ ] TP-42 [T5] `OutputApplier`: `sections` → `ReplaceSection`; `activities` → `AppendActivity`; `relations` → `SetRelations` for that kind only; `children` → `SubmitPlan.NewChildren`/`UpdatedChildren`. Undeclared part or disallowed kind → `schema-invalid`; all violations accumulated; zero effects on failure.
-- [ ] TP-43 [T5] `Reconcile` severity: blocking list holds `undeclared-type`, `undeclared-state`, `unreachable-state`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `uncommitted-child`, park/decision mismatch both ways; warnings hold `untracked-history`, `malformed-lease`, `unfired-rollup`, store warnings from `StoreReport`. Empty history at `initial` → clean; elsewhere → `untracked-history` only.
-- [ ] TP-44 [T5] `Evaluate(ask)` on any type: needs own lease on that item; own expired unstolen passes; none/foreign → `lease-held`; parked or terminal → `illegal-transition`.
-- [ ] TP-230 [T5] Gates count direct committed children only: blocking grandchild ignored; uncommitted child (origin op on no parent record) ignored; type with no rule never gated.
-- [ ] TP-231 [T5] `EvaluateAdvance`: fires only with ≥ 1 child of the type and all in `States`; 0 children, one outside, or parent in a state the trigger doesn't leave → null; foreign live parent lease ignored; parent gate/guard miss → null.
-- [ ] TP-232 [T5] F-34 matrix: same-parent dep at a sibling-only state (`in-review`) → met; different-parent dep at it → unmet naming dep + `in-review`; both at `done` → met; both top-level (no parent) → non-sibling rule; sibling dep at a state that only satisfies dependencies (custom def) → unmet.
-- [ ] TP-233 [T5] AC C4 example: S, S2 `in-progress`; T1, T2 under S; T3 under S2; T2, T3 `depends-on` T1. T1 `in-review` → T2 ready, T3 not (names T1 + `in-review`); T1 `done` → both ready.
-- [ ] TP-234 [T5] Ancestor deps: parent's and grandparent's unmet `depends-on` each block the child, naming the dep.
-- [ ] TP-235 [T5] Reconcile hierarchy: parent missing, pair not allowed, > 1 parent value → `illegal-child`; self-parent, ancestor revisit, depth > `MaxDepth` → `hierarchy-cycle`; depth == `MaxDepth` → clean.
-- [ ] TP-236 [T5] Reconcile rollups: persisted parent state breaking a gate → `rollup-blocked` naming rule + child; advance condition holding while parent is in a trigger-leaving state → `unfired-rollup` naming the rule; child with uncommitted origin → `uncommitted-child` on the child.
-- [ ] TP-237 [T5] Applier children: no/unknown id → `ChildDraft` (no id; type, initial state, given scope/deps/sections); `Materialize(id)` sets id, parent = item, `Origin(op, stage)`; known id with this stage's origin in initial state → update; other stage's child or past initial → `rejected`; type not in `Output.Children` → `schema-invalid`.
-- [ ] TP-238 [T5] Review output: `findings` with 0 findings or `clean` with ≥ 1 → `schema-invalid`; `ChildItems` → review activity + N finding children in the finding type's initial state; `ActivityRecords` → activity with N `FindingRecord`s, 0 children.
-- [ ] TP-239 [T5] Stage with `resolves: [kind]` resolves the item's unresolved activity of that kind; other kinds untouched; `activity-records` findings keep `needs-revision` until then.
-- [ ] TP-240 [T5] `ChildIds.Start` = max(counter, max existing n + 1), existing = committed, uncommitted and legacy; counter below existing → existing wins; counter above (gap) → counter, gap never reused; no counter, no children → 1; other suffixes ignored; `-T10` counted numerically after `-T9`. `Format` → `<parent>-<suffix><n>`.
-- [ ] TP-241 [T5] Every wire key is an `OutputKeys` const; unknown top-level output key → `schema-invalid`.
-- [ ] TP-242 [T5] Derived `Children` condition with `all-in`/`any-in`/`none-in` over 0, 1, many children; same-name rules OR'd.
-- [ ] TP-243 [T5] Undeclared item type → every policy entry point returns `undeclared-type`; a state valid only for another type (task-only status on a story) → `undeclared-state`.
-- [ ] TP-244 [T5] A child's `SubmitPlan` never contains its parent or siblings; child `Evaluate` ignores the parent's lease.
-- [ ] TP-245 [T5] Selectors resolve per child type: story → `done` blocked by a `fixed` and by a parked finding (each named); F-33 gate passes with task `obsolete` + finding `wont-fix`, blocked by task `in-review`; advance `{class: satisfies-dependencies}` fires only when all tasks `done`.
-- [ ] TP-246 [T5] Stageless type (flag): `Evaluate` checks role only, no lease; wrong role → `role-denied`; never a `Readiness` candidate.
+- [x] TP-30 [T5] `Evaluate` with wrong role + foreign live lease + 2 failing guards + gate miss → all 5 violations.
+- [x] TP-31 [T5] `when` picks clean vs findings target; both match → `ambiguous-transition`; none → `illegal-transition`.
+- [x] TP-32 [T5] Trigger not declared from current state of the item's type → `illegal-transition`.
+- [x] TP-33 [T5] Lease check: foreign live → `lease-held`; own expired → pass; no lease / foreign expired → `lease-held`.
+- [x] TP-34 [T5] `ReturnToOrigin` = `from` of the transition into the type's own park; from a story stage and from a task stage.
+- [x] TP-35 [T5] `Reconcile`: state not in its type; last `to` ≠ state; illegal `from → to`; chain break `records[i].From ≠ records[i-1].To`; clean → empty; returns only, records no change.
+- [x] TP-36 [T5] `Derive` (sample-shaped): in-review + latest review-pass clean + no non-terminal finding child → `reviewed`; finding `open`, `fixed` or parked, or latest review-pass `findings` unresolved → `needs-revision`; all findings `verified`/`wont-fix` and activity resolved → neither; other state → no `reviewed`; older activity of the kind ignored.
+- [x] TP-37 [T5] `WorkflowPolicy.CheckReadiness` one case per rule: wrong state, wrong stage, parent state ∉ `ParentStates`, missing parent → `not-ready`; foreign live lease; own dep unmet; missing dep id; unflagged terminal dep (`obsolete`) → `dependency-unmet` naming the state; blocking reconcile on the item; all failures returned with dep id + state, parent state, or lease holder.
+- [x] TP-38 [T5] Foreign expired lease → ready; own expired lease → ready for self.
+- [x] TP-39 [T5] Gates `all-in`/`any-in`/`none-in`: pass; one and several offenders → one `rollup-blocked` each (target = child id, message = child state + rule); `Min: 1` with 0 children → one `rollup-blocked` naming `Min`; `Min: 0` with 0 children passes.
+- [x] TP-40 [T5] `SectionsPresent`/`FieldsPresent`: missing, empty, whitespace-only → fail.
+- [x] TP-41 [T5] `PermittedTriggers(ItemContext)` = triggers `Evaluate` would accept (sans output) from the item's own type, gates applied (target never depends on output): gated transition without `when` whose gate fails → not listed, passes → listed; `ask` only for the lease holder in a stage state; no `answer` for agents; no `rollup`-only trigger for agents.
+- [x] TP-42 [T5] `OutputApplier`: `sections` → `ReplaceSection`; `activities` → `AppendActivity`; `relations` → `SetRelations` for that kind only; `children` → `SubmitPlan.NewChildren`/`UpdatedChildren`. Undeclared part or disallowed kind → `schema-invalid`; all violations accumulated; zero effects on failure.
+- [x] TP-43 [T5] `Reconcile` severity: blocking list holds `undeclared-type`, `undeclared-state`, `unreachable-state`, `illegal-child`, `hierarchy-cycle`, `rollup-blocked`, `uncommitted-child`, park/decision mismatch both ways; warnings hold `untracked-history`, `malformed-lease`, `unfired-rollup`, store warnings from `StoreReport`. Empty history at `initial` → clean; elsewhere → `untracked-history` only.
+- [x] TP-44 [T5] `Evaluate(ask)` on any type: needs own lease on that item; own expired unstolen passes; none/foreign → `lease-held`; parked or terminal → `illegal-transition`.
+- [x] TP-230 [T5] Gates count direct committed children only: blocking grandchild ignored; uncommitted child (origin op on no parent record) ignored; type with no rule never gated.
+- [x] TP-231 [T5] `EvaluateAdvance`: fires only with ≥ 1 child of the type and all in `States`; 0 children, one outside, or parent in a state the trigger doesn't leave → null; foreign live parent lease ignored; parent gate/guard miss → null.
+- [x] TP-232 [T5] F-34 matrix: same-parent dep at a sibling-only state (`in-review`) → met; different-parent dep at it → unmet naming dep + `in-review`; both at `done` → met; both top-level (no parent) → non-sibling rule; sibling dep at a state that only satisfies dependencies (custom def) → unmet.
+- [x] TP-233 [T5] AC C4 example: S, S2 `in-progress`; T1, T2 under S; T3 under S2; T2, T3 `depends-on` T1. T1 `in-review` → T2 ready, T3 not (names T1 + `in-review`); T1 `done` → both ready.
+- [x] TP-234 [T5] Ancestor deps: parent's and grandparent's unmet `depends-on` each block the child, naming the dep.
+- [x] TP-235 [T5] Reconcile hierarchy: parent missing, pair not allowed, > 1 parent value (`Parent` + extra `parent` relation(s) in the `ItemContext`) → `illegal-child`; self-parent, ancestor revisit, depth > `MaxDepth` → `hierarchy-cycle`; depth == `MaxDepth` → clean.
+- [x] TP-236 [T5] Reconcile rollups: persisted parent state breaking a gate → `rollup-blocked` naming rule + child; advance condition holding while parent is in a trigger-leaving state → `unfired-rollup` naming the rule; child with uncommitted origin → `uncommitted-child` on the child.
+- [x] TP-237 [T5] Applier children: no/unknown id → `ChildDraft` (no id; type, initial state, given scope/deps/sections); `Materialize(id)` sets id, parent = item, `Origin(op, stage)`; known id with this stage's origin in initial state → update; other stage's child or past initial → `rejected`; type not in `Output.Children` → `schema-invalid`.
+- [x] TP-238 [T5] Review output: `findings` with 0 findings or `clean` with ≥ 1 → `schema-invalid`; `ChildItems` → review activity + N finding children in the finding type's initial state; `ActivityRecords` → activity with N `FindingRecord`s, 0 children.
+- [x] TP-239 [T5] Stage with `resolves: [kind]` resolves the item's unresolved activity of that kind; other kinds untouched; `activity-records` findings keep `needs-revision` until then.
+- [x] TP-240 [T5] `ChildIds.Start` = max(counter, max existing n + 1), existing = committed, uncommitted and legacy; counter below existing → existing wins; counter above (gap) → counter, gap never reused; no counter, no children → 1; other suffixes ignored; `-T10` counted numerically after `-T9`. `Format` → `<parent>-<suffix><n>`.
+- [x] TP-241 [T5] Every wire key is an `OutputKeys` const; unknown top-level output key → `schema-invalid`.
+- [x] TP-242 [T5] Derived `Children` condition with `all-in`/`any-in`/`none-in` over 0, 1, many children; same-name rules OR'd.
+- [x] TP-243 [T5] Undeclared item type → every policy entry point returns `undeclared-type`; a state valid only for another type (task-only status on a story) → `undeclared-state`.
+- [x] TP-244 [T5] A child's `SubmitPlan` never contains its parent or siblings; child `Evaluate` ignores the parent's lease.
+- [x] TP-245 [T5] Selectors resolve per child type: story → `done` blocked by a `fixed` and by a parked finding (each named); F-33 gate passes with task `obsolete` + finding `wont-fix`, blocked by task `in-review`; advance `{class: satisfies-dependencies}` fires only when all tasks `done`.
+- [x] TP-246 [T5] Stageless type (flag): `Evaluate` checks role only, no lease; wrong role → `role-denied`; never a `Readiness` candidate.
+- [ ] TP-247 [T5] `ItemContext.Parent` = `Ancestors[0]`, null when empty; reconcile warnings include `ctx.StoreReport`; `HierarchyOptions.Default.MaxDepth` = 8, `MaxDepth` < 1 rejected.
+- [ ] TP-248 [T5] Review finding shape per mode: `ChildItems` entry with `id` → `schema-invalid`; `ActivityRecords` entry missing `title` or `text` → `schema-invalid` (target `findings[i].<key>`).
 
 T6 — ports
 - [x] TP-45 [T6] `IsSatisfiedBy` per node, nested And/Or/Not; empty And = true, empty Or = false.
@@ -1425,7 +1429,7 @@ T9 — reader
 - [ ] TP-76 [T9] `lease` missing owner, missing expiry, or bad timestamp → no lease + `malformed-lease` warning; well-formed lease read as-is (hand edits undetectable, pinned).
 - [ ] TP-77 [T9] `child` relation derived from children's `parent`, never read from the note; `priority` missing or non-integer → null, no violation.
 - [ ] TP-78 [T9] Version GET before note GET; `SearchHit.Filename` re-validated by the id guard (`../x`, `a/b` dropped); hits not directly in `NotesFolder` incl. `TempFolder` (also under root `""`) dropped from query and get.
-- [ ] TP-79 [T9] Unknown `type` value read verbatim (policy flags `undeclared-type`); `parent` as list/object/number → surfaced for `illegal-child`, never first-element.
+- [ ] TP-79 [T9] Unknown `type` value read verbatim (policy flags `undeclared-type`); `parent` as list/object/number → surfaced for `illegal-child`; 2+ parent values → `Parent` = first, each extra a `parent` relation (not dropped), reconcile `illegal-child` (TP-235).
 - [ ] TP-273 [T9] Legacy = no `type`: type from first matching `TypeByIdPattern`; no match → `undeclared-type` blocking; parent carries `legacy-format` warning.
 - [ ] TP-274 [T9] `## Tasks` bullets → `TaskType` children with parent, title, status, `depends-on`, scope; whole bullet kept as `## Description`; `untracked-history`. Golden: this note at 3a61955 → T0–T17 (18 children).
 - [ ] TP-275 [T9] `## Flags` bullets (with/without `task`, multi-line) → flag children `<parent>-F<N>`. Golden: every flag id in this note at 3a61955 (F-1…F-35, F-4 absent).
@@ -1447,7 +1451,7 @@ T10 — read path
 - [ ] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
 - [ ] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
 - [ ] TP-88 [T10] Missing/unknown `--role`, `--role rollup`, or missing `--actor` → startup fails, no tools served.
-- [ ] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth`, direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
+- [ ] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth` (bound from config, default 8, validated at startup), direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
 - [ ] TP-283 [T10] Query by parent → direct children with type (typed and legacy-embedded), no grandchildren.
 
 T11 — writer
@@ -1580,6 +1584,9 @@ T18 — child id allocation
 - [ ] TP-314 [T18] Reserve writes only `next-child`: zero POST/MOVE/DELETE; state, lease, sections unchanged. Undecorated reserve on a legacy note → `legacy-format`, zero writes (F-47).
 - [ ] TP-315 [T18] Concurrent reserves on one parent (fake handler, no token, 100 iterations) → disjoint blocks, none lost.
 - [ ] TP-316 [T18] Malformed `next-child` (non-object, non-integer, negative) → start still > every existing child n; bounded failure, never unhandled exception. Composition resolves `IChildIdAllocator` + `ChildIdReservation` with bound options.
+
+T19 — report unification
+- [ ] TP-340 [T19] One report type: `Versioned<T>.StoreReport` and `Reconcile` output share it; TP-08, TP-43 still pass.
 
 ### Non-functional goals
 
