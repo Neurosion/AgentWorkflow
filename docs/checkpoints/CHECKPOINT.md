@@ -1,30 +1,29 @@
-# Checkpoint — AGENTWF-US-001 (2026-09-26)
+# Checkpoint — AGENTWF-US-001 (2026-09-26, late)
 
-Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2353 tests green at 59c178c.
+Branch `claude/festive-ptolemy-51hj1j`. Build clean, 2475 tests green at 9d4302f.
 
-## Item state
+## State
 
-- Item `status: test-planned` (Rev 6: typed items + hierarchy).
-- Done: T0, T1, T2, T3, T4, T5, T6, T8.
-- In progress (lost with session; restart from here):
-  - T5 done (890da2c, reviewed clean).
-  - T9 merged incl. review fixes (eef6905, f1a3247, 0569b64); final re-review pending.
-  - T7 merged incl. review fixes (a163d23); re-review pending; F-52 guard
-    exemption for obsolete/cancelled still to implement; F-51 review
-    children to design.
-  - Spec synced (7fc12bd): TD, T5/T9/T10 entries updated; new task T19
-    (unify `ReconcileReport`/`StoreReport`, after T9). qa still to apply
-    the Test Plan amend list (TP-06/37/41/235/89 + new lines) noted by the
-    architect.
-- Next: see spec › Delivery order (M1 read-only → M2 writes → M3 pipeline;
-  Mermaid export, T19, T16 legacy migration + F-49 deferred to end).
-- Open gates: F-9 (live plugin: MOVE atomicity/rename-onto-existing,
-  `permanent` DELETE, object replace, dot folders), F-10 (per-subagent MCP
-  scoping).
+- **M1 (read-only server) built:** T10 merged (9e0803e); server starts, per-role tool
+  lists, 5 read tools. Setup: `docs/running.md`.
+- Done: T0–T6, T8, T9. T7 merged (loader + review fixes a163d23).
+- In flight when session ended (re-run if no result landed):
+  - **T10 code+security review** of 9e0803e. Orchestrator notes: read tools for all
+    roles accepted; consider `store-unavailable` instead of `internal-error` when the
+    vault is unreachable; check hosted-service load race.
+  - **T7 dev**: F-52 (no output-schema guard on obsolete/cancelled, any role) + F-51
+    sample review children (config only; TP-50, 58, 262, 350–356). Then T7 re-review.
+- Next (M2): T18 id allocator → T11 writer (F-9 live check, local) → T12 ∥ T17.
+  Architect first: F-56 generic transition effects (supersedes F-55), F-50 assignee.
+- M3: T13, T14 (F-10), T15. Deferred to end: Mermaid export, describe_position /
+  workflow_summary, T19, T16 legacy migration + F-49.
+- Open gates: F-9 (live plugin), F-10 (per-subagent MCP scoping).
 
-## Process notes
+## Process
 
-- Roles run as subagents per `.agents/*.md`; work item file is the vault
-  stand-in; dev in isolated worktrees, orchestrator merges + reviews.
-- Cloud setup: `apt-get install dotnet-sdk-10.0`; xunit v3 templates via
-  downloaded nupkg if `dotnet new install` fails.
+- Roles = subagents per `.agents/*.md`; work item file = vault stand-in; dev in
+  worktrees, orchestrator merges, every task gets code review (+security where
+  input/IO is involved).
+- User preferences: working system first, gold plating last; data-driven workflow
+  behavior (no hardcoded review/process logic); decide technical calls, ask product ones.
+- Cloud setup: `apt-get install dotnet-sdk-10.0`; xunit v3 templates via nupkg.
