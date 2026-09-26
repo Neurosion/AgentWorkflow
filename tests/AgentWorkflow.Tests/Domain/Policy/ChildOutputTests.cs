@@ -179,6 +179,17 @@ public class ChildOutputTests
         Value(plan.NewChildren[0].Materialize(new WorkItemId("S-R1"))).Origin.ShouldBe(new Origin(Op, InReview));
     }
 
+    // TP-248
+    [Fact]
+    public void Child_items_finding_with_id_is_schema_invalid()
+    {
+        var story = StoryItem(InReview);
+
+        Pairs(Failures(Apply(Ctx(story), InReview, """{"outcome": "findings", "findings": [{"id": "S-R1", "title": "Leak"}]}""")))
+            .ShouldBe([(ViolationCode.SchemaInvalid, "findings[0].id")]);
+        story.PendingChanges.ShouldBeEmpty();
+    }
+
     [Fact]
     public void Clean_review_appends_the_activity_only()
     {
