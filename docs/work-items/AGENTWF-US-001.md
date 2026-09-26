@@ -1397,7 +1397,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `D/Primitives/**`, `D/Policy/ReconcileReport.cs`,
     `D/WorkItems/ValueList.cs`, `T/Domain/Primitives/**`.
   - depends-on: [[AGENTWF-US-001-T1]]
-- **AGENTWF-US-001-T3**: `WorkItem` aggregate. status: in-review (reopened
+- **AGENTWF-US-001-T3**: `WorkItem` aggregate. status: done (Rev 6 rework + relation guard fix reviewed clean) (reopened
   Rev 6; additive only, deletions are in T4).
   - `Type`, `Parent`, `Scope`, `Origin`; `WorkItem.Create` + `Created`
     change; `Release`, `Retitle`, `SetScope`; `TransitionRecord.Op`;
