@@ -618,7 +618,7 @@ Load invariants (`Create` returns all at once)
   NewChildren, UpdatedChildren)`; validates everything first, zero effects
   on failure.
   - `children: {<type>: [{id?, title, scope?, depends-on?, sections?}]}`:
-    no/unknown id → new child (id from `ChildIds`); known id → update only
+    no/unknown id → new `ChildDraft` (id reserved later); known id → update only
     if its `Origin.Stage` is this stage and it's in its type's initial
     state, else `rejected`. Type not in `Output.Children` →
     `schema-invalid`.
@@ -630,36 +630,46 @@ Load invariants (`Create` returns all at once)
     `findings`, `kind`, `note`, `id`, `title`, `scope`, `depends-on`,
     `sections`) are consts in one `OutputKeys` (T5 review).
 - `Derive(def, ctx)`: evaluates rule conditions incl. children.
-- `ChildIds.Next(parent, suffix, existing) → <parent>-<suffix><n>`, n =
-  max existing + 1 (committed, uncommitted and legacy); never reused.
+- `ChildIds.Start(suffix, counter?, existing) → n` = max(counter ?? 1,
+  max existing n + 1) over committed, uncommitted, legacy children;
+  `ChildIds.Format(parent, suffix, n) → <parent>-<suffix><n>`. Used by
+  the allocator (Id allocation); never reused.
+- Applier emits new children as `ChildDraft` (no id); `Materialize(id)` →
+  `WorkItem.Create(..)` once ids are reserved.
 - Guards: `sections-present`, `fields-present` kept; `all-tasks-at`
   deleted (gates + advances replace it).
 
 ### Operations (Application)
 
-Single note (claim, ask, answer, raise_flag, submit without children): one
-read → policy → one save, as Rev 5.
+Single note (claim, ask, answer, submit without children): one read →
+policy → one save, as Rev 5.
 
 Several notes (submit creating/updating children; rollups):
-1. Read item + `ItemContext` (item token t0); policy + applier → plan;
-   `OperationId` from `IOperationIdSource` (injected; deterministic in
-   tests).
-2. Save new children (`expected: null` = create-if-absent) and updated
-   children (their own tokens), each carrying `Origin(op, stage)`.
-3. Save the item with t0: state, sections, activities and the record with
-   `op` = commit. 412 → new children stay uncommitted: blocking on
-   themselves, ignored by gates, ids never reused; the result lists them.
-4. After commit: re-read the item's parent and siblings, `EvaluateAdvance`,
+1. Read item + `ItemContext` (item token t0); policy + applier → plan
+   (new children as id-less drafts); `OperationId` from
+   `IOperationIdSource` (injected; deterministic in tests).
+2. New children only: reserve ids on the item (Id allocation) with
+   `expected: t0` → t1. 412 → `precondition-failed`, nothing written, no
+   retry (the plan is stale).
+3. Save new children (`expected: null` = create-if-absent) and updated
+   children (their own tokens), each carrying `Origin(op, stage)`. Create
+   fails → item not saved; reserved numbers stay gaps.
+4. Save the item with t1 (else t0): state, sections, activities and the
+   record with `op` = commit. 412 → new children stay uncommitted: blocking
+   on themselves, ignored by gates, ids never reused; the result lists them.
+5. After commit: re-read the item's parent and siblings, `EvaluateAdvance`,
    save the parent with its fresh token. 412 or rejection → the child write
    stands; the parent's reconcile shows `unfired-rollup`.
 - Re-reading after commit means the later of two concurrent sibling
   commits sees both, so a race can't lose the fire; a double fire loses on
   the parent token.
-- Not atomic across notes (BA constraint); no auto-retry anywhere.
+- Not atomic across notes (BA constraint); no auto-retry anywhere except
+  token-less id reservation (F-45).
 
-`raise_flag(item, category, text)`: read children ids → `ChildIds` →
-create the flag child (no `Origin`; self-committed). The item isn't
-written. Id collision → `precondition-failed`.
+`raise_flag(item, category, text)`: reserve one flag-suffix id on the item
+(`expected: null`, retried) → create the flag child (no `Origin`;
+self-committed). The item's only write is `next-child`; state and lease
+unchanged (AC Flags 1). Create collision → `precondition-failed`.
 
 `claim_next(role)` (role = session role, else `role-denied`):
 1. Held: query `owner == actor` → an item in a stage state of the role →
@@ -699,6 +709,53 @@ public interface IWriter<TId, TAggregate>
   `not-supported`. Use cases walk parents by `GetAsync` up to `MaxDepth`
   and count children in memory.
 
+### Id allocation (F-45)
+
+Plugin MOVE is check-then-rename: two creates of one path can both land,
+the later overwriting the earlier. Prevention = no two creates ever target
+one path; ids are reserved on the parent first.
+
+```csharp
+// D/Persistence. expected set → one attempt, stale → precondition-failed;
+// null → adapter reads the current token.
+public interface IChildIdAllocator
+{
+    Task<Outcome<ChildIdBlock>> ReserveAsync(WorkItemId parent,
+        IReadOnlyDictionary<string, int> countBySuffix, ConcurrencyToken? expected, CancellationToken ct);
+}
+public sealed record ChildIdBlock(IReadOnlyDictionary<string, int> FirstBySuffix, ConcurrencyToken ParentToken);
+```
+
+- Counter: parent frontmatter `next-child: {<suffix>: <n>}` = next
+  unreserved number per `id-suffix` (e.g. `{T: 18, F: 46}`). Per suffix,
+  so legacy `-T`/`-F` numbering continues unchanged.
+- Initial / every reserve: start = `ChildIds.Start` = max(counter, max
+  existing child n + 1), existing = `ChildOf(parent)` ∪ legacy embedded
+  (T9 reader). Covers new parents (→ 1), legacy parents (no counter) and
+  hand-created children; no seeding pass.
+- Obsidian adapter: GET version + note → query children → one PATCH
+  `replace` `next-child` (whole object) with `ifMatch`. Block = `[start,
+  start + count)`. Writes the counter only; legacy notes stay legacy.
+- Retry (`A/Ids/ChildIdReservation`): only when `expected` is null
+  (`raise_flag`). 412 → re-read + retry; `IdAllocationOptions.MaxAttempts`
+  (default 5), full-jitter backoff `BaseDelay` 50 ms ×2 per attempt, cap
+  `MaxDelay` 1 s; `TimeProvider` + injected `Random`. Exhausted →
+  `precondition-failed` naming parent + attempts. Validation: attempts
+  ≥ 1, 0 < base ≤ max.
+- With `expected` (submit): single attempt; its new token is the commit
+  token (F-9 chaining).
+- Order: reserve (parent PATCH) → create (temp POST + MOVE) → rest.
+  Create fails after reserve → numbers are gaps, never reused; the counter
+  bump carries no workflow meaning (not a commit marker, not a record).
+- Cost (accepted with F-45): every child create bumps the parent token, so
+  a concurrent parent save (its claim/submit) fails `precondition-failed`.
+- Root items: the server never creates them (no create tool, no AC). Ids
+  come from whoever creates the note (human / BA tooling). A future
+  root-create tool needs its own allocator (e.g. a per-project counter
+  note) — design then.
+- Residual: a create outside the allocator (hand-made note, migrator past
+  its lease) can still collide; the create nonce detects some of those.
+
 ### Obsidian layout
 
 - One note per item, flat in `NotesFolder`, `<id>.md`. Id → path mapping
@@ -710,7 +767,9 @@ public interface IWriter<TId, TAggregate>
   {owner, expires}`, `priority`, `scope: [globs]`, `origin: {op, stage}`,
   one `"[[id]]"` list per stored relation kind, `activities: [{kind,
   outcome, note, actor, at, resolved-at, findings}]`, `transitions:
-  [{from, to, role, actor, at, op}]`, `decisions: [..]`, `tags`.
+  [{from, to, role, actor, at, op}]`, `decisions: [..]`, `tags`,
+  `next-child: {suffix: n}` (Id allocation), `migration: {op, expires}`
+  (Legacy format), `aw-create-nonce` (F-43).
 - Body: sections by heading. The typed format has no `## Tasks` or
   `## Flags`; Obsidian backlinks list children.
 - `references` (prose) and `child` (children's `parent`) are derived on
@@ -725,6 +784,11 @@ public interface IWriter<TId, TAggregate>
   header, overwrite false). Create-if-absent; the note appears complete in
   one step. 409 → `DELETE` the temp note, `already-exists`. Other MOVE
   failure → best-effort temp `DELETE`, fault.
+- Nonce (F-43): temp note carries `aw-create-nonce`; after MOVE re-read,
+  mismatch → `already-exists`. Detection only: it can't prevent an
+  overwrite, and one landing after the verify goes unseen. Prevention is
+  Id allocation. No reconcile check: the nonce has no second copy in the
+  store to compare against.
 - Temp notes: `ObsidianOptions.TempFolder` (default `_agentworkflow/tmp`, F-44),
   `TempNoteMaxAge`, `TempSweepInterval`. Validator (F-41), on normalized
   paths: `TempFolder` non-empty, TP-69 path rules; rejects `TempFolder` =
@@ -777,19 +841,32 @@ Read (T9)
 Micro-migration on write (T16): `MigratingWorkItemWriter` decorates the
 writer. Any save to a legacy note or one of its embedded children:
 1. GET version; ≠ expected → `precondition-failed`, nothing written.
+   Live `migration` marker (`expires` > now) → `precondition-failed`,
+   nothing written. Else PATCH `migration: {op, expires = now +
+   MigrationOptions.LeaseDuration}` with ifMatch = expected → t1 (F-45:
+   serializes migrators; deterministic child ids never race). 412 →
+   `precondition-failed`, nothing else written.
 2. Each embedded child: `CreateNoteAsync`. `already-exists` → read it;
    equal → skip; differs → token-checked PATCH to match the embedded entry (the
    embedded entry is truth until step 4 commits).
 3. Verify-read every child note against its embedded entry.
-4. Parent (ifMatch = expected): replace `## Tasks`/`## Flags` with
+4. Parent (ifMatch = t1, chained): replace `## Tasks`/`## Flags` with
    `- [[<child-id>]]` link lists, then set `type` last = commit marker.
 5. Apply the original change set to the parent (fresh token) or to the
    child's new note.
 - Embedded data is removed only after every child note is verified. A
-  failure before step 4 leaves the parent legacy and intact; between the
+  failure before step 4 leaves the parent legacy, body intact (marker
+  only; it expires, re-run proceeds); between the
   two step-4 PATCHes the child notes are already readable via the union.
   Re-running is idempotent: on a half-migrated note step 2 sees only the
   still-embedded children; step 4 link list = link bullets ∪ migrated ids.
+- Marker stays after commit (T9 mapper ignores it). `LeaseDuration`
+  default 5 min, validated > 2 × `ObsidianOptions.Timeout`. Residual: a
+  migrator stalled past its lease can still overwrite a child a later
+  migrator created (nonce detection only).
+- An id reservation on the legacy parent mid-migration bumps its token →
+  step 4 412 → `precondition-failed`; re-run after marker expiry completes.
+  Reserved ids start above embedded ids, so they never collide.
 - Only the touched item and its embedded children convert; no vault
   sweep. Undecorated, the T11 writer rejects legacy saves with
   `legacy-format`.
@@ -862,9 +939,10 @@ writer. Any save to a legacy note or one of its embedded children:
 
 - Children embedded in the parent note: siblings share one token, so
   concurrent child claims collide (BA constraint).
-- A `children` list on the parent: every child create writes the parent
-  and collides with the parent's own agent. `parent` on the child +
-  backlinks suffice.
+- A `children` list on the parent: unbounded list rewrite per create.
+  `parent` on the child + backlinks suffice. (The F-45 `next-child`
+  counter does write the parent per create; that collision cost is
+  accepted to prevent MOVE overwrites.)
 - Parent-first multi-note writes: a failed child create leaves a committed
   parent pointing at nothing.
 - Cascade on parent obsolete/cancel (F-33 b): gates express it.
@@ -898,10 +976,14 @@ writer. Any save to a legacy note or one of its embedded children:
   reconcile per violation code incl. chain break and cycle; derived rules
   over activities and children; applier: children create/update/reject,
   review outcome/finding mismatch, both feedback modes.
-- Application: submit order = children, then item, then parent; item 412 →
+- Ids: reserve 412 with token → no retry; without → retried up to
+  `MaxAttempts` then `precondition-failed`; concurrent reserves → disjoint
+  blocks; start = max(counter, existing + 1) incl. legacy; gaps on create
+  failure never reused; migration marker loser writes nothing.
+- Application: submit order = reserve, children, item, parent; item 412 →
   children uncommitted and listed; advance race (two sibling commits) →
   exactly one parent move; sibling claims concurrently both succeed;
-  raise_flag writes only the flag note.
+  raise_flag writes only the flag note + the item's `next-child`.
 - Obsidian: create = POST temp → MOVE no-overwrite; 409 → temp DELETEd +
   `already-exists`; sweep deletes only expired temp notes; temp folder
   excluded from reads/queries; fitness: no `PUT` anywhere, POST/MOVE only
@@ -911,14 +993,47 @@ writer. Any save to a legacy note or one of its embedded children:
 - Mcp: role → tools map from the sample; `answer_decision` hidden for
   agents; CLI verb exits 0/2 only.
 
+F-45 — qa to add / amend Test Plan lines
+- [T5] amend TP-240: `ChildIds.Start` = max(counter, existing + 1); counter
+  below existing → existing wins; `Format`. Amend TP-237: new children are
+  `ChildDraft`s; `Materialize` sets id, parent, `Origin`.
+- [T18] reserve with token: one PATCH `next-child` (object replace,
+  ifMatch = token), block `[start, start+count)` per suffix, new token
+  returned; 412 → `precondition-failed`, no retry.
+- [T18] reserve without token: 412 ×k (k < MaxAttempts) → re-read each
+  time, succeeds; ×MaxAttempts → `precondition-failed` naming parent +
+  attempts; delays full-jitter within cap (fake `TimeProvider`, seeded
+  `Random`); options validation.
+- [T18] start from legacy parent (no counter, embedded F-1…F-35 → 36),
+  new parent (→ 1), counter < hand-made child (→ child + 1); legacy note
+  gets only `next-child`, stays legacy; no POST/MOVE/DELETE.
+- [T9] mapper round-trips notes with `next-child`, `migration`,
+  `aw-create-nonce`; item unchanged, no reconcile finding.
+- [T12] amend TP-112: item note gets only `next-child` (state, lease
+  unchanged); reserve exhausted → no flag note. Amend TP-290: create
+  failure after reserve → gap, next flag skips it.
+- [T17] amend TP-170: reserve (t0) → creates → item with t1; reserve 412
+  → `precondition-failed`, zero creates; create failure after reserve →
+  item not saved, next submit's ids skip the gap.
+- [T16] amend TP-160/162/163: step 1 live marker → reject, zero writes;
+  marker PATCH 412 → zero creates; step 4 ifMatch = t1; failure before
+  step 4 → body byte-identical, marker only. Expired marker → proceeds.
+  `LeaseDuration` validation.
+- [T8] nonce mismatch → `already-exists` (detection only); sweep fault ≠
+  cancellation → create still succeeds, error logged; temp DELETE failure
+  logged.
+- [T15] per T15 F-45 bullet. Drop any line expecting reconcile to flag an
+  overwritten note (no nonce reconcile check).
+
 ### Parallelism
 
 T2 → T3 → T4 → T5 (one Domain chain: each removes what the next rebuilds,
 so every commit builds). T3 → T6. T8 reopen is independent.
 {T5, T6} → T7. {T6, T8} → T9. T9 → T11 (F-9). {T9, T10, T11} → T16.
-{T5, T7, T9} → T10. {T10, T11} → T12 ∥ T17. T10 → T13.
+{T5, T7, T9} → T10. {T5, T9, T10, T11} → T18 → T12 ∥ T17. T10 → T13.
 {T12, T13, T17} → T14 (F-10). {T12, T13, T16, T17} → T15.
-Parallel groups: {T4, T6}, {T8, Domain chain}, {T12, T13, T16, T17}.
+Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T16, T18},
+{T12, T13, T16, T17}.
 
 ## Test Plan
 
@@ -1435,6 +1550,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     persisted gate break, `unfired-rollup`); `Derive` with conditions;
     `OutputApplier` → `SubmitPlan` (children, review feedback modes);
     `OutputKeys` consts for every wire key; `ChildIds`.
+  - F-45: `ChildIds.Start`/`Format` (replace `Next`); applier emits
+    `ChildDraft` (no id) + `Materialize(id)` (Policy › OutputApplier).
   - scope: `D/Policy/**`, `T/Domain/Policy/**`.
   - depends-on: [[AGENTWF-US-001-T4]]
   - Review carry-over (T2 review): back `ReconcileReport` with `ValueList`
@@ -1470,15 +1587,23 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - depends-on: [[AGENTWF-US-001-T2]]
   - Reopened for (F-43/F-44): create writes a per-create nonce into the
     temp note frontmatter; after MOVE re-read the final note and compare —
-    mismatch → `already-exists` (another create won); default `TempFolder`
+    mismatch → `already-exists` (detection only, F-45: can't prevent or
+    always see an overwrite); default `TempFolder`
     `_agentworkflow/tmp` (non-dot, still excluded from queries/search);
     validate `TempNoteMaxAge` > 2 × `Timeout` (sweep must not delete an
     in-flight temp note).
+  - Carry-overs (F-45, orchestrator): sweep errors other than
+    cancellation never fail a create; log swallowed cleanup errors (sweep,
+    temp DELETE); `permanent` DELETE for temp notes if the F-9 live check
+    confirms support (trash pile-up), else keep plain DELETE; reword overstated nonce comments
+    (`CreateNonce.cs:83-84`) to detection only.
 - **AGENTWF-US-001-T9**: Obsidian reader. status: backlog (rescoped).
   - `ObsidianWorkItemReader`, `WorkItemNoteMapper` (typed layout),
     `JsonLogicTranslator` (+ `type`, `parent`), capabilities; version GET
     before note GET; `SearchHit.Filename` re-validated (F-27); hits not
-    directly in `NotesFolder` (incl. `TempFolder`) dropped.
+    directly in `NotesFolder` (incl. `TempFolder`) dropped. Mapper
+    accepts and ignores `next-child`, `migration`, `aw-create-nonce`
+    (F-45).
   - Legacy read: `LegacyNoteParser`, `LegacyReadingOptions`
     (`TypeByIdPattern`, `TaskType`), embedded ∪ note children, link
     bullets (F-40), query merge, store warnings.
@@ -1509,12 +1634,14 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
 - **AGENTWF-US-001-T12**: Enforcement: claim, flags, decisions. status:
   backlog (rescoped).
   - `ClaimNext` (any type, held renew, ordering, `no-ready-task`),
-    `RaiseFlag` (flag child), `AskDecision`, `AnswerDecision`; tools.
+    `RaiseFlag` (flag child; id via `ChildIdReservation`, F-45),
+    `AskDecision`, `AnswerDecision`; tools.
   - scope: `A/Enforcement/Claiming/**`, `A/Enforcement/Flags/**`,
     `A/Enforcement/Decisions/**`, `M/Tools/Enforcement/Claiming/**`,
     `M/Tools/Enforcement/Flags/**`, `M/Tools/Enforcement/Decisions/**`,
     `T/Application/Enforcement/{Claiming,Flags,Decisions}/**`.
-  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
+  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
+    [[AGENTWF-US-001-T18]]
 - **AGENTWF-US-001-T13**: File scope (item-level). status: backlog
   (rescoped).
   - `D/FileScope/`: `FileScopePolicy`, `IGlobMatcher`;
@@ -1541,7 +1668,11 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     legacy read, write converts, fault at each migration step loses
     nothing and re-run completes; concurrent claims on two legacy
     siblings → one migrates + claims, other `precondition-failed`, its
-    re-claim succeeds (F-38).
+    re-claim succeeds (F-38); concurrent `raise_flag` ×2 on one item →
+    distinct ids, both notes intact; concurrent submits creating children
+    under one item → loser `precondition-failed`, zero creates; two
+    concurrent migrations of one legacy parent → one marker wins, loser
+    zero creates (F-45).
   - scope: `T/Integration/**`.
   - depends-on: [[AGENTWF-US-001-T12]], [[AGENTWF-US-001-T13]],
     [[AGENTWF-US-001-T16]], [[AGENTWF-US-001-T17]]
@@ -1549,20 +1680,36 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - `MigratingWorkItemWriter` (decorator) + `LegacyNoteConverter`: steps
     1–5 of Legacy format; idempotent; registered in the composition root.
     Claims on legacy children route through it (F-38).
+  - F-45: step 1 `migration` marker (live → reject; token-checked PATCH
+    → t1; step 4 chains t1); `MigrationOptions.LeaseDuration` + validation.
   - scope: `I/Obsidian/Legacy/Migration/**`,
     `T/Infrastructure/Obsidian/Legacy/Migration/**`,
     `M/Composition/ObsidianMigration.cs`.
   - depends-on: [[AGENTWF-US-001-T9]], [[AGENTWF-US-001-T10]],
     [[AGENTWF-US-001-T11]]
 - **AGENTWF-US-001-T17**: Enforcement: submit + rollups. status: backlog.
-  - `Submit` (single and multi-note order, `IOperationIdSource`, review
+  - `Submit` (single and multi-note order: reserve with t0 → create →
+    commit with t1, F-45; `IOperationIdSource`, review
     feedback modes, uncommitted-child result, lease release),
     `RollupAdvance` (post-commit re-read, fire, `unfired-rollup` on fail);
     `submit` tool.
   - scope: `A/Enforcement/Submitting/**`, `A/Enforcement/Rollups/**`,
     `M/Tools/Enforcement/Submitting/**`,
     `T/Application/Enforcement/{Submitting,Rollups}/**`.
-  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
+  - depends-on: [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]],
+    [[AGENTWF-US-001-T18]]
+- **AGENTWF-US-001-T18**: Child id allocation (F-45). status: backlog.
+  - `IChildIdAllocator` + `ChildIdBlock` (D/Persistence);
+    `ObsidianChildIdAllocator` (GET → children via reader → PATCH
+    `next-child` ifMatch); `ChildIdReservation` retry +
+    `IdAllocationOptions` + validation; DI registration.
+  - Per Technical Direction › Id allocation.
+  - scope: `D/Persistence/IChildIdAllocator.cs`,
+    `D/Persistence/ChildIdBlock.cs`, `I/Obsidian/Ids/**`, `A/Ids/**`,
+    `M/Composition/ChildIds.cs`, `T/Infrastructure/Obsidian/Ids/**`,
+    `T/Application/Ids/**`.
+  - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T9]],
+    [[AGENTWF-US-001-T10]], [[AGENTWF-US-001-T11]]
 
 ## Flags
 
@@ -1604,7 +1751,9 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - F-35: is MOVE's exists-check + rename atomic w.r.t. other API requests
     (two concurrent MOVEs to one destination → exactly one 409)? Does POST
     create a missing `TempFolder`? `Destination` path format; DELETE on a
-    temp note. Non-atomic → re-plan create before T11.
+    temp note; does DELETE support permanent (no trash) removal?
+  - F-45: `replace` of object values `next-child` and `migration` (same
+    question as `lease`); the PATCH's new version chains to the commit. Non-atomic → re-plan create before T11.
   - If there's no version, the writer re-GETs between PATCHes. Domain is
     unaffected either way.
 - **F-10** (open, dev, design-gap): unverified whether Claude Code subagents
@@ -1763,14 +1912,15 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   stays in the note (T9 mapper must accept it). plugin MOVE is check-then-rename
   with awaits between (`moveVaultFile`), so create-if-absent isn't atomic.
   User decision 2026-09-26: keep temp POST + MOVE, add verify-after via a
-  per-create nonce; mismatch → `already-exists`; reconcile flags any
-  overwritten note. Obsidian's rename-onto-existing behavior joins the F-9
+  per-create nonce; mismatch → `already-exists`. Detection only (F-45):
+  can't prevent an overwrite, misses one landing after the verify; no
+  reconcile check. Obsidian's rename-onto-existing behavior joins the F-9
   live gate.
 - **F-44** (resolved, dev, design-gap): dot folders are likely not indexed
   by Obsidian (medium confidence), breaking MOVE/sweep from
   `.agentworkflow/tmp`. User decision 2026-09-26: non-dot default
   `_agentworkflow/tmp`; verify under F-9.
-- **F-45** (open, code-reviewer, design-gap): plugin MOVE is
+- **F-45** (resolved, code-reviewer, design-gap): plugin MOVE is
   check-then-rename, so two creates of the same child id can both "win";
   the later rename overwrites the earlier note (data loss; nonce verify
   can't prevent it). User decision 2026-09-26: allocate child ids via a
@@ -1783,3 +1933,11 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   log swallowed cleanup errors; consider `permanent` DELETE for temp
   notes (trash pile-up); fix overstated nonce comments
   (CreateNonce.cs:83-84).
+  Resolved 2026-09-26 (architect): Technical Direction › Id allocation
+  (per-suffix `next-child`, roots out of scope, migration marker); T18
+  new; T5, T8, T9, T12, T15, T16, T17 updated; qa lines under Technical
+  tests.
+- **F-46** (open, architect, scope-question): AC Persistence 5 says a
+  stale token fails with no automatic retry. F-45 (user decision) retries
+  the token-less id reservation (`raise_flag`: counter PATCH only, no
+  caller data re-applied). AC wording needs a carve-out. Non-blocking.
