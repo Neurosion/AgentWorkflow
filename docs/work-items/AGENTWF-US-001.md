@@ -1,7 +1,7 @@
 ---
 id: AGENTWF-US-001
 title: Build C# stdio MCP workflow-enforcement server over normalized work-item stores
-status: architected
+status: needs-revision
 owner: ""
 blocked: "no"
 tags:
@@ -14,7 +14,8 @@ supersedes: "[[WI-075]]"
 
 Rev 6 (2026-09-25): scope change (user): definition-declared item types,
 hierarchy, rollups, configurable finding modeling. Architected: Technical
-Direction and Tasks redone; Test Plan pending qa redo.
+Direction and Tasks redone; Test Plan pending qa redo. qa goal-alignment
+2026-09-26: failed (F-36, F-37); F-38, F-39 non-blocking.
 
 ## Description
 
@@ -1416,3 +1417,24 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   Resolved: user decision 2026-09-26 — POST to a unique temp note, MOVE
   without overwrite (409 → DELETE temp, `already-exists`); per plugin
   openapi. MOVE atomicity added to the F-9 gate. T2, T8, T9, T16 updated.
+- **F-36** (open, qa, goal-deviation): sample finding rules reinterpret
+  "non-terminal finding" (AC Rollups 2, Derived state 1) as state `open`
+  (+ `fixed` in the gate). A `fixed` finding reads neither `reviewed` nor
+  `needs-revision` per AC; a finding parked in its type's park (it has
+  stages, so it has one) passes `none-in: [open, fixed]`, so the story can
+  reach `done`. Finding and flag types are `...` in Technical Direction:
+  states, terminal set, stages/roles undeclared, so AC Rollups 2, Review
+  feedback 4, Flags 3, Structure 4 aren't traceable. Blocks test-planned.
+- **F-37** (open, qa, design-gap): F-33 sample gate `child: [task,
+  finding]` with one mixed state list (`done` … `verified`, `wont-fix`)
+  vs load invariant "states declared in the right type" (another type's
+  state → `undeclared-state`). Per-child-type semantics undefined: split
+  per type or define union rule. Blocks test-planned.
+- **F-38** (open, qa, design-gap): legacy embedded children share the
+  parent token. Two concurrent claims on siblings of one legacy parent:
+  first micro-migrates, second fails step 1 (`precondition-failed`) —
+  contra AC Types and hierarchy 6 ("both succeed"). Needs a legacy
+  carve-out or accepted residual. Non-blocking.
+- **F-39** (open, qa, scope-question): AC Persistence 1 says every
+  Obsidian write is a `PATCH`; F-35 (user-approved) adds POST temp +
+  MOVE + DELETE temp for create. AC wording stale; reword. Non-blocking.
