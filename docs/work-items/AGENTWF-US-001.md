@@ -1942,17 +1942,21 @@ T9 — reader
 - [x] TP-282 [T9] Notes with `next-child`, `migration`, `aw-create-nonce` (typed and legacy) → item equal to the same note without them; no reconcile finding (F-45).
 
 T10 — read path
-- [ ] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
-- [ ] TP-81 [T10] `get_context(item, stage)` → exactly stage projection + declared parent projection; no parent sections without a declaration; unknown item/stage → `not-found`.
-- [ ] TP-82 [T10] `get_work_item` → type, parent, children `{id, type, state}`, reconcile with severity (blocking, warnings, store warnings).
-- [ ] TP-83 [T10] `get_derived_state` returns rule names from definition.
-- [ ] TP-84 [T10] Role → tools from the sample (every stage role, `human`): `claim_next` iff owns a stage of any type; `submit` iff on any transition (`rollup` excluded); `check_file_scope` iff owns a stage on a file-scoped type; `answer_decision` answer roles only; read tools, `raise_flag`, `ask_decision` for agent roles.
-- [ ] TP-85 [T10] CallTool for unlisted tool → `role-denied`; reader substitute `DidNotReceive`.
-- [ ] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
-- [ ] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
-- [ ] TP-88 [T10] Missing/unknown `--role`, `--role rollup`, or missing `--actor` → startup fails, no tools served.
-- [ ] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth` (bound from config, default 8, validated at startup), direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
-- [ ] TP-283 [T10] Query by parent → direct children with type (typed and legacy-embedded), no grandchildren.
+- [x] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
+- [x] TP-81 [T10] `get_context(item, stage)` → exactly stage projection + declared parent projection; no parent sections without a declaration; unknown item/stage → `not-found`.
+- [x] TP-82 [T10] `get_work_item` → type, parent, children `{id, type, state}`, reconcile with severity (blocking, warnings, store warnings).
+- [x] TP-83 [T10] `get_derived_state` returns rule names from definition.
+- [x] TP-84 [T10] Role → tools from the sample (every stage role, `human`): `claim_next` iff owns a stage of any type; `submit` iff on any transition (`rollup` excluded); `check_file_scope` iff owns a stage on a file-scoped type; `answer_decision` answer roles only; read tools, `raise_flag`, `ask_decision` for agent roles.
+- [x] TP-85 [T10] CallTool for unlisted tool → `role-denied`; reader substitute `DidNotReceive`.
+- [x] TP-86 [T10] Every `ViolationCode` maps to a tool error; exception → tool error without stack trace/internal paths.
+- [x] TP-87 [T10] T10 build exposes no write/enforcement tool for any role.
+- [x] TP-88 [T10] Missing/unknown `--role`, `--role rollup`, or missing `--actor` → startup fails, no tools served.
+- [x] TP-89 [T10] `ItemContextLoader`: parent, ancestors up to `MaxDepth` (bound from config, default 8, validated at startup), direct children, deps; a parent cycle terminates; missing parent → null parent (reconcile `illegal-child`).
+- [x] TP-283 [T10] Query by parent → direct children with type (typed and legacy-embedded), no grandchildren.
+- [x] TP-390 [T10] Settings read only from the install folder: `appsettings.json` next to the binary used; one planted in the working directory ignored (no redirect, no key leak).
+- [x] TP-391 [T10] Store refused/DNS/TLS/timeout/401/403/5xx on any read → `store-unavailable` tool error; text carries no store URI, API key or exception type; cause logged.
+- [x] TP-392 [T10] Actor id: plain token (letters, digits, `.`, `_`, `-`; ≤ 64) starts; whitespace, newline, wikilink, path, non-ASCII, 65 chars → `rejected:actor`, no tools served.
+- [x] TP-393 [T10] Definition, role and actor loaded before the stdio transport starts (also with concurrent service start requested); failure → nothing served.
 
 T11 — writer
 - [ ] TP-90 [T11] PATCH order: sections, activities, relations, decisions, lease, transitions, `status` last.
@@ -2224,7 +2228,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `.Parent`; `ChildOf`; `RelationTo(parent|child)` → `not-supported`.
   - scope: `D/Persistence/**`, `T/Domain/Persistence/**`.
   - depends-on: [[AGENTWF-US-001-T3]]
-- **AGENTWF-US-001-T7**: Definition adapter. status: needs-revision (rescoped).
+- **AGENTWF-US-001-T7**: Definition adapter. status: done (reviewed clean incl. security).
   - `I/Workflows/`: `YamlWorkflowDefinitionReader`, `workflow.schema.json`
     (typed model; scalar-or-list unions), `WorkflowOptions`,
     `OutputSchemaGuard`, `GuardResolver`, `MermaidExporter` (per type +
@@ -2290,8 +2294,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `T/Infrastructure/Obsidian/Reading/**`,
     `T/Infrastructure/Obsidian/Legacy/Parsing/**`.
   - depends-on: [[AGENTWF-US-001-T6]], [[AGENTWF-US-001-T8]]
-- **AGENTWF-US-001-T10**: Read path end to end. No write tools. status:
-  backlog (rescoped).
+- **AGENTWF-US-001-T10**: Read path end to end. No write tools. status: done (reviewed clean incl. security).
   - `A/`: `IActorContext`, `ItemContextLoader` (parent, ancestors ≤
     `MaxDepth`, children, deps; shared by T12, T13, T17), read use cases,
     role → tools map.
