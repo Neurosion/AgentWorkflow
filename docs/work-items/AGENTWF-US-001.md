@@ -1614,7 +1614,12 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 
 - Format: `TP-NN [task] check`. Tests live in the task's `T/...` scope.
   Ids grouped per task; Rev 6 additions use 150+ blocks, F-45 additions
-  310+, T19 340+, F-51/F-52/F-54/F-55 350+ (gaps intended).
+  310+, T19 340+, F-51/F-52/F-54/F-55 350+, F-57 362+, T10 review fixes
+  390+ (gaps intended).
+- Deferred (lean plan, orchestrator 2026-09-26): F-56/F-50 lines from TD
+  "F-56 / F-50 — qa to add / amend" (T20–T24, T11/T12/T17 effect and
+  assignee parts) and F-58 not yet written; TP-360 → [T17], TP-361 →
+  [T20]/[T22] re-point pending with them.
 - UC-n = nth use case above. AC ids = group letter + position: Q query,
   E enforcement, H types/hierarchy, R rollups, C claiming, F review
   feedback, B review children, G flags, D decisions, S file scope,
@@ -1687,7 +1692,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | H9 stage creates only declared child types; update only own, initial | TP-237, TP-174 |
 | H10 missing parent / disallowed pair on read → blocking | TP-235, TP-79 |
 | R1 gate reject names each child id + state | TP-39, TP-177 |
-| R2 sample story → done blocked by unfinished task / non-terminal finding / review not `passed` | TP-58, TP-245, TP-302, TP-359 |
+| R2 sample story → done blocked by unfinished task / non-terminal finding / review not `passed` | TP-58, TP-245, TP-302, TP-359, TP-362 |
 | R3 direct children only; no rule → never gated | TP-230 |
 | R4 advance fires with record in same operation | TP-178, TP-231, TP-302 |
 | R5 advance fail → child stands, parent `unfired-rollup` | TP-179, TP-236 |
@@ -1771,7 +1776,9 @@ Decisions without an AC
 | F-51 review children (types, pairs, planning-declared, reopen via advance) | TP-50, TP-58, TP-184, TP-262, TP-300, TP-302, TP-351–TP-354, TP-357–TP-359 |
 | F-52 obsolete/cancelled carry no output-schema guard, any role | TP-355 |
 | F-54 architect declares reviews; only the failing review reopens | TP-352, TP-356, TP-359 |
-| F-55 reset effect (pending architect design) | TP-356, TP-360, TP-361 |
+| F-55 reset effect (superseded by F-56; lines deferred) | TP-356, TP-360, TP-361 |
+| F-57 abandoned reviews don't block `done`; ≥ 1 passed per type | TP-362 |
+| T10 review fixes (install-folder settings, `store-unavailable`, actor charset, startup order) | TP-390–TP-393 |
 | Sample status ownership per `.agents/pipeline.md` | TP-350 |
 | F-27 review notes | TP-09, TP-78, TP-182, TP-260, TP-290, TP-295 |
 
@@ -1895,6 +1902,7 @@ T7 — definition adapter
 - [ ] TP-354 [T7] Story derived: `reviewed` = `in-review` ∧ each review type all `{class: satisfies-dependencies}`; `needs-revision` per review type any-in `changes-requested`; direct story finding rules kept.
 - [ ] TP-355 [T7] F-52: transitions targeting a terminal, non-dependency-satisfying state (`obsolete`, `cancelled`) carry no output-schema guard for any role, incl. the stage role; stage role obsoletes from its own stage with empty output → accepted (story `backlog` by business-analyst, task `backlog` by dev, review `pending` by its reviewer); transitions to `done`/other targets still guarded.
 - [ ] TP-356 [T7] F-54/F-55 no reset: sample declares no reset effect; `passed` has no outgoing transition and no advance/gate moves it.
+- [ ] TP-362 [T7] F-57: story → `done` ignores `obsolete`/`cancelled` review children but still needs ≥ 1 `passed` per review type: one code-review obsolete + one passed + security passed → accepted; every code-review abandoned → rejected naming the type; a `pending`/`changes-requested` review still blocks (TP-58).
 
 T8 — transport (+ `T/Architecture`)
 - [x] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
