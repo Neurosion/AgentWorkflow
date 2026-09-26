@@ -30,7 +30,8 @@ public sealed class WorkItem
         IEnumerable<Activity>? activities = null,
         IEnumerable<TransitionRecord>? transitions = null,
         IEnumerable<Decision>? decisions = null,
-        int? priority = null)
+        int? priority = null,
+        RoleName? assignee = null)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Type = type ?? throw new ArgumentNullException(nameof(type));
@@ -42,6 +43,7 @@ public sealed class WorkItem
         Lease = lease;
         MalformedLease = malformedLease;
         Priority = priority;
+        Assignee = assignee;
         Tags = ValueList<string>.From(tags ?? []);
         _relations = [.. relations ?? []];
         _sections = new(sections ?? []);
@@ -70,8 +72,11 @@ public sealed class WorkItem
     // Raw store value when the lease shape is unreadable; Lease is then null (claimable).
     public string? MalformedLease { get; private set; }
 
-    // Lower claims first; unset sorts last. Read-only: set in the store, not by agents.
-    public int? Priority { get; }
+    // Lower claims first; unset sorts last. Set in the store or by an effect, never by an agent's output.
+    public int? Priority { get; private set; }
+
+    // The role meant to pick the item up; null = any role owning its stage.
+    public RoleName? Assignee { get; private set; }
 
     public IReadOnlyList<string> Tags { get; }
 
@@ -146,6 +151,18 @@ public sealed class WorkItem
         return Outcome.Ok(title);
     }
 
+    public void Assign(RoleName? assignee)
+    {
+        Assignee = assignee;
+        _changes.Add(new AssigneeSet(assignee));
+    }
+
+    public void SetPriority(int? priority)
+    {
+        Priority = priority;
+        _changes.Add(new PrioritySet(priority));
+    }
+
     public void SetScope(FileScope scope)
     {
         ArgumentNullException.ThrowIfNull(scope);
@@ -153,9 +170,10 @@ public sealed class WorkItem
         _changes.Add(new ScopeSet(scope));
     }
 
-    public TransitionRecord ApplyTransition(StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null)
+    public TransitionRecord ApplyTransition(
+        StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null, WorkItemId? cause = null)
     {
-        var record = new TransitionRecord(State, to, role, actor, now, op);
+        var record = new TransitionRecord(State, to, role, actor, now, op, cause);
         AppendTransition(record);
         State = to;
         _changes.Add(new StateSet(to));

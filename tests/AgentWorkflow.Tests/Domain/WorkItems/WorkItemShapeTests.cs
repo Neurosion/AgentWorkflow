@@ -14,6 +14,6 @@ public class WorkItemShapeTests
         Given.Item(priority: 2).Priority.ShouldBe(2);
 
     [Fact]
-    public void Priority_has_no_setter() =>
-        typeof(WorkItem).GetProperty(nameof(WorkItem.Priority))!.SetMethod.ShouldBeNull();
+    public void Priority_is_set_only_by_command() =>
+        typeof(WorkItem).GetProperty(nameof(WorkItem.Priority))!.SetMethod!.IsPublic.ShouldBeFalse();
 }
