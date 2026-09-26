@@ -1597,8 +1597,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
     `parent`/`child`.
   - scope: `D/WorkItems/**`, `T/Domain/WorkItems/**`.
   - depends-on: [[AGENTWF-US-001-T2]]
-- **AGENTWF-US-001-T4**: `WorkflowDefinition` as a type registry. status:
-  backlog (reopened Rev 6; supersedes the F-29/F-30 reopen list).
+- **AGENTWF-US-001-T4**: `WorkflowDefinition` as a type registry. status: in-review (reopened Rev 6; supersedes the F-29/F-30 reopen list).
   - `ItemTypeDefinition`, `StateDefinition` (+ `SatisfiesDependencies`,
     `SatisfiesSiblings`), `StageDefinition` (+ `ParentProjection`,
     `ParentStates`, `Review`), `ReviewSettings`, `FeedbackMode`,
@@ -1651,7 +1650,7 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   - scope: `I/Workflows/**`, `samples/*.yaml`, `samples/schemas/**`,
     `T/Infrastructure/Workflows/**`.
   - depends-on: [[AGENTWF-US-001-T5]], [[AGENTWF-US-001-T6]]
-- **AGENTWF-US-001-T8**: Obsidian transport. status: backlog (reopened Rev 6, create path merged c427723; reopened again for F-43/F-44; prior reopens reviewed clean incl. security).
+- **AGENTWF-US-001-T8**: Obsidian transport. status: done (Rev 6 create path, F-43/F-44, review fixes reviewed clean incl. security) (reopened Rev 6, create path merged c427723; reopened again for F-43/F-44; prior reopens reviewed clean incl. security).
   - `CreateNoteAsync(id, markdown)`: POST temp → MOVE no-overwrite; 409 →
     DELETE temp, `already-exists` (Technical Direction › Obsidian layout).
   - `TempNoteSweeper`; `ObsidianOptions` `TempFolder`, `TempNoteMaxAge`,
