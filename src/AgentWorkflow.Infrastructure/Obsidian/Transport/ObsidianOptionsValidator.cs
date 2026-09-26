@@ -13,7 +13,10 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
     {
         ArgumentNullException.ThrowIfNull(options);
         var failures = BaseAddressFailures(options.BaseAddress)
-            .Concat(NotesFolderFailures(options.NotesFolder))
+            .Concat(FolderFailures(nameof(options.NotesFolder), options.NotesFolder))
+            .Concat(TempFolderFailures(options.TempFolder, options.NotesFolder))
+            .Concat(PositiveFailures(nameof(options.TempNoteMaxAge), options.TempNoteMaxAge))
+            .Concat(PositiveFailures(nameof(options.TempSweepInterval), options.TempSweepInterval))
             .Concat(TimeoutFailures(options.Timeout))
             .Concat(ThumbprintFailures(options.CertificateThumbprint))
             .ToList();
@@ -40,19 +43,51 @@ public sealed class ObsidianOptionsValidator : IValidateOptions<ObsidianOptions>
         }
     }
 
-    private static IEnumerable<string> NotesFolderFailures(string? folder)
+    private static IEnumerable<string> FolderFailures(string name, string? folder)
     {
         if (folder is null)
         {
-            yield return "NotesFolder must not be null.";
+            yield return $"{name} must not be null.";
         }
         else if (folder.Any(char.IsControl))
         {
-            yield return "NotesFolder must not contain control characters.";
+            yield return $"{name} must not contain control characters.";
         }
         else if (folder.Split('/', '\\').Any(IsUnsafeSegment))
         {
-            yield return "NotesFolder must not contain '.' or '..' segments, or segments ending in '.' or space.";
+            yield return $"{name} must not contain '.' or '..' segments, or segments ending in '.' or space.";
+        }
+    }
+
+    // Notes are flat, so a TempFolder below NotesFolder holds no notes; equal or above it would.
+    private static IEnumerable<string> TempFolderFailures(string? temp, string? notes)
+    {
+        var failures = FolderFailures(nameof(ObsidianOptions.TempFolder), temp).ToList();
+        if (failures.Count > 0 || temp is null)
+        {
+            return failures;
+        }
+
+        var tempSegments = Segments(temp);
+        if (tempSegments.Length == 0)
+        {
+            return ["TempFolder must not be the vault root."];
+        }
+
+        var notesSegments = Segments(notes ?? "");
+        return tempSegments.Length <= notesSegments.Length
+            && tempSegments.SequenceEqual(notesSegments.Take(tempSegments.Length), StringComparer.OrdinalIgnoreCase)
+            ? ["TempFolder must not be NotesFolder or contain it."]
+            : [];
+    }
+
+    private static string[] Segments(string folder) => folder.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+
+    private static IEnumerable<string> PositiveFailures(string name, TimeSpan value)
+    {
+        if (value <= TimeSpan.Zero)
+        {
+            yield return $"{name} must be positive.";
         }
     }
 

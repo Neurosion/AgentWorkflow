@@ -68,6 +68,56 @@ public class ObsidianOptionsValidatorTests
     public void Rejected_notes_folder(string folder) =>
         Validate(o => o.NotesFolder = folder).Failed.ShouldBeTrue();
 
+    [Fact]
+    public void Temp_folder_defaults_under_the_vault()
+    {
+        var options = new ObsidianOptions();
+
+        options.TempFolder.ShouldBe(".agentworkflow/tmp");
+        options.NotesFolder.ShouldBe("");
+    }
+
+    [Theory]
+    [InlineData("", ".agentworkflow/tmp")]
+    [InlineData("work items", "work items/tmp")]
+    [InlineData("work items", "tmp")]
+    [InlineData("a/b", "a/c")]
+    [InlineData("a/b", "a/bc")]
+    [InlineData("a/bc", "a/b")]
+    public void Accepted_temp_folder(string notes, string temp) =>
+        Validate(o => (o.NotesFolder, o.TempFolder) = (notes, temp)).Succeeded.ShouldBeTrue();
+
+    [Theory]
+    [InlineData("work items", "work items")]
+    [InlineData("work items", "Work Items/")]
+    [InlineData("a/b", "a")]
+    [InlineData("a/b", "A\\")]
+    [InlineData("a//b", "a/b")]
+    [InlineData("", "")]
+    [InlineData("", "/")]
+    [InlineData("", "..")]
+    [InlineData("", "a/./b")]
+    [InlineData("", "a /b")]
+    [InlineData("", "a\tb")]
+    public void Rejected_temp_folder(string notes, string temp) =>
+        Validate(o => (o.NotesFolder, o.TempFolder) = (notes, temp)).Failed.ShouldBeTrue();
+
+    [Fact]
+    public void Null_temp_folder_is_rejected() =>
+        Validate(o => o.TempFolder = null!).Failed.ShouldBeTrue();
+
+    [Theory]
+    [MemberData(nameof(NonPositive))]
+    public void Rejected_temp_note_max_age(TimeSpan age) =>
+        Validate(o => o.TempNoteMaxAge = age).Failed.ShouldBeTrue();
+
+    [Theory]
+    [MemberData(nameof(NonPositive))]
+    public void Rejected_temp_sweep_interval(TimeSpan interval) =>
+        Validate(o => o.TempSweepInterval = interval).Failed.ShouldBeTrue();
+
+    public static TheoryData<TimeSpan> NonPositive => [TimeSpan.Zero, TimeSpan.FromTicks(-1), Timeout.InfiniteTimeSpan];
+
     public static TheoryData<TimeSpan> BadTimeouts =>
         [TimeSpan.Zero, TimeSpan.FromSeconds(-1), Timeout.InfiniteTimeSpan, TimeSpan.MaxValue];
 
