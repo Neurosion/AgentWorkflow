@@ -1,0 +1,116 @@
+using AgentWorkflow.Application;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Mcp.Composition;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Shouldly;
+
+namespace AgentWorkflow.Tests.Mcp.Reading;
+
+public class StartupTests
+{
+    private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    // TP-88
+    [Theory]
+    [InlineData(new[] { "--actor", "dev-1" }, "--role")]
+    [InlineData(new[] { "--role", "nobody", "--actor", "dev-1" }, "nobody")]
+    [InlineData(new[] { "--role", "rollup", "--actor", "dev-1" }, "rollup")]
+    [InlineData(new[] { "--role", "dev" }, "--actor")]
+    public async Task Startup_fails_without_a_session_role_and_actor_and_serves_nothing(string[] args, string named)
+    {
+        using var host = TestServer.Build(args);
+
+        var failure = await Should.ThrowAsync<StartupFailedException>(() => host.StartAsync(Ct));
+
+        failure.Message.ShouldContain(named);
+        Should.Throw<InvalidOperationException>(() => host.Services.GetRequiredService<IActorContext>().Actor);
+    }
+
+    [Theory]
+    [InlineData(null, "cannot be read")]
+    [InlineData("id: broken\n", "is invalid")]
+    public async Task Missing_or_invalid_definition_fails_startup(string? yaml, string reason)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.yaml");
+        if (yaml is not null)
+        {
+            await File.WriteAllTextAsync(path, yaml, Ct);
+        }
+
+        var config = TestServer.Config();
+        config["Workflow:Path"] = path;
+        using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"], config);
+
+        try
+        {
+            (await Should.ThrowAsync<StartupFailedException>(() => host.StartAsync(Ct))).Message.ShouldContain(reason);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [Theory]
+    [InlineData("Obsidian:BaseAddress", "ftp://vault/")]
+    [InlineData("Obsidian:CertificateThumbprint", "not-hex")]
+    [InlineData("Workflow:Path", "")]
+    [InlineData("Hierarchy:MaxDepth", "0")]
+    [InlineData("LegacyReading:TaskType", " ")]
+    public async Task Invalid_options_fail_startup(string key, string value)
+    {
+        var config = TestServer.Config();
+        config[key] = value;
+        using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"], config);
+
+        await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync(Ct));
+    }
+
+    // TP-89 amendment: MaxDepth bound from config, default 8.
+    [Theory]
+    [InlineData(null, 8)]
+    [InlineData("3", 3)]
+    public async Task Max_depth_is_bound_from_config(string? configured, int expected)
+    {
+        var config = TestServer.Config();
+        if (configured is not null)
+        {
+            config["Hierarchy:MaxDepth"] = configured;
+        }
+
+        await using var server = await TestServer.StartAsync("dev", config: config);
+
+        server.Services.GetRequiredService<HierarchyOptions>().MaxDepth.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task Session_actor_comes_from_the_command_line()
+    {
+        await using var server = await TestServer.StartAsync("code-reviewer", "reviewer-7");
+
+        var actor = server.Services.GetRequiredService<IActorContext>().Actor;
+        actor.Id.Value.ShouldBe("reviewer-7");
+        actor.Role.Value.ShouldBe("code-reviewer");
+    }
+
+    [Fact]
+    public async Task Reader_learns_the_relation_kinds_the_definition_declares()
+    {
+        await using var server = await TestServer.StartAsync("dev");
+
+        server.Services.GetRequiredService<IOptionsMonitor<ObsidianReadingOptions>>().CurrentValue.RelationKinds
+            .ShouldBe(["depends-on", "blocks"], ignoreOrder: true);
+    }
+
+    // F-26: the client enforces ObsidianOptions.Timeout itself.
+    [Fact]
+    public async Task Store_http_client_leaves_timeouts_to_the_client()
+    {
+        using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"]);
+
+        host.Services.GetRequiredService<HttpClient>().Timeout.ShouldBe(Timeout.InfiniteTimeSpan);
+    }
+}
