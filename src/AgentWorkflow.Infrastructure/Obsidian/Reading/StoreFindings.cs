@@ -2,7 +2,7 @@ using AgentWorkflow.Domain.Primitives;
 
 namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
 
-// Accumulates read annotations for one item; becomes its StoreReport.
+// Accumulates read annotations for one item; becomes its ReconcileReport.
 public sealed class StoreFindings
 {
     private readonly List<Violation> _blocking = [];
@@ -20,5 +20,5 @@ public sealed class StoreFindings
         return this;
     }
 
-    public StoreReport ToReport() => _blocking.Count + _warnings.Count == 0 ? StoreReport.Empty : new(_blocking.Distinct(), _warnings.Distinct());
+    public ReconcileReport ToReport() => _blocking.Count + _warnings.Count == 0 ? ReconcileReport.Empty : new(_blocking.Distinct(), _warnings.Distinct());
 }

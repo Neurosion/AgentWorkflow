@@ -12,13 +12,13 @@ public sealed record ItemContext
         WorkItem item,
         IEnumerable<WorkItem>? ancestors = null,
         IEnumerable<WorkItem>? children = null,
-        StoreReport? store = null,
+        ReconcileReport? store = null,
         WorkItem? cause = null)
     {
         Item = item ?? throw new ArgumentNullException(nameof(item));
         Ancestors = ValueList<WorkItem>.From(ancestors ?? []);
         Children = ValueList<WorkItem>.From(children ?? []);
-        Store = store ?? StoreReport.Empty;
+        Store = store ?? ReconcileReport.Empty;
         Cause = cause;
     }
 
@@ -28,7 +28,7 @@ public sealed record ItemContext
 
     public IReadOnlyList<WorkItem> Children { get; }
 
-    public StoreReport Store { get; }
+    public ReconcileReport Store { get; }
 
     // The item named by the last record's Cause, if read; null means unknown, never uncommitted.
     public WorkItem? Cause { get; }

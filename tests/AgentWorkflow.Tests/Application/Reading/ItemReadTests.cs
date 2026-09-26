@@ -28,7 +28,7 @@ public class ItemReadTests
             Item("S1-T1", "task", "bogus", parent: "S1", relations: [DependsOn("S1-T0"), new(RelationKind.Child, new("S1-T1-R1"))]),
             Item("S1-T1-R1", "finding", "open", parent: "S1-T1"),
             Item("S1-T1-R1-F1", "flag", "open", parent: "S1-T1-R1"));
-        _reader.Reports[new("S1-T1")] = new StoreReport([], [new(ViolationCode.LegacyFormat, "Legacy layout.", "S1-T1")]);
+        _reader.Reports[new("S1-T1")] = new ReconcileReport([], [new(ViolationCode.LegacyFormat, "Legacy layout.", "S1-T1")]);
 
         var view = Ok(await new GetWorkItem(Loader, Sample()).RunAsync("S1-T1", Ct));
 

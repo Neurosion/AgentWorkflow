@@ -80,7 +80,7 @@ public class ObsidianWorkItemWriterTests
         await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
 
         var back = await Read(Task2);
-        back.Store.ShouldBe(StoreReport.Empty);
+        back.Store.ShouldBe(ReconcileReport.Empty);
         back.Value.Assignee.ShouldBe(new RoleName("code-reviewer"));
         back.Value.Priority.ShouldBe(5);
         back.Value.Transitions.ShouldBe(read.Value.Transitions);
@@ -299,7 +299,7 @@ public class ObsidianWorkItemWriterTests
         _vault.Handler.Requests.ShouldContain(r => r.Method.Method == "MOVE");
         Patches().ShouldBeEmpty();
         var read = await Read(Task1);
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         var back = read.Value;
         back.Type.ShouldBe(item.Type);
         back.Title.ShouldBe(item.Title);
@@ -326,7 +326,7 @@ public class ObsidianWorkItemWriterTests
         await _vault.Writer().SaveAsync(item, null, Ct);
 
         var read = await Read(Task1);
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         read.Value.Lease.ShouldBe(new Lease(Dev, Now));
         read.Value.State.ShouldBe(new StateName("in-progress"));
         read.Value.Transitions.ShouldBe(item.Transitions);

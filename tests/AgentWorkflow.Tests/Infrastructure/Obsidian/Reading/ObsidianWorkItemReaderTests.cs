@@ -49,7 +49,7 @@ public class ObsidianWorkItemReaderTests
         var read = (await _vault.Reader().GetAsync(Id("AW-US-2"), Ct)).ShouldNotBeNull();
 
         read.Token.ShouldBe(new ConcurrencyToken("v7"));
-        read.Store.ShouldBe(StoreReport.Empty);
+        read.Store.ShouldBe(ReconcileReport.Empty);
         read.Value.Relations.ShouldBe([new Relation(RelationKind.Child, Id("AW-US-2-T1"))]);
         var gets = _vault.Handler.Requests.Where(r => r.Method == HttpMethod.Get).ToList();
         gets[0].Headers["Accept"].ShouldContain("document-map");
@@ -170,7 +170,7 @@ public class ObsidianWorkItemReaderTests
         ]);
         var child = (await _vault.Reader().GetAsync(Id("AW-US-1-T1"), Ct)).ShouldNotBeNull();
         child.Value.State.ShouldBe(new StateName("done"));
-        child.Store.ShouldBe(StoreReport.Empty);
+        child.Store.ShouldBe(ReconcileReport.Empty);
     }
 
     [Fact]

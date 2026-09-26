@@ -30,7 +30,7 @@ public class ItemContextLoaderTests
             Item("T-R1-F1", "flag", "open", parent: "T-R1"),
             Item("X", state: "done"),
             Item("Y", "task", "done", parent: "S"));
-        _reader.Reports[new("T")] = new StoreReport([], [new(ViolationCode.LegacyFormat, "legacy", "T")]);
+        _reader.Reports[new("T")] = new ReconcileReport([], [new(ViolationCode.LegacyFormat, "legacy", "T")]);
 
         var loaded = await Load("T");
 
