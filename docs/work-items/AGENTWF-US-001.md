@@ -1128,11 +1128,14 @@ T5 decisions — qa to add / amend Test Plan lines
    (without `MermaidExporter`) → T10 (read MCP tools).
 2. **M2 — enforced writes on typed items:** T18 → T11 (needs F-9 live
    check, run locally) → T12 ∥ T17.
-3. **M3 — usable in the pipeline:** T16 (existing vault items are legacy,
-   so writes to them need it), T13 (file-scope hook), T14 (client
-   samples; F-10), T15 (integration tests).
-4. **Deferred to end (not required to work):** `MermaidExporter` (T7
-   sub-part) and its TPs, T19 (report unify, DRY only).
+3. **M3 — usable in the pipeline (typed items):** T13 (file-scope hook),
+   T14 (client samples; F-10), T15 (integration tests).
+4. **Deferred to end (not required for the intended flow):**
+   `MermaidExporter` (T7 sub-part) and its TPs; T19 (report unify, DRY
+   only); T16 legacy micro-migration and open legacy questions (F-49).
+   Until then legacy notes stay read-only (reader already parses them;
+   writes/reservations on legacy items return `legacy-format`). Legacy
+   mitigations get patched in as real vault needs show up.
 
 ### Parallelism
 
@@ -2147,3 +2150,8 @@ Abbreviations: `D` = `src/AgentWorkflow.Domain`, `A` =
   adapter's non-atomic create window (store limitation, F-9 gate);
   detected by the create nonce when observable."
   Resolved 2026-09-26 (BA): P2 split into MOVE-check `already-exists`, lease-renewal stop, and accepted detection-only residual pending F-9; P6 now covers pre-reserve legacy migration (F-47).
+- **F-49** (open, dev, scope-question; deferred with T16 per user
+  2026-09-26): legacy `## Tasks` bullets that aren't tasks (e.g. a
+  `scope:` note) currently block the item as `legacy-unparseable`.
+  Options: skip + keep verbatim + non-blocking warning (recommended), or
+  keep blocking. Decide when legacy work resumes.

@@ -14,7 +14,7 @@ Branch `claude/festive-ptolemy-51hj1j`. Build clean, 962 tests green at 0559920.
     the Test Plan amend list (TP-06/37/41/235/89 + new lines) noted by the
     architect.
 - Next: see spec › Delivery order (M1 read-only → M2 writes → M3 pipeline;
-  Mermaid export + T19 deferred to end).
+  Mermaid export, T19, T16 legacy migration + F-49 deferred to end).
 - Open gates: F-9 (live plugin: MOVE atomicity/rename-onto-existing,
   `permanent` DELETE, object replace, dot folders), F-10 (per-subagent MCP
   scoping).
