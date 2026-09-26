@@ -80,6 +80,32 @@ public class ProviderCapabilitiesTests
             .ShouldHaveSingleItem()
             .Target.ShouldBe("field:tags");
 
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("child")]
+    public void Hierarchy_RelationTo_is_not_supported(string kind) =>
+        StatusAndTags.Check(new RelationTo(new RelationKind(kind), new WorkItemId("X-1")))
+            .ShouldHaveSingleItem()
+            .ShouldSatisfyAllConditions(
+                v => v.Code.ShouldBe(ViolationCode.NotSupported),
+                v => v.Target.ShouldBe($"relation:{kind}"));
+
+    // The hierarchy is the parent field; a store can't answer it as an edge, so it can't declare it either.
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("child")]
+    public void Hierarchy_relation_cannot_be_declared_supported(string kind) =>
+        Should.Throw<ArgumentException>(() =>
+            new ProviderCapabilities([QueryTerm.OnRelation(new RelationKind(kind), QueryFeature.Relation)]));
+
+    [Theory]
+    [InlineData("type")]
+    [InlineData("parent")]
+    public void Type_and_parent_fields_are_checked_like_any_field(string field) =>
+        new ProviderCapabilities([QueryTerm.OnField(field, QueryFeature.Equality)])
+            .Check(new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), "x"))
+            .ShouldBeEmpty();
+
     [Fact]
     public void Section_named_like_a_supported_field_is_not_supported() =>
         new ProviderCapabilities(

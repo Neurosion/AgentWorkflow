@@ -4,6 +4,13 @@ using AgentWorkflow.Domain.WorkItems;
 
 namespace AgentWorkflow.Domain.Persistence;
 
+public static class WorkItemQuery
+{
+    // A plain field predicate, so every store that filters on parent answers it without a new node type.
+    public static FieldEquals<WorkItem> ChildOf(WorkItemId parent) =>
+        new(WorkItemFields.Parent, (parent ?? throw new ArgumentNullException(nameof(parent))).Value);
+}
+
 public sealed class TagContains(string tag) : ISpecification<WorkItem>
 {
     public string Tag { get; } = !string.IsNullOrWhiteSpace(tag) ? tag : throw new ArgumentException("Tag must not be blank.", nameof(tag));
@@ -34,10 +41,14 @@ public sealed class RelationTo : ISpecification<WorkItem>
             : [QueryTerm.OnRelation(Kind, QueryFeature.Relation), QueryTerm.OnRelation(Kind, QueryFeature.MultiHopRelation)];
 
     // One item holds only its own edges; answering multi-hop from them would be a silently partial result.
+    // Hierarchy isn't an edge (see QueryTerm.IsHierarchyRelation): a false here would read as "no parent".
     public bool IsSatisfiedBy(WorkItem candidate) =>
-        Hops == 1
-            ? candidate.Relations.Contains(new Relation(Kind, Target))
-            : throw new NotSupportedException("Multi-hop relations need the store, not one item's edges.");
+        (Hops, QueryTerm.IsHierarchy(Kind)) switch
+        {
+            (_, true) => throw new NotSupportedException($"'{Kind.Value}' is the hierarchy; query it with the parent field (ChildOf)."),
+            (1, _) => candidate.Relations.Contains(new Relation(Kind, Target)),
+            _ => throw new NotSupportedException("Multi-hop relations need the store, not one item's edges."),
+        };
 }
 
 public sealed class SectionMatches : ISpecification<WorkItem>

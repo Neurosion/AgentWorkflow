@@ -12,9 +12,10 @@ public class SpecificationTests
 
     private static readonly WorkItem Item = new(
         new WorkItemId("AGENTWF-US-001"),
-        new ItemTypeName("story"),
+        new ItemTypeName("task"),
         "Build it",
         new StateName("backlog"),
+        parent: new WorkItemId("AGENTWF-US"),
         lease: new Lease(new ActorId("dev-1"), DateTimeOffset.UnixEpoch),
         tags: ["pipeline", "mcp"],
         relations: [new Relation(RelationKind.DependsOn, new WorkItemId("AGENTWF-US-000"))],
@@ -29,6 +30,9 @@ public class SpecificationTests
     [InlineData("title", "Build it", true)]
     [InlineData("priority", "2", true)]
     [InlineData("tags", "mcp", true)]
+    [InlineData("type", "task", true)]
+    [InlineData("type", "story", false)]
+    [InlineData("parent", "AGENTWF-US", true)]
     public void FieldEquals_matches_field_value(string field, string value, bool expected) =>
         new FieldEquals<WorkItem>(WorkItemFields.All.Single(f => f.Name == field), value).IsSatisfiedBy(Item).ShouldBe(expected);
 
@@ -37,6 +41,34 @@ public class SpecificationTests
         new FieldEquals<WorkItem>(WorkItemFields.Owner, "dev-1")
             .IsSatisfiedBy(new WorkItem(new WorkItemId("X-1"), new ItemTypeName("story"), "t",new StateName("backlog")))
             .ShouldBeFalse();
+
+    [Theory]
+    [InlineData("AGENTWF-US", true)]
+    [InlineData("AGENTWF", false)]
+    [InlineData("AGENTWF-US-001", false)]
+    public void ChildOf_matches_direct_children_only(string parent, bool expected) =>
+        WorkItemQuery.ChildOf(new WorkItemId(parent)).IsSatisfiedBy(Item).ShouldBe(expected);
+
+    [Fact]
+    public void ChildOf_is_FieldEquals_on_parent()
+    {
+        var spec = WorkItemQuery.ChildOf(new WorkItemId("AGENTWF-US"));
+
+        (spec.Field, spec.Value).ShouldBe((WorkItemFields.Parent, "AGENTWF-US"));
+    }
+
+    [Fact]
+    public void ChildOf_never_matches_a_root_item() =>
+        WorkItemQuery.ChildOf(new WorkItemId("AGENTWF-US"))
+            .IsSatisfiedBy(new WorkItem(new WorkItemId("X-1"), new ItemTypeName("story"), "t", new StateName("backlog")))
+            .ShouldBeFalse();
+
+    [Theory]
+    [InlineData("parent")]
+    [InlineData("child")]
+    public void Hierarchy_RelationTo_refuses_in_memory_evaluation(string kind) =>
+        Should.Throw<NotSupportedException>(() =>
+            new RelationTo(new RelationKind(kind), new WorkItemId("AGENTWF-US")).IsSatisfiedBy(Item));
 
     [Theory]
     [InlineData(new[] { "done", "backlog" }, true)]
