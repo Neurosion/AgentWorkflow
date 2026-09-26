@@ -105,7 +105,7 @@ public sealed class WorkItem
 
     public IReadOnlyList<WorkItemChange> PendingChanges => _changes.AsReadOnly();
 
-    public static WorkItem Create(
+    public static Outcome<WorkItem> Create(
         WorkItemId id,
         ItemTypeName type,
         string title,
@@ -117,10 +117,17 @@ public sealed class WorkItem
         IEnumerable<KeyValuePair<SectionName, string>> sections)
     {
         ArgumentNullException.ThrowIfNull(scope);
+        var distinct = relations.Distinct().ToList();
+        var rejected = distinct.Select(r => r.Kind).Distinct().Select(UnsettableKind).OfType<Violation>().ToList();
+        if (rejected.Count > 0)
+        {
+            return Outcome.Fail<WorkItem>(rejected);
+        }
+
         var sectionList = sections.ToList();
-        var item = new WorkItem(id, type, title, initial, parent, origin, scope, relations: relations, sections: sectionList);
+        var item = new WorkItem(id, type, title, initial, parent, origin, scope, relations: distinct, sections: sectionList);
         item._changes.Add(new Created(type, item.Title, initial, parent, origin, scope, item._relations, sectionList));
-        return item;
+        return Outcome.Ok(item);
     }
 
     public void Claim(Lease lease)
@@ -272,16 +279,9 @@ public sealed class WorkItem
 
     public Outcome<IReadOnlyList<Relation>> SetRelations(RelationKind kind, IEnumerable<WorkItemId> targets)
     {
-        if (kind == RelationKind.References)
+        if (UnsettableKind(kind) is { } rejected)
         {
-            return Outcome.Fail<IReadOnlyList<Relation>>(
-                new Violation(ViolationCode.Rejected, "'references' is derived from prose and can't be set.", kind.Value));
-        }
-
-        if (kind == RelationKind.Parent || kind == RelationKind.Child)
-        {
-            return Outcome.Fail<IReadOnlyList<Relation>>(
-                new Violation(ViolationCode.Rejected, $"'{kind}' is the item hierarchy, fixed at creation.", kind.Value));
+            return Outcome.Fail<IReadOnlyList<Relation>>(rejected);
         }
 
         var distinct = targets.Distinct().ToList();
@@ -330,6 +330,18 @@ public sealed class WorkItem
     {
         var index = _tasks.FindIndex(t => t.Id == taskId);
         return index < 0 ? null : index;
+    }
+
+    private static Violation? UnsettableKind(RelationKind kind)
+    {
+        if (kind == RelationKind.References)
+        {
+            return new(ViolationCode.Rejected, "'references' is derived from prose and can't be set.", kind.Value);
+        }
+
+        return kind == RelationKind.Parent || kind == RelationKind.Child
+            ? new(ViolationCode.Rejected, $"'{kind}' is the item hierarchy, fixed at creation.", kind.Value)
+            : null;
     }
 
     private static Violation TaskNotFound(TaskId taskId) =>
