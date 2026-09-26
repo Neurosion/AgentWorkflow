@@ -32,6 +32,7 @@ public sealed record ViolationCode : KindValue
     public static readonly ViolationCode MigrationIncomplete = new("migration-incomplete");
     public static readonly ViolationCode MalformedNote = new("malformed-note");
     public static readonly ViolationCode AlreadyExists = new("already-exists");
+    public static readonly ViolationCode NotReady = new("not-ready");
 
     public static IReadOnlyList<ViolationCode> WellKnown { get; } =
     [
@@ -39,7 +40,7 @@ public sealed record ViolationCode : KindValue
         RoleDenied, LeaseHeld, GuardFailed, SchemaInvalid, UnreachableState, NoFileScope, OutOfScope, PathOutsideRoot,
         NoReadyTask, DependencyUnmet, UntrackedHistory, MalformedLease, UndeclaredType, IllegalChild, HierarchyCycle,
         RollupBlocked, UnfiredRollup, UncommittedChild, LegacyFormat, LegacyUnparseable, MigrationIncomplete,
-        MalformedNote, AlreadyExists,
+        MalformedNote, AlreadyExists, NotReady,
     ];
 
     public ViolationCode(string value) : base(value) { }

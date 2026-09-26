@@ -20,9 +20,9 @@ public class TypedItemTests
         var ctx = Ctx(epic);
 
         Pairs(Failures(_policy.Evaluate(Definition, ctx, DevActor, Submitted, StageOutput.Empty, Now))).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
-        Pairs(_policy.Reconcile(Definition, ctx).Blocking).ShouldBe([(ViolationCode.UndeclaredType, "E")]);
+        Pairs(_policy.Reconcile(Definition, ctx).Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
         _policy.CheckReadiness(Definition, StageOf(TaskType, Backlog), ctx, [], DevActor, Now).Select(v => v.Code).ShouldContain(ViolationCode.UndeclaredType);
-        _policy.PermittedTriggers(Definition, epic, DevActor, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition, ctx, DevActor, Now).ShouldBeEmpty();
         _policy.Derive(Definition, ctx).ShouldBeEmpty();
         _policy.EvaluateAdvance(Definition, ctx, Now).ShouldBeNull();
     }
@@ -67,7 +67,21 @@ public class TypedItemTests
     {
         var story = StoryItem(InProgress, lease: LiveLease(LeadActor));
 
-        _policy.PermittedTriggers(Definition, story, LeadActor, Now).ShouldNotContain(TasksComplete);
+        _policy.PermittedTriggers(Definition, Ctx(story), LeadActor, Now).ShouldNotContain(TasksComplete);
+    }
+
+    // TP-41: a gate on the target withholds the trigger Evaluate would reject.
+    [Fact]
+    public void Gate_blocked_trigger_is_not_permitted()
+    {
+        var story = StoryItem(InReview, lease: LiveLease(ReviewerActor));
+        var open = Child(story, Finding, Open, "R1");
+        var clean = StageOutput.Parse("""{"outcome":"clean"}""");
+
+        _policy.PermittedTriggers(Definition, Ctx(story, children: [open]), ReviewerActor, Now).ShouldNotContain(Approved);
+        Failures(_policy.Evaluate(Definition, Ctx(story, children: [open]), ReviewerActor, Approved, clean, Now))
+            .Select(v => v.Code).ShouldBe([ViolationCode.RollupBlocked]);
+        _policy.PermittedTriggers(Definition, Ctx(story), ReviewerActor, Now).ShouldContain(Approved);
     }
 
     // TP-41: ask only for the lease holder in a stage state; answer never for agents.
@@ -77,10 +91,10 @@ public class TypedItemTests
         var task = Item("S-T1", TaskType, Backlog, parent: new WorkItemId("S"), lease: LiveLease(DevActor));
         var parked = Item("S-T1", TaskType, Parked, parent: new WorkItemId("S"), lease: LiveLease(DevActor), transitions: [Moved(Backlog, Parked)]);
 
-        _policy.PermittedTriggers(Definition, task, DevActor, Now).ShouldBe([Submitted, Obsoleted, WorkflowTriggers.Ask]);
-        _policy.PermittedTriggers(Definition, task, OtherDev, Now).ShouldBeEmpty();
-        _policy.PermittedTriggers(Definition, parked, DevActor, Now).ShouldBeEmpty();
-        _policy.PermittedTriggers(Definition, parked, HumanActor, Now).ShouldBe([WorkflowTriggers.Answer]);
+        _policy.PermittedTriggers(Definition, Ctx(task), DevActor, Now).ShouldBe([Submitted, Obsoleted, WorkflowTriggers.Ask]);
+        _policy.PermittedTriggers(Definition, Ctx(task), OtherDev, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition, Ctx(parked), DevActor, Now).ShouldBeEmpty();
+        _policy.PermittedTriggers(Definition, Ctx(parked), HumanActor, Now).ShouldBe([WorkflowTriggers.Answer]);
     }
 
     // TP-34: answer returns to the task stage it parked from.

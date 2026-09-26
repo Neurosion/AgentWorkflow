@@ -55,10 +55,7 @@ internal sealed class TypeInvariants
         }
     }
 
-    private IEnumerable<Violation> Initial() =>
-        _type.Initial is { } initial
-            ? Declared(initial, "Initial state")
-            : [Rejected($"No initial state is declared for {Name}.", _type.Name.Value)];
+    private IEnumerable<Violation> Initial() => Declared(_type.Initial, "Initial state");
 
     private IEnumerable<Violation> Park()
     {

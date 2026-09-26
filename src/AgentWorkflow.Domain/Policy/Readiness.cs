@@ -82,5 +82,5 @@ internal static class Readiness
 
     private static Violation Unmet(WorkItemId dep, string message) => new(ViolationCode.DependencyUnmet, message, dep.Value);
 
-    private static Violation NotReady(string message, string target) => new(ViolationCode.Rejected, message, target);
+    private static Violation NotReady(string message, string target) => new(ViolationCode.NotReady, message, target);
 }

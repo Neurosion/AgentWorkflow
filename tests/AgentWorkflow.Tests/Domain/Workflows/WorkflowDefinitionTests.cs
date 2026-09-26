@@ -358,18 +358,6 @@ public class WorkflowDefinitionTests
 
     // TP-25
     [Fact]
-    public void Missing_initial_fails()
-    {
-        var b = WithStory(t => t with { Initial = null });
-
-        var v = b.BuildFailed().ShouldHaveSingleItem();
-
-        v.Code.ShouldBe(ViolationCode.Rejected);
-        v.Target.ShouldBe("story");
-    }
-
-    // TP-25
-    [Fact]
     public void Undeclared_initial_fails()
     {
         var b = WithStory(t => t with { Initial = Reviewed });
