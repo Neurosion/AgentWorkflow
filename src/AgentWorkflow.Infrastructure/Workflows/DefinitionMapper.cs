@@ -1,0 +1,166 @@
+using System.Text.Json;
+using System.Xml;
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.Workflows;
+
+namespace AgentWorkflow.Infrastructure.Workflows;
+
+// DTO → Domain inputs. Shape and closed values are already schema-checked; only guard names and lease
+// values need the loaded context, and the Domain checks every cross-reference itself.
+internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, TimeSpan defaultLease)
+{
+    private readonly List<Violation> _violations = [];
+
+    public IReadOnlyList<Violation> Violations => _violations;
+
+    public Outcome<WorkflowDefinition> Map(WorkflowDto dto)
+    {
+        var types = dto.Types.Select(t => Type(t.Key, t.Value)).ToList();
+        var result = WorkflowDefinition.Create(
+            new WorkflowId(Required(dto.Id)),
+            types,
+            Name(dto.FlagType),
+            Name(dto.FindingType),
+            dto.Children.SelectMany(r => r.Child.Select(c => new ChildRule(new(r.Parent), new(c)))),
+            dto.Rollups.Gates.Select(Gate),
+            dto.Rollups.Advances.Select(a => new AdvanceRule(new(a.Child), Selector(Required(a.States)), new(a.Parent), new(a.Trigger))));
+
+        IReadOnlyList<Violation> all = [.. _violations, .. result is Outcome<WorkflowDefinition>.Failed f ? f.Violations : []];
+        return all.Count == 0 ? result : Outcome.Fail<WorkflowDefinition>(all);
+    }
+
+    private ItemTypeDefinition Type(string name, ItemTypeDto dto)
+    {
+        var path = YamlPath.Key("types", name);
+        var stages = dto.Stages.Select((s, i) => Stage(s, YamlPath.Index(YamlPath.Key(path, "stages"), i))).ToList();
+        var transitions = dto.Transitions
+            .SelectMany((t, i) => Transitions(t, YamlPath.Index(YamlPath.Key(path, "transitions"), i), stages))
+            .ToList();
+        return new(
+            new(name),
+            dto.IdSuffix,
+            new(Required(dto.Initial)),
+            [.. dto.States.Select(State)],
+            transitions,
+            stages,
+            [.. dto.Derived.Select(Derived)],
+            dto.FileScope);
+    }
+
+    private static StateDefinition State(StateDto dto) =>
+        new(new(dto.Name), dto.Kind is { } kind ? ClosedValues<StateKind>.Parse(kind) : StateKind.Normal, dto.SatisfiesDependencies, dto.SatisfiesSiblings);
+
+    // One transition per `from`; submits leaving a stage with an output schema are checked against it.
+    private IEnumerable<TransitionDefinition> Transitions(TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages)
+    {
+        var declared = dto.Guards.Select((g, j) => Guard(g, YamlPath.Index(YamlPath.Key(path, "guards"), j))).ToList();
+        TransitionTarget target = dto.ReturnToOrigin ? TransitionTarget.ReturnToOrigin.Instance : new TransitionTarget.State(new(Required(dto.To)));
+        var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
+        return dto.From.Select(from =>
+        {
+            var state = new StateName(from);
+            IReadOnlyList<GuardRef> checks = stages.FirstOrDefault(s => s.State == state)?.OutputSchema is { } schema
+                ? [.. declared, new(OutputSchemaGuard.GuardName, [schema.Value])]
+                : declared;
+            return new TransitionDefinition(state, target, new(dto.Trigger), [.. dto.Roles.Select(r => new RoleName(r))], when, checks);
+        });
+    }
+
+    private GuardRef Guard(GuardDto dto, string path)
+    {
+        var guard = new GuardRef(dto.Name, dto.Args);
+        if (guards.TryResolve(guard) is Outcome<IGuard>.Failed failed)
+        {
+            _violations.AddRange(failed.Violations.Select(v => tree.At(path, v.Code, v.Message)));
+        }
+
+        return guard;
+    }
+
+    private StageDefinition Stage(StageDto dto, string path) =>
+        new(
+            new(dto.State),
+            new(dto.Role),
+            Lease(dto.Lease, YamlPath.Key(path, "lease")),
+            [.. dto.Projection.Select(s => new SectionName(s))],
+            [.. dto.ParentProjection.Select(s => new SectionName(s))],
+            [.. dto.ParentStates.Select(s => new StateName(s))],
+            dto.OutputSchema is { } schema ? new SchemaRef(schema) : null,
+            new(
+                dto.Output.Sections.ToDictionary(p => p.Key, p => new SectionName(p.Value)),
+                [.. dto.Output.Activities.Select(a => new ActivityKind(a))],
+                [.. dto.Output.Resolves.Select(a => new ActivityKind(a))],
+                [.. dto.Output.Relations.Select(r => new RelationKind(r))],
+                [.. dto.Output.Children.Select(c => new ItemTypeName(c))]),
+            dto.Review is { } review ? new ReviewSettings(Feedback(review.Feedback), Name(review.ActivityKind, v => new ActivityKind(v))) : null);
+
+    // Bare child-items stays null: the Domain resolves it to the definition's finding type.
+    private static FeedbackMode? Feedback(FeedbackDto? dto) => dto switch
+    {
+        null => null,
+        { Mode: FeedbackModes.ActivityRecords } => FeedbackMode.ActivityRecords.Instance,
+        { Mode: FeedbackModes.ChildItems, FindingType: null } => null,
+        { Mode: FeedbackModes.ChildItems, FindingType: { } type } => new FeedbackMode.ChildItems(new(type)),
+        _ => throw new InvalidOperationException($"'{dto.Mode}' is not a feedback mode; workflow.schema.json and the loader disagree."),
+    };
+
+    // The schema checks the ISO 8601 form; the range can still overflow a TimeSpan.
+    private TimeSpan Lease(string? lease, string path)
+    {
+        if (lease is null)
+        {
+            return defaultLease;
+        }
+
+        try
+        {
+            return XmlConvert.ToTimeSpan(lease);
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            _violations.Add(tree.At(path, ViolationCode.SchemaInvalid, $"Lease '{lease}' is not a usable duration: {ex.Message}"));
+            return defaultLease;
+        }
+    }
+
+    private static DerivedStateRule Derived(DerivedDto dto) =>
+        new(new(dto.Name), Name(dto.State, v => new StateName(v)), [.. dto.When.Select(Condition)]);
+
+    private static DerivedCondition Condition(ConditionDto dto) =>
+        dto.Activity is { } activity
+            ? new DerivedCondition.Activity(new(activity), new(Required(dto.Outcome)), dto.Unresolved)
+            : Quantified(dto, (quantifier, selector) => new DerivedCondition.Children(new(Required(dto.Child)), quantifier, selector));
+
+    private static GateRule Gate(GateDto dto) =>
+        Quantified(dto, (quantifier, selector) => new GateRule(
+            new(dto.Parent), [.. dto.To.Select(s => new StateName(s))], [.. dto.Child.Select(c => new ItemTypeName(c))], quantifier, selector, dto.Min));
+
+    private static T Quantified<T>(IQuantified dto, Func<Quantifier, StateSelector, T> build) => dto switch
+    {
+        { AllIn: { } s } => build(Quantifier.AllIn, Selector(s)),
+        { AnyIn: { } s } => build(Quantifier.AnyIn, Selector(s)),
+        { NoneIn: { } s } => build(Quantifier.NoneIn, Selector(s)),
+        _ => throw new InvalidOperationException("No quantifier; workflow.schema.json and the loader disagree."),
+    };
+
+    private static StateSelector Selector(SelectorDto dto) =>
+        dto.Class is { } cls
+            ? new StateSelector.Class(ClosedValues<StateClass>.Parse(cls))
+            : new StateSelector.States(Required(dto.States).Select(s => new StateName(s)));
+
+    // `when` compares scalars by JSON text (StageOutput.Matches), so non-strings keep their raw form.
+    private static string Text(JsonElement value) =>
+        value.ValueKind == JsonValueKind.String ? value.GetString()! : value.GetRawText();
+
+    private static ItemTypeName? Name(string? value) => Name(value, v => new ItemTypeName(v));
+
+    private static T? Name<T>(string? value, Func<string, T> create)
+        where T : class =>
+        value is null ? null : create(value);
+
+    // The schema requires these; null here means schema and DTO drifted.
+    private static T Required<T>(T? value)
+        where T : class =>
+        value ?? throw new InvalidOperationException($"Required {typeof(T).Name} missing; workflow.schema.json and the loader disagree.");
+}
