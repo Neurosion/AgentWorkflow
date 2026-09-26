@@ -1295,11 +1295,11 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 
 - Format: `TP-NN [task] check`. Tests live in the task's `T/...` scope.
   Ids grouped per task; Rev 6 additions use 150+ blocks, F-45 additions
-  310+, T19 340+ (gaps intended).
+  310+, T19 340+, F-51/F-52/F-54/F-55 350+ (gaps intended).
 - UC-n = nth use case above. AC ids = group letter + position: Q query,
   E enforcement, H types/hierarchy, R rollups, C claiming, F review
-  feedback, G flags, D decisions, S file scope, V derived, P persistence,
-  X structure.
+  feedback, B review children, G flags, D decisions, S file scope,
+  V derived, P persistence, X structure.
 - Ticks kept only where the line and the implemented behavior stand
   unchanged. Retired (Rev 6 model deleted): TP-14 (→ TP-112), TP-16
   (→ TP-200), TP-24.
@@ -1323,21 +1323,22 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | UC-5 raise_flag / ask_decision always out | TP-44, TP-112, TP-113, TP-119, TP-290, TP-295, TP-311 |
 | UC-6 compare-and-swap writes | TP-62, TP-91, TP-107, TP-140, TP-146, TP-160, TP-172, TP-174, TP-310, TP-311 |
 | UC-7 status vs activity outcomes | TP-15, TP-36, TP-83, TP-117, TP-118, TP-238, TP-239 |
-| UC-8 workflow in config | TP-20–TP-27, TP-50–TP-59, TP-210–TP-222, TP-260 |
+| UC-8 workflow in config | TP-20–TP-27, TP-50–TP-59, TP-210–TP-222, TP-260, TP-350, TP-355, TP-356, TP-361 |
 | UC-9 generic ports | TP-45, TP-47, TP-48, TP-73 |
 | UC-10 typed relations canonical | TP-18, TP-19, TP-42, TP-71, TP-72, TP-95, TP-201, TP-287 |
 | UC-11 transition timestamps | TP-11, TP-109, TP-178 |
-| UC-12 one ready child per agent | TP-37, TP-38, TP-102–TP-107, TP-146, TP-149, TP-232, TP-233, TP-292, TP-293 |
+| UC-12 one ready child per agent | TP-37, TP-38, TP-102–TP-107, TP-146, TP-149, TP-232, TP-233, TP-292, TP-293, TP-357 |
 | UC-13 human answer_decision | TP-12, TP-34, TP-114, TP-115, TP-144 |
 | UC-14 file edits vs claimed item scope | TP-120–TP-134, TP-145 |
-| UC-15 types with own lifecycles | TP-50, TP-210–TP-212, TP-243, TP-246 |
-| UC-16 allowed child types | TP-50, TP-214, TP-216, TP-235, TP-237 |
-| UC-17 gate rollups | TP-39, TP-58, TP-177, TP-223, TP-230, TP-236, TP-245 |
-| UC-18 advance rollups | TP-59, TP-178–TP-180, TP-231, TP-302 |
-| UC-19 findings as child items | TP-175, TP-184, TP-238, TP-248, TP-300 |
-| UC-20 feedback mode per review stage | TP-176, TP-216, TP-238, TP-248, TP-301 |
-| UC-21 flag as child item | TP-112, TP-183, TP-263, TP-290, TP-291, TP-330 |
-| UC-22 parent sections in context | TP-81, TP-89, TP-262 |
+| UC-15 types with own lifecycles | TP-50, TP-351, TP-353, TP-210–TP-212, TP-243, TP-246 |
+| UC-16 allowed child types | TP-50, TP-352, TP-214, TP-216, TP-235, TP-237 |
+| UC-17 gate rollups | TP-39, TP-58, TP-177, TP-223, TP-230, TP-236, TP-245, TP-351, TP-359 |
+| UC-18 advance rollups | TP-59, TP-178–TP-180, TP-231, TP-302, TP-351, TP-358 |
+| UC-19 findings as child items | TP-175, TP-184, TP-238, TP-248, TP-300, TP-353, TP-358 |
+| UC-20 review child per reviewer role | TP-50, TP-58, TP-300, TP-302, TP-351, TP-352, TP-354, TP-356–TP-360 |
+| UC-21 feedback mode per review stage | TP-176, TP-216, TP-238, TP-248, TP-301 |
+| UC-22 flag as child item | TP-112, TP-183, TP-263, TP-290, TP-291, TP-330 |
+| UC-23 parent sections in context | TP-81, TP-89, TP-262 |
 
 ### Traceability — acceptance criteria
 
@@ -1361,19 +1362,19 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | H3 disallowed parent→child create rejected, nothing written | TP-214, TP-237 |
 | H4 ≤ 1 parent, acyclic; persisted break blocking | TP-201, TP-235, TP-247, TP-79, TP-89 |
 | H5 child owns state/lease/records; parent + siblings unchanged | TP-110, TP-113, TP-184, TP-186, TP-244 |
-| H6 concurrent claims/submits on typed sibling children both succeed | TP-149, TP-186, TP-292 |
+| H6 concurrent claims/submits on typed sibling children both succeed | TP-149, TP-186, TP-292, TP-357 |
 | H7 legacy siblings concurrent → one migrates + succeeds, other `precondition-failed`, retry succeeds (F-38) | TP-160, TP-307, TP-321 |
 | H8 write to legacy embedded child → family migrated first, lands on child's note | TP-99, TP-164, TP-296, TP-304, TP-317 |
 | H9 stage creates only declared child types; update only own, initial | TP-237, TP-174 |
 | H10 missing parent / disallowed pair on read → blocking | TP-235, TP-79 |
 | R1 gate reject names each child id + state | TP-39, TP-177 |
-| R2 sample story → done blocked by unfinished task / non-terminal finding | TP-58, TP-245, TP-302 |
+| R2 sample story → done blocked by unfinished task / non-terminal finding / review not `passed` | TP-58, TP-245, TP-302, TP-359 |
 | R3 direct children only; no rule → never gated | TP-230 |
 | R4 advance fires with record in same operation | TP-178, TP-231, TP-302 |
 | R5 advance fail → child stands, parent `unfired-rollup` | TP-179, TP-236 |
 | R6 persisted gate break → reconcile naming rule + child | TP-236 |
 | R7 rule with undeclared type/state/trigger or disallowed pair → load fails | TP-218, TP-219, TP-223 |
-| C1 readiness (stage state, lease, parent state, own + ancestor deps) | TP-37, TP-41, TP-38, TP-234, TP-293 |
+| C1 readiness (stage state, lease, parent state, own + ancestor deps) | TP-37, TP-41, TP-38, TP-234, TP-293, TP-357 |
 | C2 per-type dependency- and sibling-satisfying lists | TP-213, TP-59 |
 | C3 sibling vs non-sibling edge, never both lists | TP-232 |
 | C4 S/T1/T2/T3 example | TP-233, TP-293 |
@@ -1388,9 +1389,17 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | C13 sample task `in-review → done` via own review stage | TP-59 |
 | F1 feedback mode declared, default `child-items`, bad finding type fails load | TP-216 |
 | F2 `findings`/`clean` mismatch → `schema-invalid` | TP-238, TP-248 |
-| F3 `child-items`: N finding children + activity, one operation | TP-175, TP-238, TP-300 |
+| F3 `child-items`: N finding children under the item the stage acts on + activity, one operation | TP-175, TP-238, TP-300, TP-358 |
 | F4 one finding moves, siblings + activity unchanged | TP-184, TP-300 |
 | F5 `activity-records`: records, no children, unresolved until resolving stage | TP-176, TP-239, TP-301 |
+| B1 planning omits a review type → `test-planned` rejected naming it, nothing written | TP-58, TP-352 |
+| B2 review child ready only while story `in-review`; own reviewer role; independent claims/submits | TP-351, TP-357 |
+| B3 `clean` → `passed`; `findings` → `changes-requested` + finding children, story `in-review` + `needs-revision` | TP-351, TP-354, TP-359 |
+| B4 last finding terminal → review `pending` by `rollup`, record | TP-351, TP-358 |
+| B5 no reset effect → only the reopened review returns to `pending`; passed stay `passed` | TP-356, TP-359 |
+| B6 reset effect on trigger X: children of T in class C → S, same save, records; parent gate rejects until passed | TP-360 |
+| B7 reset effect with undeclared type/trigger/class or foreign target state → load fails | TP-361 |
+| B8 submit toward `passed` with a non-terminal finding → rejected naming it | TP-351, TP-358 |
 | G1 `raise_flag` → flag child in initial state; item unchanged | TP-112, TP-290 |
 | G2 flag type allowed under every type, else load fails | TP-214, TP-263 |
 | G3 flag moves only by its type's transitions/roles | TP-183, TP-246 |
@@ -1404,7 +1413,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | S4 escaping path blocked before glob | TP-121, TP-125, TP-128, TP-131–TP-134 |
 | S5 no scope / unscoped type / no claim → `no-file-scope` | TP-123, TP-126, TP-127, TP-145 |
 | S6 server unreachable/error → hook blocks | TP-126, TP-129, TP-130 |
-| V1 derived `reviewed`/`needs-revision` (both modes), not persisted/settable | TP-17, TP-36, TP-83, TP-117, TP-118, TP-245 |
+| V1 derived `reviewed`/`needs-revision` (both modes), not persisted/settable | TP-17, TP-36, TP-83, TP-117, TP-118, TP-245, TP-354 |
 | V2 derived rules per type over activities and children | TP-220, TP-242 |
 | P1 edit = token-checked partial update, never whole note | TP-61, TP-90, TP-91, TP-94 |
 | P2 create where note exists at MOVE check → `already-exists`, note unchanged | TP-98, TP-268, TP-305, TP-333 |
@@ -1420,7 +1429,7 @@ Parallel groups: {T4, T6}, {T8, Domain chain}, {T13, T18}, {T13, T16},
 | X1 five projects in `.slnx` | TP-66 |
 | X2 layer rules fitness | existing `LayerDependencyTests`, TP-67 |
 | X3 read-only tools ship first | TP-87 |
-| X4 sample declares 4 types, pairs, one review stage per mode | TP-50 |
+| X4 sample declares story, task, finding, flag, one review type per reviewer role, pairs, a review stage per mode | TP-50 |
 
 Decisions without an AC
 
@@ -1440,6 +1449,11 @@ Decisions without an AC
 | T8 sweep cap, permanent temp DELETE | TP-327 |
 | T5 decisions (`CheckReadiness`, gated `PermittedTriggers`, multi-parent contract, finding shapes) | TP-06, TP-37, TP-41, TP-51, TP-79, TP-89, TP-235, TP-247, TP-248 |
 | T19 one report type | TP-340 |
+| F-51 review children (types, pairs, planning-declared, reopen via advance) | TP-50, TP-58, TP-184, TP-262, TP-300, TP-302, TP-351–TP-354, TP-357–TP-359 |
+| F-52 obsolete/cancelled carry no output-schema guard, any role | TP-355 |
+| F-54 architect declares reviews; only the failing review reopens | TP-352, TP-356, TP-359 |
+| F-55 reset effect (pending architect design) | TP-356, TP-360, TP-361 |
+| Sample status ownership per `.agents/pipeline.md` | TP-350 |
 | F-27 review notes | TP-09, TP-78, TP-182, TP-260, TP-290, TP-295 |
 
 ### Test cases
@@ -1494,6 +1508,7 @@ T4 — `WorkflowDefinition` (type registry)
 - [x] TP-221 [T4] Deleted model absent (reflection over Domain): `TaskStates`, `TaskSettings`, `WorkUnit`, `PipelineTask`, `Flag`, `TaskDependency`, `TaskId`, `TransitionRecord.Task`, `Activity.Task`; no `"task"`/`"finding"`/`"flag"` type literal in `src/AgentWorkflow.Domain` sources.
 - [x] TP-222 [T4] Each load invariant violated alone → exactly its code; all violated together → all reported.
 - [x] TP-223 [T4] `StateSelector`: `States` over a mixed child list, or naming another type's state → fails; `Class` resolving empty for any listed child type → fails naming type + class; `Resolve` per class (`terminal`, `non-terminal` incl. park, `park`, `satisfies-dependencies`, `satisfies-siblings`); renaming a terminal state keeps class gates/derived rules valid.
+- [ ] TP-361 [T4] F-55 (pending architect design): reset effect naming an undeclared trigger, type or state class, or a target state not declared by that type → load fails, each reported; valid effect loads.
 - [x] TP-224 [T4] Stageless type: no park required, no synthesized `ask`, not claimable; derived rule `State` optional, when set must be the item type's.
 
 T5 — policy
@@ -1540,20 +1555,27 @@ T6 — ports
 - [x] TP-49 [T6] `RelationTo(parent|child)` → `not-supported`, target `relation:parent`/`relation:child`.
 
 T7 — definition adapter
-- [ ] TP-50 [T7] Sample loads: story, task, finding, flag; pairs story→task, story→finding, task→finding, *→flag; story review `child-items`, task review `activity-records`; per-type park with `human` `answer`; `reviewed`/`needs-revision` rules; no declared `ask`, synthesized asks present per stage.
-- [ ] TP-51 [T7] Schema rejects unknown key, missing required key (incl. a type without `initial`; Domain `Initial` is non-null), wrong type; error carries YAML path.
-- [ ] TP-52 [T7] Unknown guard name or unresolvable/uncompilable `SchemaRef` → load fails (fail fast).
-- [ ] TP-53 [T7] `OutputSchemaGuard`: invalid output → `schema-invalid` with every schema error; valid → pass.
+- [ ] TP-50 [T7] Sample loads: story, task, finding, flag, `code-review` (`CR`), `security-review` (`SR`); pairs story→task, story→finding, story→each review type, each review type→finding, task→finding, *→flag; no story `in-review` stage (`review-passed`/`changes-requested` removed); review `pending` stage: role = its reviewer, `child-items`, `parent-states: in-review`, output schema `review-pending.json`; task review `activity-records`; per-type park with `human` `answer`; no declared `ask`, synthesized asks present per stage.
+- [x] TP-51 [T7] Schema rejects unknown key, missing required key (incl. a type without `initial`; Domain `Initial` is non-null), wrong type; error carries YAML path.
+- [x] TP-52 [T7] Unknown guard name or unresolvable/uncompilable `SchemaRef` → load fails (fail fast).
+- [x] TP-53 [T7] `OutputSchemaGuard`: invalid output → `schema-invalid` with every schema error; valid → pass.
 - [ ] TP-54 [T7] Mermaid: one state diagram per type + one type-hierarchy graph; byte-stable across runs (snapshot).
-- [ ] TP-55 [T7] Missing/empty/unreadable definition file → fault; never a partial definition.
-- [ ] TP-56 [T7] YAML with `reviewed`, or a task-only state on story, as a target → rejected by definition lookup.
-- [ ] TP-57 [T7] Scalar-or-list fields (`child`, `to`, `states`, `all-in`/`any-in`/`none-in`, `parent-states`) → scalar and one-element list load identically; `{class: x}` form parses to `Class`; unknown class → load fails with YAML path.
-- [ ] TP-58 [T7] Sample gates: story → `done` rejected for every task state ≠ `done` and every non-terminal finding state (`open`, `fixed`, `awaiting-human`), each child named; story → `obsolete`/`cancelled` rejected with any non-terminal task or finding (F-33); story → `test-planned` with 0 tasks rejected (`Min`).
-- [ ] TP-59 [T7] Sample task: dev stage at `backlog`, `parent-states: in-progress`; `in-review` satisfies siblings only; `done` satisfies both; `in-review → done` via code-reviewer stage; `tasks-complete` advance targets a story transition with role `rollup`.
-- [ ] TP-260 [T7] `StateKind`/`Quantifier`/`FeedbackMode` parse: known → value; unknown → load fails with YAML path (F-27).
-- [ ] TP-261 [T7] Sample mutated one invariant at a time (flag not under one type; `ChildItems` type disallowed; advance trigger without `rollup` transition; gate on disallowed pair) → each fails load; all mutations together → all reported.
-- [ ] TP-262 [T7] Sample `parent-projection`: task dev stage = Technical Direction, Test Plan; finding dev stage = Technical Direction; others none.
-- [ ] TP-263 [T7] Sample: flag type is an allowed child of story, task, finding and flag; flag is stageless (no park), `open → resolved|superseded` by `human` only.
+- [x] TP-55 [T7] Missing/empty/unreadable definition file → fault; never a partial definition.
+- [x] TP-56 [T7] YAML with `reviewed`, or a task-only state on story, as a target → rejected by definition lookup.
+- [x] TP-57 [T7] Scalar-or-list fields (`child`, `to`, `states`, `all-in`/`any-in`/`none-in`, `parent-states`) → scalar and one-element list load identically; `{class: x}` form parses to `Class`; unknown class → load fails with YAML path.
+- [ ] TP-58 [T7] Sample gates: story → `done` rejected for every task state ≠ `done`, every non-terminal finding state (`open`, `awaiting-human`) and every review child state ≠ `passed` (per review type), each child named; story → `obsolete`/`cancelled` rejected with any non-terminal task, finding or review child (F-33); story → `test-planned` with 0 tasks or 0 of either review type rejected (`Min`, names the type).
+- [x] TP-59 [T7] Sample task: dev stage at `backlog`, `parent-states: in-progress`; `in-review` satisfies siblings only; `done` satisfies both; `in-review → done` via code-reviewer stage; `tasks-complete` advance targets a story transition with role `rollup`.
+- [x] TP-260 [T7] `StateKind`/`Quantifier`/`FeedbackMode` parse: known → value; unknown → load fails with YAML path (F-27).
+- [x] TP-261 [T7] Sample mutated one invariant at a time (flag not under one type; `ChildItems` type disallowed; advance trigger without `rollup` transition; gate on disallowed pair) → each fails load; all mutations together → all reported.
+- [ ] TP-262 [T7] Sample `parent-projection`: task dev stage = Technical Direction, Test Plan; review `pending` stage = Acceptance Criteria; finding dev stage none (parent = review); others none.
+- [x] TP-263 [T7] Sample: flag type is an allowed child of every sample type (incl. flag); flag is stageless (no park), `open → resolved|superseded` by `human` only.
+- [x] TP-350 [T7] Sample follows `.agents/pipeline.md`: story `started` by dev only, `approved` (→ `done`) by `human` only; every non-`rollup` role may `obsoleted` from every normal story and task state.
+- [ ] TP-351 [T7] Per review type: `pending → passed` (`approved`, `clean`) and `pending → changes-requested` (`findings`) by its own reviewer role only (other reviewer, dev → `role-denied`); `changes-requested → pending` (`findings-resolved`) by `rollup` only; advance `{child: finding, states: {class: terminal}, trigger: findings-resolved}` per review type; `passed` gated by findings all terminal (`open` finding named); `[pending, changes-requested] → obsolete` by reviewers, architect, `human`.
+- [ ] TP-352 [T7] Architect `defined` output `children: [task, code-review, security-review]`; `story-defined.json` output missing any review type → `schema-invalid`; `test-planned` gate per review type `all-in: pending, min: 1`.
+- [ ] TP-353 [T7] Finding: `open → fixed` (terminal, satisfies both) by dev; `open → wont-fix` (terminal) by `human`; no `verified` state, no `fixed` stage.
+- [ ] TP-354 [T7] Story derived: `reviewed` = `in-review` ∧ each review type all `{class: satisfies-dependencies}`; `needs-revision` per review type any-in `changes-requested`; direct story finding rules kept.
+- [ ] TP-355 [T7] F-52: transitions targeting a terminal, non-dependency-satisfying state (`obsolete`, `cancelled`) carry no output-schema guard for any role, incl. the stage role; stage role obsoletes from its own stage with empty output → accepted (story `backlog` by business-analyst, task `backlog` by dev, review `pending` by its reviewer); transitions to `done`/other targets still guarded.
+- [ ] TP-356 [T7] F-54/F-55 no reset: sample declares no reset effect; `passed` has no outgoing transition and no advance/gate moves it.
 
 T8 — transport (+ `T/Architecture`)
 - [x] TP-60 [T8] Fitness: no `PUT` against `/vault/` anywhere in `src/AgentWorkflow.Infrastructure`.
@@ -1579,26 +1601,26 @@ T8 — transport (+ `T/Architecture`)
 - [x] TP-327 [T8] `TempSweepMaxDeletes` default 10, ≤ 0 → invalid (reported with others); one sweep DELETEs ≤ max (failed deletes count); every temp DELETE (409 cleanup, other MOVE failure, sweep) sends `?permanent=true`; DELETE 404 ignored.
 
 T9 — reader
-- [ ] TP-70 [T9] Typed note → `WorkItem`: `type`, `parent` wikilink, status, title, lease, priority, scope, origin, relations per kind, activities (+ findings), transitions (+ `op`), decisions, sections by heading.
-- [ ] TP-71 [T9] Prose id → `references`; deduped; self-id excluded; ids already typed not duplicated; ids in code fences pinned (excluded).
-- [ ] TP-72 [T9] `"[[id]]"` per kind and `parent` → canonical kind; `[[id|alias]]`, `[[id#h]]` → same id; bare id string → reconcile violation, not silent.
-- [ ] TP-73 [T9] `JsonLogicTranslator` per supported node incl. `type`, `parent` (`==`/`in`); unsupported → `not-supported`, zero HTTP calls.
-- [ ] TP-74 [T9] `GetSectionsAsync` returns only requested headings (with subheadings); missing heading → absent, not error.
-- [ ] TP-75 [T9] Malformed frontmatter (see fuzz) → `Failed`/reconcile, never unhandled exception.
-- [ ] TP-76 [T9] `lease` missing owner, missing expiry, or bad timestamp → no lease + `malformed-lease` warning; well-formed lease read as-is (hand edits undetectable, pinned).
-- [ ] TP-77 [T9] `child` relation derived from children's `parent`, never read from the note; `priority` missing or non-integer → null, no violation.
-- [ ] TP-78 [T9] Version GET before note GET; `SearchHit.Filename` re-validated by the id guard (`../x`, `a/b` dropped); hits not directly in `NotesFolder` incl. `TempFolder` (also under root `""`) dropped from query and get.
-- [ ] TP-79 [T9] Unknown `type` value read verbatim (policy flags `undeclared-type`); `parent` as list/object/number → surfaced for `illegal-child`; 2+ parent values → `Parent` = first, each extra a `parent` relation (not dropped), reconcile `illegal-child` (TP-235).
-- [ ] TP-273 [T9] Legacy = no `type`: type from first matching `TypeByIdPattern`; no match → `undeclared-type` blocking; parent carries `legacy-format` warning.
-- [ ] TP-274 [T9] `## Tasks` bullets → `TaskType` children with parent, title, status, `depends-on`, scope; whole bullet kept as `## Description`; `untracked-history`. Golden: this note at 3a61955 → T0–T17 (18 children).
-- [ ] TP-275 [T9] `## Flags` bullets (with/without `task`, multi-line) → flag children `<parent>-F<N>`. Golden: every flag id in this note at 3a61955 (F-1…F-35, F-4 absent).
-- [ ] TP-276 [T9] Unparseable bullet → blocking `legacy-unparseable` on the parent naming the bullet; other bullets still parsed; read succeeds.
-- [ ] TP-277 [T9] Embedded children carry the parent's token; `get` by an embedded child id returns it.
-- [ ] TP-278 [T9] Legacy children = embedded ∪ notes with `parent` = it; same id in both → embedded wins + `migration-incomplete`.
-- [ ] TP-279 [T9] Query = hits ∪ embedded children of legacy notes, filtered by `IsSatisfiedBy`; each match once; unsupported predicate → `not-supported` before any HTTP.
-- [ ] TP-280 [T9] Legacy status not declared for the child type → read verbatim, reconcile `undeclared-state` (never dropped or mapped).
-- [ ] TP-281 [T9] Half-migrated note (link-list `## Tasks`/`## Flags`, no `type`): `- [[id]]` bullets → children come from notes, not `legacy-unparseable`; link to missing note or note with other `parent` → `legacy-unparseable`; mixed shapes in one section parse (F-40).
-- [ ] TP-282 [T9] Notes with `next-child`, `migration`, `aw-create-nonce` (typed and legacy) → item equal to the same note without them; no reconcile finding (F-45).
+- [x] TP-70 [T9] Typed note → `WorkItem`: `type`, `parent` wikilink, status, title, lease, priority, scope, origin, relations per kind, activities (+ findings), transitions (+ `op`), decisions, sections by heading.
+- [x] TP-71 [T9] Prose id → `references`; deduped; self-id excluded; ids already typed not duplicated; ids in code fences pinned (excluded).
+- [x] TP-72 [T9] `"[[id]]"` per kind and `parent` → canonical kind; `[[id|alias]]`, `[[id#h]]` → same id; bare id string → reconcile violation, not silent.
+- [x] TP-73 [T9] `JsonLogicTranslator` per supported node incl. `type`, `parent` (`==`/`in`); unsupported → `not-supported`, zero HTTP calls.
+- [x] TP-74 [T9] `GetSectionsAsync` returns only requested headings (with subheadings); missing heading → absent, not error.
+- [x] TP-75 [T9] Malformed frontmatter (see fuzz) → `Failed`/reconcile, never unhandled exception.
+- [x] TP-76 [T9] `lease` missing owner, missing expiry, or bad timestamp → no lease + `malformed-lease` warning; well-formed lease read as-is (hand edits undetectable, pinned).
+- [x] TP-77 [T9] `child` relation derived from children's `parent`, never read from the note; `priority` missing or non-integer → null, no violation.
+- [x] TP-78 [T9] Version GET before note GET; `SearchHit.Filename` re-validated by the id guard (`../x`, `a/b` dropped); hits not directly in `NotesFolder` incl. `TempFolder` (also under root `""`) dropped from query and get.
+- [x] TP-79 [T9] Unknown `type` value read verbatim (policy flags `undeclared-type`); `parent` as list/object/number → surfaced for `illegal-child`; 2+ parent values → `Parent` = first, each extra a `parent` relation (not dropped), reconcile `illegal-child` (TP-235).
+- [x] TP-273 [T9] Legacy = no `type`: type from first matching `TypeByIdPattern`; no match → `undeclared-type` blocking; parent carries `legacy-format` warning.
+- [x] TP-274 [T9] `## Tasks` bullets → `TaskType` children with parent, title, status, `depends-on`, scope; whole bullet kept as `## Description`; `untracked-history`. Golden: this note at 3a61955 → T0–T17 (18 children).
+- [x] TP-275 [T9] `## Flags` bullets (with/without `task`, multi-line) → flag children `<parent>-F<N>`. Golden: every flag id in this note at 3a61955 (F-1…F-35, F-4 absent).
+- [x] TP-276 [T9] Unparseable bullet → blocking `legacy-unparseable` on the parent naming the bullet; other bullets still parsed; read succeeds.
+- [x] TP-277 [T9] Embedded children carry the parent's token; `get` by an embedded child id returns it.
+- [x] TP-278 [T9] Legacy children = embedded ∪ notes with `parent` = it; same id in both → embedded wins + `migration-incomplete`.
+- [x] TP-279 [T9] Query = hits ∪ embedded children of legacy notes, filtered by `IsSatisfiedBy`; each match once; unsupported predicate → `not-supported` before any HTTP.
+- [x] TP-280 [T9] Legacy status not declared for the child type → read verbatim, reconcile `undeclared-state` (never dropped or mapped).
+- [x] TP-281 [T9] Half-migrated note (link-list `## Tasks`/`## Flags`, no `type`): `- [[id]]` bullets → children come from notes, not `legacy-unparseable`; link to missing note or note with other `parent` → `legacy-unparseable`; mixed shapes in one section parse (F-40).
+- [x] TP-282 [T9] Notes with `next-child`, `migration`, `aw-create-nonce` (typed and legacy) → item equal to the same note without them; no reconcile finding (F-45).
 
 T10 — read path
 - [ ] TP-80 [T10] `query_work_items` with unsupported field → `NotSupported` with prefixed target (`field:x`), never `[]`; `type`, `parent` supported.
@@ -1648,6 +1670,7 @@ T12 — enforcement: claim, flags, decisions
 - [ ] TP-294 [T12] Candidate with blocking reconcile (`uncommitted-child`, `illegal-child`) → never claimed, listed with those violations.
 - [ ] TP-295 [T12] `ask_decision` blank question → `schema-invalid` before domain commands (F-27).
 - [ ] TP-296 [T12] Claim of a legacy embedded child → parent family migrated first (T16 decorator), lease written on the child's new note; parent's own state unchanged (F-38).
+- [ ] TP-357 [T12] Review child not claimable while story ≠ `in-review` (reason names parent state); story `in-review` → each claimable only by its own reviewer role; code- and security-review claimed concurrently → both leased, story note unwritten.
 
 T13 — file scope (policy; hook verb tests in `T/Mcp/Cli/`)
 - [ ] TP-120 [T13] Match → allow; no match → `out-of-scope`, message has path + every scope glob.
@@ -1682,9 +1705,9 @@ T15 — integration (fake Obsidian handler)
 - [ ] TP-147 [T15] Human hand-sets `status: reviewed` → read returns `undeclared-state` reconcile; next submit rejected.
 - [ ] TP-148 [T15] Claim, claim again, submit → same item twice, then released.
 - [ ] TP-149 [T15] Two sibling tasks claimed and submitted concurrently → both succeed.
-- [ ] TP-300 [T15] Story review with 3 findings → 3 finding notes + activity; one finding `fixed → verified`; other findings and the activity byte-identical.
+- [ ] TP-300 [T15] Review child with 3 findings → 3 finding notes under it + activity; one finding `fixed`; other findings and the activity byte-identical.
 - [ ] TP-301 [T15] Task review `activity-records` → records on the activity, no notes; `needs-revision` until the resolving stage is accepted.
-- [ ] TP-302 [T15] Last task `done` advances the story (`tasks-complete`, role `rollup`); story → `done` with an open finding rejected naming it.
+- [ ] TP-302 [T15] Last task `done` advances the story (`tasks-complete`, role `rollup`); story → `done` with an open finding, or a review not `passed`, rejected naming it.
 - [ ] TP-303 [T15] Item 412 after child creates → children uncommitted (blocking on themselves, ignored by gates, listed); next submit's ids skip them.
 - [ ] TP-304 [T15] Legacy fixture (this note at 3a61955): read → typed children; first write converts; fault at each migration step → re-read loses nothing; re-run after marker expiry completes.
 - [ ] TP-305 [T15] Two concurrent creates of one id → one note, other `already-exists`; no temp note after sweep.
@@ -1732,8 +1755,11 @@ T17 — enforcement: submit + rollups
 - [ ] TP-181 [T17] Blocking reconcile on the item → submit rejected with those violations, zero saves.
 - [ ] TP-182 [T17] Blank output text → `schema-invalid` before domain commands (F-27).
 - [ ] TP-183 [T17] Flag item moves only via flag-type transitions by their roles; other role → `role-denied`.
-- [ ] TP-184 [T17] One finding moved (`fixed`, `verified`) → siblings, parent, review activity unchanged.
+- [ ] TP-184 [T17] One finding moved (`fixed`) → siblings, parent, review activity unchanged.
 - [ ] TP-186 [T17] Any child write → saves only that child (+ optional advance); siblings never written.
+- [ ] TP-358 [T17] Review with 2 findings: one `fixed` → no advance; both terminal → review `pending` via one `findings-resolved` (`rollup`) record; same role re-claims; round-2 findings alone gate `passed` (round-1 terminal findings ignored); submit `clean` with a round-2 `open` finding → rejected naming it.
+- [ ] TP-359 [T17] One review `findings` → story derived `needs-revision`, other review (incl. `passed`) state, lease, note unchanged (no reset effect, F-54); human `done` with a review not `passed` → `rollup-blocked` naming it; both `passed` → accepted.
+- [ ] TP-360 [T17] F-55 (pending architect design): reset effect on trigger X for types T, class C → S; X fires → every T child in a class-C state moves to S in the same save, one record each; other types/states untouched; parent gate rejects until they pass again.
 
 T18 — child id allocation
 - [ ] TP-310 [T18] Reserve with token: GET → one PATCH `next-child` (whole-object replace, ifMatch = token); block `[start, start + count)` per suffix; new token returned; 412 → `precondition-failed`, exactly one PATCH.
