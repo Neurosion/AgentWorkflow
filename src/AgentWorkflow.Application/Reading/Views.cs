@@ -62,3 +62,7 @@ public sealed record ContextView(string Id, string Type, string Stage, IReadOnly
 public sealed record DerivedStateView(string Id, string State, IReadOnlyList<string> Derived);
 
 public sealed record PermittedActionsView(string Id, string State, string Role, IReadOnlyList<string> Triggers);
+
+public sealed record RoleToolsEntry(string Role, IReadOnlyList<string> Tools);
+
+public sealed record RoleToolsView(IReadOnlyList<RoleToolsEntry> Roles);

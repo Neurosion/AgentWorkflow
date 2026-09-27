@@ -63,6 +63,7 @@ public static class ServerComposition
         services.AddSingleton<GetContext>();
         services.AddSingleton<GetDerivedState>();
         services.AddSingleton<ListPermittedActions>();
+        services.AddSingleton<GetRoleTools>();
         services.AddSingleton<ClaimNext>();
         services.AddSingleton<RaiseFlag>();
         services.AddSingleton<DecisionWrite>();

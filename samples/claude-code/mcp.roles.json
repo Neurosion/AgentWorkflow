@@ -1,0 +1,88 @@
+{
+  "mcpServers": {
+    "workflow-business-analyst": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "business-analyst", "--actor", "business-analyst-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-architect": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "architect", "--actor", "architect-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-qa": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "qa", "--actor", "qa-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-dev": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "dev", "--actor", "dev-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-code-reviewer": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "code-reviewer", "--actor", "code-reviewer-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-security-reviewer": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "security-reviewer", "--actor", "security-reviewer-1"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    },
+    "workflow-human": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "human", "--actor", "james"],
+      "env": {
+        "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "<sha256-hex>",
+        "Obsidian__NotesFolder": "Work Items",
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+      }
+    }
+  }
+}

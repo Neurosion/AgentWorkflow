@@ -12,7 +12,8 @@ public sealed class ReadTools(
     QueryWorkItems queryWorkItems,
     GetContext getContext,
     GetDerivedState getDerivedState,
-    ListPermittedActions listPermittedActions)
+    ListPermittedActions listPermittedActions,
+    GetRoleTools getRoleTools)
 {
     [McpServerTool(Name = ToolNames.GetWorkItem, ReadOnly = true, Idempotent = true)]
     [Description("One work item: type, state, parent, children {id, type, state}, lease, relations, and its reconcile report (blocking, warnings). No sections; use get_context.")]
@@ -49,4 +50,11 @@ public sealed class ReadTools(
     public async Task<CallToolResult> ListPermittedActionsAsync(
         [Description("Work item id.")] string item, CancellationToken ct) =>
         ToolResults.From(await listPermittedActions.RunAsync(item, ct));
+
+    [McpServerTool(Name = ToolNames.GetRoleTools, ReadOnly = true, Idempotent = true)]
+    [Description("Tool names a role may call. Omit role to list every role. Generate persona tool allowlists from this so they match server-side enforcement.")]
+    public async Task<CallToolResult> GetRoleToolsAsync(
+        [Description("Role to look up; omit for every role.")] string? role = null,
+        CancellationToken ct = default) =>
+        ToolResults.From(await getRoleTools.RunAsync(role, ct));
 }

@@ -7,6 +7,7 @@ public static class ToolNames
     public const string GetContext = "get_context";
     public const string GetDerivedState = "get_derived_state";
     public const string ListPermittedActions = "list_permitted_actions";
+    public const string GetRoleTools = "get_role_tools";
     public const string ClaimNext = "claim_next";
     public const string Submit = "submit";
     public const string RaiseFlag = "raise_flag";
@@ -17,5 +18,5 @@ public static class ToolNames
     public const string WorkflowState = "workflow_state";
     public const string GetWorkflow = "get_workflow";
 
-    public static IReadOnlyList<string> Read { get; } = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, GetWorkflow];
+    public static IReadOnlyList<string> Read { get; } = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, GetWorkflow, GetRoleTools];
 }

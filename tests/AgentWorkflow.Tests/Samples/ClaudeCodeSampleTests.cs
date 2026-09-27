@@ -24,9 +24,25 @@ public class ClaudeCodeSampleTests
     }
 
     [Fact]
-    public void Mcp_json_has_one_stdio_entry_per_role_with_role_and_actor_args()
+    public void Mcp_json_has_one_parameterized_stdio_entry()
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(SamplesDir(), "mcp.json")));
+        var servers = doc.RootElement.GetProperty("mcpServers");
+
+        var entry = servers.EnumerateObject().ShouldHaveSingleItem().Value;
+        entry.GetProperty("type").GetString().ShouldBe("stdio");
+
+        var args = entry.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToList();
+        args.ShouldContain("--role");
+        args.ShouldContain("--actor");
+        args.ShouldContain("${AGENT_ROLE}");
+        args.ShouldContain("${AGENT_ACTOR}");
+    }
+
+    [Fact]
+    public void Mcp_roles_json_has_one_stdio_entry_per_role_with_role_and_actor_args()
+    {
+        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(SamplesDir(), "mcp.roles.json")));
         var servers = doc.RootElement.GetProperty("mcpServers");
 
         foreach (var role in Roles)
@@ -36,7 +52,7 @@ public class ClaudeCodeSampleTests
                 .FirstOrDefault(v => v.GetProperty("args").EnumerateArray().Select(a => a.GetString())
                     .SkipWhile(a => a != "--role").Skip(1).FirstOrDefault() == role);
 
-            match.ValueKind.ShouldNotBe(JsonValueKind.Undefined, $"no mcp.json entry passes --role {role}");
+            match.ValueKind.ShouldNotBe(JsonValueKind.Undefined, $"no mcp.roles.json entry passes --role {role}");
             match.GetProperty("type").GetString().ShouldBe("stdio");
 
             var args = match.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToList();
@@ -52,7 +68,7 @@ public class ClaudeCodeSampleTests
         var deny = doc.RootElement.GetProperty("permissions").GetProperty("deny")
             .EnumerateArray().Select(e => e.GetString()!).ToList();
 
-        deny.ShouldContain(d => d.StartsWith("Write(") && d.Contains("vault"));
+        // Write(path)/MultiEdit(path) deny rules are silently dead (README F-9); only Edit(path) is matched.
         deny.ShouldContain(d => d.StartsWith("Edit(") && d.Contains("vault"));
         deny.ShouldContain(d => d.Contains("obsidian"));
     }
@@ -63,6 +79,6 @@ public class ClaudeCodeSampleTests
         var readme = File.ReadAllText(Path.Combine(SamplesDir(), "README.md"));
         readme.ShouldContain("F-10");
         readme.ShouldContain("F-9");
-        readme.ShouldContain("one Claude Code session per role");
+        readme.ShouldContain("Fallback (use this until F-10 resolves)");
     }
 }

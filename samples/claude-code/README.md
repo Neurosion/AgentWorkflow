@@ -6,16 +6,26 @@ Read `docs/user-guide.md` first (settings, thumbprint, build steps).
 ## Install (per project)
 
 1. `dotnet build src/AgentWorkflow.Mcp -c Release`.
-2. Copy `mcp.json` → project's `.mcp.json`; replace every `/abs/...` path
-   (dll, `Workflow__Path`) and `<sha256-hex>` thumbprint; set
-   `OBSIDIAN_TOKEN` in the environment (never in the file). One entry
-   (`workflow`), parameterized by `${AGENT_ROLE}`/`${AGENT_ACTOR}` — set
-   both in the shell before launching `claude` (Claude Code expands
-   `${VAR}` in `.mcp.json` `args`/`env` at session start):
-   ```
-   AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude
-   ```
-   One role per session — a fresh `claude` launch per role, same file.
+2. Copy an `.mcp.json` into the project — two shapes, pick one:
+   - `mcp.json` — **one** entry (`workflow`), parameterized by
+     `${AGENT_ROLE}`/`${AGENT_ACTOR}`, set in the shell before launching
+     `claude` (Claude Code expands `${VAR}` in `.mcp.json` `args`/`env`
+     at session start):
+     ```
+     AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude
+     ```
+     One role per session — a fresh `claude` launch per role, same file.
+   - `mcp.roles.json` — **one entry per role** (`workflow-dev`,
+     `workflow-architect`, ...), all connectable at once, no env vars to
+     set. Copy this instead when you want every role's tools visible in
+     one session and will rely on the caller (a subagent's own prompt,
+     or a human) to only call its assigned role's tool names — this
+     does **not** enforce role isolation by itself (see F-10 below); the
+     file-scope `PreToolUse` hook still guards edits regardless of which
+     entry's tools got called.
+   Either shape: replace every `/abs/...` path (dll, `Workflow__Path`)
+   and `<sha256-hex>` thumbprint; set `OBSIDIAN_TOKEN` in the
+   environment (never in the file).
 3. Copy `settings.json` → project's `.claude/settings.json` (or merge);
    replace `/abs/path/to/vault` with the real vault root.
    The `PreToolUse` hook (Write|Edit|MultiEdit) runs `hook pre-tool-use
