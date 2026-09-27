@@ -8,28 +8,39 @@ Read `docs/user-guide.md` first (settings, thumbprint, build steps).
 1. `dotnet build src/AgentWorkflow.Mcp -c Release`.
 2. Copy `mcp.json` → project's `.mcp.json`; replace every `/abs/...` path
    (dll, `Workflow__Path`) and `<sha256-hex>` thumbprint; set
-   `OBSIDIAN_TOKEN` in the environment (never in the file).
+   `OBSIDIAN_TOKEN` in the environment (never in the file). One entry
+   (`workflow`), parameterized by `${AGENT_ROLE}`/`${AGENT_ACTOR}` — set
+   both in the shell before launching `claude` (Claude Code expands
+   `${VAR}` in `.mcp.json` `args`/`env` at session start):
+   ```
+   AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude
+   ```
+   One role per session — a fresh `claude` launch per role, same file.
 3. Copy `settings.json` → project's `.claude/settings.json` (or merge);
    replace `/abs/path/to/vault` with the real vault root.
    The `PreToolUse` hook (Write|Edit|MultiEdit) runs `hook pre-tool-use
-   --role <role> --actor <actor>` with the server's env: exit 2 blocks any
-   edit outside the actor's claimed item's file scope (fail closed); set
-   role/actor/paths per session, keep `timeout` above `Hook__Timeout` (10s).
-4. Each entry serves one role's tools only (derived from the definition;
-   list: `docs/user-guide.md#roles-and-tools`). Match the entry to the
-   agent/session acting as that role.
+   --role "$AGENT_ROLE" --actor "$AGENT_ACTOR"` — shell-form command
+   string, so it expands the same launch-time env vars as `.mcp.json`
+   (`.claude/settings.json` hook `args` themselves do **not** support
+   `${VAR}` expansion; only a shell-form `command` string does). Exit 2
+   blocks any edit outside the actor's claimed item's file scope (fail
+   closed); keep `timeout` above `Hook__Timeout` (10s).
+4. Tool surface served is derived from `AGENT_ROLE` at connect time
+   (list per role: `docs/user-guide.md#roles-and-tools`).
 
 ## Per-role subagent scoping — F-10 unverified
 
-Whether a single Claude Code session's *subagents* can each be bound to a
-different MCP server entry (one subagent = `workflow-dev`, another =
-`workflow-code-reviewer`, etc., inside one session) is **unverified** —
-not established one way or the other before this sample shipped.
+Whether a single Claude Code session's *subagents* can each carry a
+different `AGENT_ROLE`/`AGENT_ACTOR` (one subagent acting `dev`, another
+`code-reviewer`, inside one parent session) is **unverified** — the MCP
+server and hook both bind to whatever env the parent session's `claude`
+process launched with, once, at session start.
 
-**Fallback (use this until F-10 resolves):** run one Claude Code session per role, each with its own `.mcp.json` containing only that role's
-server entry (or `--mcp-config` pointed at a per-role file built from
-this sample). Do not rely on subagent-level MCP scoping to keep a
-business-analyst subagent off `dev`-role tools inside a shared session.
+**Fallback (use this until F-10 resolves):** run one Claude Code session
+per role, each launched with its own `AGENT_ROLE`/`AGENT_ACTOR` env pair
+against the same `.mcp.json`. Do not rely on subagent-level env overrides
+to keep a business-analyst subagent off `dev`-role tools inside a shared
+session.
 
 ## F-9 live checks (run first, before trusting writes)
 

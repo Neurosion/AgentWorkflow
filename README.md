@@ -4,20 +4,20 @@ C# stdio MCP server that enforces a YAML-defined kanban workflow over work items
 
 ## Why
 
-- Enforce the workflow, don't trust prompts: illegal moves, wrong roles, missing output, unmet gates and dependencies are refused with every reason at once, and nothing is written.
-- Stateless: every call reads the store. Obsidian is the source of truth; humans see and edit the same notes.
-- Process as data: types, states, transitions, roles, gates, rollups, effects live in YAML. Code names none of them.
+- **Rules, not trust** — an agent can't just say it's done. Every move is checked against the rulebook, and a bad move is refused with every reason at once, before anything is written.
+- **One shared source of truth** — nothing is remembered in memory between calls; every check re-reads the actual notes, the same notes a human can open and read.
+- **Rulebook is a document** — the columns, moves, roles, and requirements all live in one YAML file. Changing the process means editing that file, not the program.
 
 ## Features
 
-- Typed items (story, task, finding, review, flag… as defined) with per-type state machines and parent/child rules.
-- Leases and `claim_next` ordering (held, assigned, stage order, priority, id); readiness checks incl. dependencies and parent state.
-- `submit` with JSON Schema output validation, guards, `when` routing, child creation, review findings, transition effects (JsonLogic), rollup gates and advances.
-- Decisions (`ask_decision` / `answer_decision`), flags, assignment.
-- Per-role tool surface derived from the definition.
-- File scope: Claude Code PreToolUse hook blocks edits outside the claimed item's globs (fail closed).
-- Reporting: `workflow_state` (item or store), `get_workflow` (json or Mermaid).
-- Safe store access: token-checked `PATCH` only (never `PUT`), temp note + MOVE creates, pinned TLS.
+- **Card types** — stories, tasks, findings, reviews, flags, or any type you define, each with its own columns and its own parent/child rules.
+- **Fair claiming** — when an agent asks for work, it gets the right next card (already holds it, assigned to it, next in line, priority, then oldest first) and only if that card is actually ready.
+- **Checked completion** — finishing a card means passing a checklist: did it produce what was required, is a human decision needed first, does it create the right follow-on cards, does finishing it also move its parent forward.
+- **Questions and flags** — an agent can pause a card and ask a human a question, or raise a concern on a card without stopping anyone else's work.
+- **Per-role toolset** — each role only sees the tools its job actually needs; nothing extra is exposed.
+- **Guardrail on file edits** — an agent can only edit files inside the card it currently holds; anything else is blocked automatically.
+- **Status at a glance** — one command for the whole board, one for a single card's full story, either as text or a diagram.
+- **Safe writes** — every change to a card goes through a checked, reversible write path; nothing overwrites a note outright.
 
 ## Quick start
 
@@ -38,13 +38,14 @@ Claude Code: copy `samples/claude-code/mcp.json` → `.mcp.json` and `settings.j
 
 ## Status and limits
 
-- Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault before real use; plugin write behaviour is unverified live.
-- Legacy notes (no `type` frontmatter) are read-only until migration (T16).
-- F-10: per-subagent MCP scoping unverified; use one Claude Code session per role.
-- Submits from stage states need a lease, so human-only moves out of them (sample: finding `wont-fix`) can't be fired yet.
+- **Test on a throwaway vault first** — run the checks in `samples/claude-code/README.md` against a scratch vault before pointing this at real work.
+- **Old notes are read-only** — notes from before this system (no `type` field) can be read but not written until they're migrated.
+- **One agent session per role for now** — running several roles as sub-agents inside one session isn't verified safe yet; use a separate session per role.
+- **A few human-only moves need a workaround** — a small set of moves that only a human can make (e.g. marking a finding "won't fix") currently need the item claimed first; direct fix planned.
 
 ## Docs
 
+- [Overview](docs/overview.md): what this is and how it works, no jargon.
 - [User guide](docs/user-guide.md): concepts, setup, workflow YAML, operations, troubleshooting.
 - [Agent instructions](docs/agent-instructions.md): agent loop, per-tool reference, CLAUDE.md block.
 - [Developer guide](docs/dev-guide.md): architecture, flows, extending, testing.

@@ -28,6 +28,29 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | File scope | Types with `file-scope: true` carry globs (`scope`) set by the stage that created them. The PreToolUse hook blocks edits outside the actor's one live file-scoped lease. |
 | Reconcile | Read-time integrity report per item: `blocking` (item can't be claimed/submitted) and `warnings` (e.g. `unfired-rollup`, `legacy-format`). |
 
+```mermaid
+sequenceDiagram
+    participant Agent
+    participant Server as MCP server
+    participant Store as Obsidian note
+
+    Agent->>Server: claim_next(role)
+    Server->>Store: read candidates, check readiness
+    Store-->>Server: item + version token
+    Server-->>Agent: item id + lease
+
+    Agent->>Server: submit(item, output)
+    Server->>Store: re-read item (token check)
+    Server->>Server: validate output, guards, gates
+    alt checks fail
+        Server-->>Agent: violations, nothing written
+    else checks pass
+        Server->>Store: write children/effects, then item last
+        Server->>Store: cascade rollups to parents
+        Server-->>Agent: new state
+    end
+```
+
 ## Roles and tools
 
 Derived from the definition per role (`RoleTools`); a tool a role can't use is neither listed nor callable (`role-denied`).
@@ -182,6 +205,34 @@ rollups:
 ```
 
 Sample flow: BA defines story → architect adds Technical Direction + tasks + one code-review and one security-review child → QA adds Test Plan → dev starts story, then claims tasks → code-reviewer approves tasks → advance moves story to `in-review` → review children pass → `human` approves story to `done`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> backlog
+    backlog --> defined: business-analyst / defined
+    defined --> architected: architect / architected
+    architected --> test_planned: qa / test-planned
+    test_planned --> in_progress: dev / started
+    in_progress --> in_review: rollup / tasks-complete
+    in_review --> done: human / approved
+    backlog --> obsolete: any role / obsoleted
+    defined --> obsolete
+    architected --> obsolete
+    test_planned --> obsolete
+    in_progress --> obsolete
+    in_review --> obsolete
+    backlog --> cancelled: human / cancelled
+    defined --> cancelled
+    architected --> cancelled
+    test_planned --> cancelled
+    in_progress --> cancelled
+    in_review --> cancelled
+    done --> [*]
+    obsolete --> [*]
+    cancelled --> [*]
+```
+
+`get_workflow(format: mermaid)` renders this straight from the loaded YAML — use it after editing the definition instead of hand-updating a diagram.
 
 ### Output map
 

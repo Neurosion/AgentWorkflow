@@ -15,6 +15,20 @@ Spec and history: `docs/work-items/AGENTWF-US-001.md` (Technical Direction). Ope
 | Infrastructure | Application, Domain | Adapters: YAML loader + JSON Schema, JsonLogic, Obsidian transport/reader/writer/id allocator, glob matcher |
 | Mcp | Application; Infrastructure only in `Program.cs` + `Composition/` | Stdio host, tool classes, per-role filter, hook CLI verb |
 
+```mermaid
+graph TD
+    Mcp["Mcp<br/>stdio host, tools, hook CLI"]
+    Infra["Infrastructure<br/>Obsidian transport, YAML loader, JsonLogic"]
+    App["Application<br/>use cases, RoleTools, ports"]
+    Domain["Domain<br/>WorkItem, WorkflowPolicy, primitives"]
+
+    Mcp --> App
+    Mcp -. Composition/Program.cs only .-> Infra
+    Infra --> App
+    Infra --> Domain
+    App --> Domain
+```
+
 Fitness tests (`tests/AgentWorkflow.Tests/Architecture/`):
 
 - `LayerDependencyTests`: project references per the table.
@@ -65,6 +79,27 @@ samples/                     kanban.workflow.yaml, schemas/, claude-code/
 4. Write order: reserve child ids on the item (parent token t0 → t1) → create new children → updated children + effect targets (`OrderedWrites`: children, siblings, parent) → **item last** (commit marker; `status` is its last PATCH).
 5. `RollupCascade`: re-read parents of moved items; fire advances as `rollup` (with their effects), bounded by `Rollups:MaxCascade` and one move per item per operation. Failures don't fail the submit; they come back in `unfired` and as `unfired-rollup` on read.
 6. Partial failure: commit failed → `uncommitted-child` / `uncommitted-effect` naming what was written; reconcile marks orphans via the operation id (`origin.op`) the item never recorded.
+
+```mermaid
+sequenceDiagram
+    participant UC as Submit use case
+    participant Policy as WorkflowPolicy
+    participant Writer as ObsidianWorkItemWriter
+    participant Store as Obsidian
+
+    UC->>UC: parse output, reject blanks
+    UC->>Store: ItemContextLoader (item, parent, children, ancestors)
+    UC->>Policy: Reconcile (blocking?)
+    Policy-->>UC: fail fast, or continue
+    UC->>Policy: Evaluate(role, lease, guards, gates)
+    Policy-->>UC: OutputApplier.Apply result
+    UC->>Writer: reserve child ids (parent token t0 -> t1)
+    Writer->>Store: create new children
+    Writer->>Store: write updated children + effect targets
+    Writer->>Store: write item last (commit marker)
+    UC->>Policy: RollupCascade (re-read parents, fire advances)
+    Policy-->>UC: unfired[] on any skipped advance
+```
 
 **Note creation** (`ObsidianClient`): POST whole note to `_agentworkflow/tmp/<utc-ticks>-<guid>.md` → MOVE (no overwrite) to `<NotesFolder>/<id>.md` (409 = exists) → nonce re-read. `TempNoteSweeper` deletes stale temp notes (`TempNoteMaxAge`, ≤ `TempSweepMaxDeletes` per interval), `DELETE ?permanent=true`.
 

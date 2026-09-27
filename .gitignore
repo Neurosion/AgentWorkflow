@@ -483,3 +483,6 @@ $RECYCLE.BIN/
 
 # Agent worktrees
 .claude/worktrees/
+
+# Local MCP config (holds vault API key)
+.mcp.json
