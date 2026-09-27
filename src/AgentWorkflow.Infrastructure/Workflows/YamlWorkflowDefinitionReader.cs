@@ -11,11 +11,18 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
 {
     public async Task<Outcome<LoadedWorkflow>> ReadAsync(CancellationToken ct)
     {
-        var current = options.CurrentValue;
-        var path = Path.GetFullPath(current.Path);
-        var yaml = await File.ReadAllTextAsync(path, ct).ConfigureAwait(false);
-        return Parse(yaml, Path.GetDirectoryName(path)!);
+        var path = FullPath();
+        return Parse(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), Path.GetDirectoryName(path)!);
     }
+
+    // For composition, which runs before any host (and its async start) exists.
+    public Outcome<LoadedWorkflow> Read()
+    {
+        var path = FullPath();
+        return Parse(File.ReadAllText(path), Path.GetDirectoryName(path)!);
+    }
+
+    private string FullPath() => Path.GetFullPath(options.CurrentValue.Path);
 
     // baseDirectory resolves stage output-schema paths.
     public Outcome<LoadedWorkflow> Parse(string yaml, string baseDirectory)

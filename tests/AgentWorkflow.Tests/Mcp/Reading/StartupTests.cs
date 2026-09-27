@@ -22,12 +22,7 @@ public class StartupTests
     [InlineData(new[] { "--role", "dev", "--actor", "dev 1" }, "--actor")]
     public async Task Startup_fails_without_a_session_role_and_actor_and_serves_nothing(string[] args, string named)
     {
-        using var host = TestServer.Build(args);
-
-        var failure = await Should.ThrowAsync<StartupFailedException>(() => host.StartAsync(Ct));
-
-        failure.Message.ShouldContain(named);
-        Should.Throw<InvalidOperationException>(() => host.Services.GetRequiredService<IActorContext>().Actor);
+        (await Should.ThrowAsync<StartupFailedException>(() => Start(args))).Message.ShouldContain(named);
     }
 
     [Theory]
@@ -43,11 +38,10 @@ public class StartupTests
 
         var config = TestServer.Config();
         config["Workflow:Path"] = path;
-        using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"], config);
 
         try
         {
-            (await Should.ThrowAsync<StartupFailedException>(() => host.StartAsync(Ct))).Message.ShouldContain(reason);
+            (await Should.ThrowAsync<StartupFailedException>(() => Start(["--role", "dev", "--actor", "dev-1"], config))).Message.ShouldContain(reason);
         }
         finally
         {
@@ -65,9 +59,8 @@ public class StartupTests
     {
         var config = TestServer.Config();
         config[key] = value;
-        using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"], config);
 
-        await Should.ThrowAsync<OptionsValidationException>(() => host.StartAsync(Ct));
+        await Should.ThrowAsync<OptionsValidationException>(() => Start(["--role", "dev", "--actor", "dev-1"], config));
     }
 
     // TP-89 amendment: MaxDepth bound from config, default 8.
@@ -113,5 +106,13 @@ public class StartupTests
         using var host = TestServer.Build(["--role", "dev", "--actor", "dev-1"]);
 
         host.Services.GetRequiredService<HttpClient>().Timeout.ShouldBe(Timeout.InfiniteTimeSpan);
+    }
+
+    // Session and definition fail while composing, store options when the host starts: either way nothing is served.
+    private static async Task Start(string[] args, IDictionary<string, string?>? config = null)
+    {
+        using var host = TestServer.Build(args, config);
+        await host.StartAsync(Ct);
+        await host.StopAsync(Ct);
     }
 }

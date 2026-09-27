@@ -16,7 +16,7 @@ public static class ToolResults
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
     };
 
-    public static CallToolResult From<T>(Outcome<T> outcome) => outcome switch
+    public static CallToolResult From<T>(Task<Outcome<T>> outcome) => outcome switch
     {
         Outcome<T>.Ok ok => new() { Content = [Text(ok.Value)] },
         Outcome<T>.Failed failed => Error(failed.Violations),

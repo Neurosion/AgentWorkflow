@@ -49,7 +49,7 @@ samples/                     kanban.workflow.yaml, schemas/, claude-code/
 
 ## Key flows
 
-**Startup** (`SessionStartup`, before the stdio transport): load + validate YAML → `Session.Start(role, actor)` → load runtime. Any failure: exit 1, stderr.
+**Startup** (`SessionBootstrap`, in composition before the host is built): load + validate YAML → `Session.Start(role, actor)` → immutable runtime + actor singletons. Any failure: exit 1, stderr; no host, no transport.
 
 **Tool call**: `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, anything else → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
 

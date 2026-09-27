@@ -47,27 +47,15 @@ public static class ServerComposition
         var services = builder.Services;
         var config = builder.Configuration;
 
-        services.AddOptions<SessionOptions>().Bind(config);
-        services.AddOptions<WorkflowOptions>().Bind(config.GetSection(WorkflowSection)).ValidateWorkflowOnStart();
-        services.AddOptions<HierarchySettings>().Bind(config.GetSection(HierarchySection))
-            .Validate(o => o.MaxDepth >= 1, $"{HierarchySection}:{nameof(HierarchySettings.MaxDepth)} must be at least 1.")
-            .ValidateOnStart();
-        services.AddSingleton(sp => new HierarchyOptions(sp.GetRequiredService<IOptions<HierarchySettings>>().Value.MaxDepth));
+        var session = SessionBootstrap.Load(config);
+        services.AddSingleton(session.Hierarchy);
+        services.AddSingleton<IWorkflowRuntime>(session.Runtime);
+        services.AddSingleton<IActorContext>(session.Actor);
 
         AddObsidianReader(services, config);
         services.AddChildIdAllocation(config);
         services.AddSubmit(config);
         services.AddFileScope(config);
-
-        services.AddSingleton<YamlWorkflowDefinitionReader>();
-        services.AddSingleton<WorkflowRuntime>();
-        services.AddSingleton<IWorkflowRuntime>(sp => sp.GetRequiredService<WorkflowRuntime>());
-        services.AddSingleton<ActorContext>();
-        services.AddSingleton<IActorContext>(sp => sp.GetRequiredService<ActorContext>());
-        services.AddHostedService<SessionStartup>();
-
-        // Sequential start is what keeps SessionStartup ahead of the transport; config (servicesStartConcurrently) must not undo it.
-        services.Configure<HostOptions>(o => o.ServicesStartConcurrently = false);
 
         services.AddSingleton<ItemContextLoader>();
         services.AddSingleton<GetWorkItem>();
