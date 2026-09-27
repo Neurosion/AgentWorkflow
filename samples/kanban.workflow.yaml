@@ -21,20 +21,31 @@ types:
       - {name: cancelled, kind: terminal}
       - {name: awaiting-human, kind: park}
     transitions:
-      - {from: backlog, to: defined, trigger: defined, roles: business-analyst}
-      - {from: defined, to: architected, trigger: architected, roles: architect,
-         guards: [{name: sections-present, args: Description}]}
-      - {from: architected, to: test-planned, trigger: test-planned, roles: qa}
-      - {from: test-planned, to: in-progress, trigger: started, roles: dev}
-      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}
+      - {from: backlog,      to: defined,      trigger: defined,        roles: business-analyst }
+      - {from: defined,      to: architected,  trigger: architected,    roles: architect, guards: [{name: sections-present, args: Description}] }
+      - {from: architected,  to: test-planned, trigger: test-planned,   roles: qa }
+      - {from: test-planned, to: in-progress,  trigger: started,        roles: dev }
+      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup }
       # Reviews run on the review children; the done gate needs every one passed.
-      - {from: in-review, to: done, trigger: approved, roles: human}
-      - {from: [backlog, defined, architected, test-planned, in-progress, in-review],
-         to: obsolete, trigger: obsoleted,
-         roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]}
-      - {from: [backlog, defined, architected, test-planned, in-progress, in-review],
-         to: cancelled, trigger: cancelled, roles: human}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
+      - { from: in-review,   to: done,         trigger: approved,       roles: human }
+      - {
+          from: [backlog, defined, architected, test-planned, in-progress, in-review], 
+          to: obsolete, 
+          trigger: obsoleted,
+          roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]
+        }
+      - {
+          from: [backlog, defined, architected, test-planned, in-progress, in-review],
+          to: cancelled, 
+          trigger: cancelled, 
+          roles: human
+        }
+      - {
+          from: awaiting-human, 
+          return-to-origin: true, 
+          trigger: answer, 
+          roles: human
+        }
     stages:
       - state: backlog
         role: business-analyst

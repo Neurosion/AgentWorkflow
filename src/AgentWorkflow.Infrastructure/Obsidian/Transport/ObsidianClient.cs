@@ -105,8 +105,10 @@ public sealed partial class ObsidianClient(
         var current = options.CurrentValue;
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(current.BaseAddress, "search/"))
         {
-            Content = new StringContent(jsonLogic.ToJsonString(), Encoding.UTF8, JsonLogicMediaType),
+            // The plugin matches Content-Type exactly; StringContent's charset parameter makes it 400.
+            Content = new ByteArrayContent(Encoding.UTF8.GetBytes(jsonLogic.ToJsonString())),
         };
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue(JsonLogicMediaType);
         using var response = await SendAsync(request, current, ct);
         response.EnsureSuccessStatusCode();
         return SearchHit.ParseAll(await response.Content.ReadAsByteArrayAsync(ct));
@@ -206,6 +208,9 @@ public sealed partial class ObsidianClient(
                 return Outcome.Fail<T>(new Violation(ViolationCode.NotFound, $"Note for '{id}' not found.", id.Value));
             case HttpStatusCode.PreconditionFailed:
                 return Outcome.Fail<T>(new Violation(ViolationCode.PreconditionFailed, $"Note for '{id}' changed since it was read.", id.Value));
+            // The plugin refuses this one note (unparseable frontmatter, usually); the store itself is up.
+            case HttpStatusCode.BadRequest:
+                return Outcome.Fail<T>(new Violation(ViolationCode.MalformedNote, $"Note for '{id}' could not be read: {response.ReasonPhrase}.", id.Value));
             default:
                 response.EnsureSuccessStatusCode();
                 return null;

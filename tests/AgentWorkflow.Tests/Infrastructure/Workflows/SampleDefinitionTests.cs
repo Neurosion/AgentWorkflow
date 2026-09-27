@@ -132,7 +132,7 @@ public class SampleDefinitionTests
     [InlineData("passed")]
     public void Story_transition_to_an_undeclared_state_fails_load(string target)
     {
-        var yaml = Mutate(SampleText, "to: done, trigger: approved, roles: human}", $"to: {target}, trigger: approved, roles: human}}");
+        var yaml = Mutate(SampleText, "to: done,         trigger: approved,       roles: human }", $"to: {target}, trigger: approved, roles: human }}");
 
         var violation = Failures(Parse(yaml)).ShouldHaveSingleItem();
         violation.Code.ShouldBe(ViolationCode.UndeclaredState);

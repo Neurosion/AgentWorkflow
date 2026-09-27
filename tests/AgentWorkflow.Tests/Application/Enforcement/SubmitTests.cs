@@ -388,9 +388,9 @@ public class SubmitTests
         _runtime = Runtime(WorkflowYaml.Mutate(
             WorkflowYaml.Mutate(
                 WorkflowYaml.SampleText,
-                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}",
-                "      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup,\n"
-                + "         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
+                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup }",
+                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup,\n"
+                +"         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
             "      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n",
             "      - {from: done, to: in-review, trigger: reopened, roles: effect}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
         Note(Story, "story", "in-progress")
