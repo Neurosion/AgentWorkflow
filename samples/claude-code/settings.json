@@ -1,9 +1,7 @@
 {
   "permissions": {
     "deny": [
-      "Write(/abs/path/to/vault/**)",
       "Edit(/abs/path/to/vault/**)",
-      "MultiEdit(/abs/path/to/vault/**)",
       "mcp__obsidian"
     ]
   },

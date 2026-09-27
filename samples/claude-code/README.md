@@ -55,7 +55,14 @@ depending on any of this:
 - Confirm the deny rules in `settings.json` actually block a Write/Edit
   attempt at the vault path in your Claude Code build — deny-rule syntax
   across Claude Code versions isn't guaranteed stable; re-check after any
-  Claude Code upgrade.
+  Claude Code upgrade. **Verified 2026-09-27:** only `Edit(path)` rules are
+  matched by file permission checks; `Write(path)`/`MultiEdit(path)` deny
+  rules are silently dead (current build warns and ignores them — every
+  file-editing tool is covered by the single `Edit` rule). `settings.json`
+  here carries `Edit(...)` only. Confirmed the surviving rule blocks under
+  `--permission-mode default`; headless `-p` with no explicit mode may
+  auto-approve edits without prompting — always pin `--permission-mode
+  default` (or your intended mode) when running this sample non-interactively.
 
 ## Spawn-failure residual
 
