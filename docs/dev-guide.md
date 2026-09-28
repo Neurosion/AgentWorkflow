@@ -164,6 +164,25 @@ next-child: {"R":2}
 - `Outcome<T>`/`Violation` for expected failures; exceptions only for transport faults.
 - Comments: non-obvious why only.
 
+## Releasing the plugin
+
+`AgentWorkflow.Mcp@<version>` is pinned by exact version (`dnx` resolves
+an exact version, not a range) in every sample launch command. Bumping
+`PackageVersion` in `AgentWorkflow.Mcp.csproj` does **not** propagate —
+update these by hand on every release, same version string in all:
+
+- `samples/claude-code/mcp.json`
+- `samples/claude-code/mcp.roles.json`
+- `samples/claude-code/settings.json`
+- `samples/claude-code/plugin/.mcp.json`
+- `samples/claude-code/plugin/mcp.roles.json`
+- `docs/user-guide.md` (synced to `samples/claude-code/plugin/docs/` by
+  `dotnet pack`, see `CopyDocsToPlugin` in the csproj — run pack after
+  editing this file, not before)
+- `samples/claude-code/plugin/.claude-plugin/plugin.json` (`version` —
+  independent of `PackageVersion`; bump it whenever the plugin's own
+  contents change, e.g. a new sample file, not only on server bumps)
+
 ## Open work
 
 - T16: legacy-note migration (migrating decorator) + F-49; legacy notes stay read-only until then.

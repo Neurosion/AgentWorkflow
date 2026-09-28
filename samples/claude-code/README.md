@@ -21,11 +21,27 @@ flowchart LR
 
 **Step 1** — run this from inside the repo you want AgentWorkflow in
 (swap in the real path to this repo; run it every session, it's not a
-permanent install, nothing gets copied):
+permanent install, nothing gets copied). The plugin's `.mcp.json` needs
+`AGENT_ROLE`/`AGENT_ACTOR` set *before* `claude` starts — it reads them
+from the launching shell, not from inside the session:
 
+```sh
+# POSIX
+AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude --plugin-dir /abs/path/to/AgentWorkflow/samples/claude-code/plugin
 ```
+
+```powershell
+# PowerShell
+$env:AGENT_ROLE = "dev"; $env:AGENT_ACTOR = "dev-1"
 claude --plugin-dir /abs/path/to/AgentWorkflow/samples/claude-code/plugin
 ```
+
+One role per session this way (`business-analyst`, `architect`, `qa`,
+`dev`, `code-reviewer`, `security-reviewer`, or `human`). Need several
+roles running concurrently as subagents in one session instead? See
+**Multi-role** in the setup skill (step 2 below) — swaps in
+`mcp.roles.json`, which has one fixed-role server per persona and skips
+this env-var step entirely.
 
 **Step 2** — once the session starts, just say: **"set up AgentWorkflow."**
 

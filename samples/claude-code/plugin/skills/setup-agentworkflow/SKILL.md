@@ -83,14 +83,39 @@ If the server can't start yet (values still missing, plugin not
 running), skip this step rather than blocking setup on it — note to
 the user it's worth running once things are live.
 
-## 7. Write .env
+## 6b. Single-role or multi-role
+
+Ask the user (AskUserQuestion):
+
+- **Single-role** (default) — one server, role/actor set per launch via
+  `AGENT_ROLE`/`AGENT_ACTOR` env vars. One agent identity per session.
+- **Multi-role** — 7 servers, one per persona (business-analyst,
+  architect, qa, dev, code-reviewer, security-reviewer, human), each
+  already bound to its role/actor. Lets one session run several
+  personas as subagents concurrently. Server-side tool exposure is
+  already per-role; for the client-side allowlist too, call the
+  `get_role_tools` MCP tool per role once each server is up and use
+  its output to scope that role's `.claude/settings.json`.
+
+## 7. Write .env and the right mcp config
 
 Write `.env` in this repo from the gathered values (never print the
 API key or thumbprint back to the user in chat — write directly to the
-file). That's it if this skill is running from the `agentworkflow`
-plugin — the plugin's own `.mcp.json` (single `workflow` entry,
-`${AGENT_ROLE}`/`${AGENT_ACTOR}` set per launch) is already active
-once the plugin is installed; no copy step needed.
+file).
+
+If this skill is running from the `agentworkflow` plugin:
+
+- **Single-role**: nothing else to do — the plugin's bundled
+  `.mcp.json` (single `workflow` entry, `${AGENT_ROLE}`/`${AGENT_ACTOR}`
+  read from the shell) is already active.
+- **Multi-role**: the plugin also ships `mcp.roles.json` (7 fixed-role
+  entries) alongside `.mcp.json`, but Claude Code only auto-loads the
+  file named exactly `.mcp.json`. Tell the user to swap it in their
+  own project — copy `<plugin-dir>/mcp.roles.json` to this project's
+  `.mcp.json` (project-root, not the plugin dir — don't edit the
+  plugin's own files, that breaks reproducibility across sessions and
+  future plugin upgrades). Do this for them if they confirm the
+  target path.
 
 If instead running from the `samples/claude-code/` folder directly
 (no plugin installed), also:

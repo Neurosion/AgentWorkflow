@@ -210,7 +210,13 @@ rollups:
 Sample flow: BA defines story → architect adds Technical Direction + tasks + one code-review and one security-review child → QA adds Test Plan → dev starts story, then claims tasks → code-reviewer approves tasks → advance moves story to `in-review` → review children pass → `human` approves story to `done`.
 
 ```mermaid
+---
+config:
+  layout: elk
+  theme: forest
+---
 stateDiagram-v2
+    direction TB
     [*] --> backlog
     backlog --> defined: business-analyst / defined
     defined --> architected: architect / architected
