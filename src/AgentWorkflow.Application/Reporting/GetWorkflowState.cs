@@ -17,20 +17,16 @@ public sealed class GetWorkflowState(
     TimeProvider time,
     ReportingOptions options)
 {
-    public async Task<Outcome<object>> RunAsync(string? itemId, string? from, string? to, CancellationToken ct)
+    public async Task<Outcome<ItemStateView>> ItemAsync(string itemId, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
     {
-        return ReportRange.Parse(from, to) switch
+        var parsed = ReportRange.Parse(from, to);
+        if (parsed is not Outcome<ReportRange>.Ok { Value: var range })
         {
-            Outcome<ReportRange>.Ok { Value: var range } => itemId is null ? await SummaryAsync(range, ct) : await ItemAsync(itemId, range, ct),
-            Outcome<ReportRange>.Failed failed => Outcome.Fail<object>(failed.Violations),
-            _ => throw new InvalidOperationException("Unknown outcome."),
-        };
-    }
+            return Outcome.Fail<ItemStateView>(((Outcome<ReportRange>.Failed)parsed).Violations);
+        }
 
-    private Task<Outcome<object>> ItemAsync(string itemId, ReportRange range, CancellationToken ct)
-    {
         var now = time.GetUtcNow();
-        return loader.ProjectAsync<object>(itemId, loaded =>
+        return await loader.ProjectAsync<ItemStateView>(itemId, loaded =>
         {
             var ctx = loaded.Context;
             var item = ctx.Item;
@@ -81,13 +77,19 @@ public sealed class GetWorkflowState(
     private static RequiresView Requires(SubmitRequirements r) =>
         new(r.Schema?.Value, r.Fields, r.When is { } when ? new WhenView(when.Field, when.Value) : null, r.Keys);
 
-    private async Task<Outcome<object>> SummaryAsync(ReportRange range, CancellationToken ct)
+    public async Task<Outcome<WorkflowSummaryView>> SummaryAsync(DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
     {
+        var parsed = ReportRange.Parse(from, to);
+        if (parsed is not Outcome<ReportRange>.Ok { Value: var range })
+        {
+            return Outcome.Fail<WorkflowSummaryView>(((Outcome<ReportRange>.Failed)parsed).Violations);
+        }
+
         var def = workflow.Definition;
         var spec = new FieldIn<WorkItem>(WorkItemFields.Type, def.Types.Select(t => t.Name.Value));
         if (reader.Capabilities.Check(spec) is { Count: > 0 } unsupported)
         {
-            return Outcome.Fail<object>(unsupported);
+            return Outcome.Fail<WorkflowSummaryView>(unsupported);
         }
 
         var items = new List<WorkItem>();
@@ -107,7 +109,7 @@ public sealed class GetWorkflowState(
         var leased = items.Where(i => i.Lease is not null).OrderBy(i => i.Id.Value, StringComparer.Ordinal)
             .Select(i => (Live: i.Lease!.IsLive(now), View: new LeasedItemView(i.Id.Value, i.Type.Value, i.State.Value, i.Lease.Owner.Value, i.Lease.Expires)))
             .ToList();
-        return Outcome.Ok<object>(new WorkflowSummaryView(
+        return Outcome.Ok(new WorkflowSummaryView(
             truncated,
             items.Count,
             [.. def.Types.Select(t => new TypeCountsView(t.Name.Value, Counts(t, items)))],

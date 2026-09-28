@@ -11,7 +11,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Workflows;
 internal static class WorkflowYaml
 {
     public static readonly string SampleDir = Path.Combine(SourceTree.Root, "samples");
-    public static readonly string SamplePath = Path.Combine(SampleDir, "kanban.workflow.yaml");
+    public static readonly string SamplePath = Path.Combine(SampleDir, "kanban.basic.workflow.yaml");
     public static readonly string SchemaPath = Path.Combine(SourceTree.ProjectDir("AgentWorkflow.Infrastructure"), "Workflows", "workflow.schema.json");
 
     public static string SampleText { get; } = File.ReadAllText(SamplePath);

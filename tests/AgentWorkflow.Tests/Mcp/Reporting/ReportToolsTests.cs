@@ -113,7 +113,7 @@ public class ReportToolsTests
     {
         await using var server = await Start();
 
-        var report = await Ok(server.CallAsync(ToolNames.WorkflowState, new() { ["to"] = "2026-09-01" }));
+        var report = await Ok(server.CallAsync(ToolNames.WorkflowSummary, new() { ["to"] = "2026-09-01T23:59:59Z" }));
 
         report.GetProperty("truncated").GetBoolean().ShouldBeFalse();
         report.GetProperty("scanned").GetInt32().ShouldBe(3);
@@ -133,20 +133,29 @@ public class ReportToolsTests
     {
         await using var server = await Start(maxItems: 1);
 
-        var report = await Ok(server.CallAsync(ToolNames.WorkflowState));
+        var report = await Ok(server.CallAsync(ToolNames.WorkflowSummary));
 
         report.GetProperty("truncated").GetBoolean().ShouldBeTrue();
         report.GetProperty("scanned").GetInt32().ShouldBe(1);
     }
 
-    [Theory]
-    [InlineData("2026-09-10", "2026-09-01")]
-    [InlineData("not-a-date", null)]
-    public async Task Invalid_range_is_rejected(string from, string? to)
+    [Fact]
+    public async Task From_after_to_is_rejected()
     {
         await using var server = await Start();
 
-        var result = await server.CallAsync(ToolNames.WorkflowState, new() { ["from"] = from, ["to"] = to });
+        var result = await server.CallAsync(ToolNames.WorkflowSummary, new() { ["from"] = "2026-09-10", ["to"] = "2026-09-01" });
+
+        result.IsError.ShouldBe(true);
+        TestServer.Json(result).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("rejected");
+    }
+
+    [Fact]
+    public async Task Malformed_date_is_rejected()
+    {
+        await using var server = await Start();
+
+        var result = await server.CallAsync(ToolNames.WorkflowSummary, new() { ["from"] = "not-a-date" });
 
         result.IsError.ShouldBe(true);
         TestServer.Json(result).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("rejected");
@@ -157,7 +166,7 @@ public class ReportToolsTests
     {
         await using var server = await Start("human");
 
-        var mermaid = await Ok(server.CallAsync(ToolNames.GetWorkflow, new() { ["type"] = "flag", ["format"] = "mermaid" }));
+        var mermaid = await Ok(server.CallAsync(ToolNames.GetWorkflowDiagram, new() { ["type"] = "flag" }));
         mermaid.GetProperty("diagrams")[0].GetProperty("mermaid").GetString()!.ShouldStartWith("stateDiagram-v2\n    [*] --> open\n");
 
         var json = await Ok(server.CallAsync(ToolNames.GetWorkflow));

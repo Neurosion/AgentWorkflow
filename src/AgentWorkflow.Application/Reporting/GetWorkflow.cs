@@ -6,28 +6,35 @@ namespace AgentWorkflow.Application.Reporting;
 
 public sealed class GetWorkflow(IWorkflowRuntime workflow)
 {
-    public const string Json = "json";
-    public const string Mermaid = "mermaid";
-
-    private static readonly Dictionary<string, Func<WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>, object>> Formats = new(StringComparer.Ordinal)
+    public Outcome<WorkflowView> RunJson(string? type)
     {
-        [Json] = (def, types) => new WorkflowView(def.Id.Value, def.FlagType.Value, def.FindingType?.Value, [.. types.Select(t => Describe(def, t))]),
-        [Mermaid] = (def, types) => new WorkflowDiagramsView(def.Id.Value, [.. types.Select(t => new DiagramView(t.Name.Value, WorkflowDiagram.Render(t)))]),
-    };
-
-    public Outcome<object> Run(string? type, string? format)
-    {
-        var def = workflow.Definition;
-        if (!Formats.TryGetValue(format ?? Json, out var render))
+        var resolved = Resolve(type);
+        if (resolved is not Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v })
         {
-            return Outcome.Fail<object>(new Violation(
-                ViolationCode.Rejected, $"Format must be one of [{string.Join(", ", Formats.Keys)}].", format));
+            return Outcome.Fail<WorkflowView>(((Outcome<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>.Failed)resolved).Violations);
         }
 
+        return Outcome.Ok(new WorkflowView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, [.. v.Types.Select(t => Describe(v.Def, t))]));
+    }
+
+    public Outcome<WorkflowDiagramsView> RunMermaid(string? type)
+    {
+        var resolved = Resolve(type);
+        if (resolved is not Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v })
+        {
+            return Outcome.Fail<WorkflowDiagramsView>(((Outcome<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>.Failed)resolved).Violations);
+        }
+
+        return Outcome.Ok(new WorkflowDiagramsView(v.Def.Id.Value, [.. v.Types.Select(t => new DiagramView(t.Name.Value, WorkflowDiagram.Render(t)))]));
+    }
+
+    private Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)> Resolve(string? type)
+    {
+        var def = workflow.Definition;
         IReadOnlyList<ItemTypeDefinition> types = type is null ? def.Types : [.. def.Types.Where(t => t.Name.Value == type)];
         return types.Count == 0
-            ? Outcome.Fail<object>(new Violation(ViolationCode.NotFound, $"Type '{type}' is not declared.", type))
-            : Outcome.Ok(render(def, types));
+            ? Outcome.Fail<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>(new Violation(ViolationCode.NotFound, $"Type '{type}' is not declared.", type))
+            : Outcome.Ok<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>((def, types));
     }
 
     private static TypeView Describe(WorkflowDefinition def, ItemTypeDefinition type) => new(

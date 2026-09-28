@@ -58,14 +58,14 @@ src/AgentWorkflow.Infrastructure/
 src/AgentWorkflow.Mcp/
   Program.cs  Composition/  Tools/  Cli/ (hook verb)  ToolAccess.cs  ToolResults.cs
 tests/AgentWorkflow.Tests/   mirrors src; Architecture/, Integration/, Samples/
-samples/                     kanban.workflow.yaml, schemas/, claude-code/
+samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 ```
 
 ## Key flows
 
 **Startup** (`SessionBootstrap`, in composition before the host is built): load + validate YAML → `Session.Start(role, actor)` → immutable runtime + actor singletons. Any failure: exit 1, stderr; no host, no transport.
 
-**Tool call**: `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, anything else → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
+**Tool call**: `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, a `JsonException` from SDK argument binding (e.g. a malformed `DateTimeOffset` arg) → `rejected`, anything else → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
 
 **Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
 

@@ -9,7 +9,7 @@ public class WorkflowOptionsValidatorTests
 
     [Fact]
     public void Path_and_positive_lease_pass() =>
-        _validator.Validate(null, new WorkflowOptions { Path = "kanban.workflow.yaml" }).Succeeded.ShouldBeTrue();
+        _validator.Validate(null, new WorkflowOptions { Path = "kanban.basic.workflow.yaml" }).Succeeded.ShouldBeTrue();
 
     [Theory]
     [InlineData("", 60, "Path")]

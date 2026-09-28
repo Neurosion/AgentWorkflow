@@ -23,6 +23,8 @@ public class ClaudeCodeSampleTests
         return Path.Combine(dir, "samples", "claude-code");
     }
 
+    private static string RepoRoot() => Path.GetDirectoryName(Path.GetDirectoryName(SamplesDir()))!;
+
     [Fact]
     public void Mcp_json_has_one_parameterized_stdio_entry()
     {
@@ -74,11 +76,11 @@ public class ClaudeCodeSampleTests
     }
 
     [Fact]
-    public void Readme_documents_f10_fallback_and_f9_checks()
+    public void Verification_notes_document_f10_fallback_and_f9_checks()
     {
-        var readme = File.ReadAllText(Path.Combine(SamplesDir(), "README.md"));
-        readme.ShouldContain("F-10");
-        readme.ShouldContain("F-9");
-        readme.ShouldContain("Fallback (use this until F-10 resolves)");
+        var notes = File.ReadAllText(Path.Combine(RepoRoot(), "docs", "checkpoints", "claude-code-sample-verification.md"));
+        notes.ShouldContain("F-10");
+        notes.ShouldContain("F-9");
+        notes.ShouldContain("Fallback (use this until F-10 resolves)");
     }
 }

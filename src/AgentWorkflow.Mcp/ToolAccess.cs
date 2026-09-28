@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
@@ -39,6 +40,10 @@ public static partial class ToolAccess
             try
             {
                 return await next(request, ct);
+            }
+            catch (JsonException)
+            {
+                return ToolResults.Error([new Violation(ViolationCode.Rejected, "An argument could not be parsed.", null)]);
             }
             catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
             {

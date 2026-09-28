@@ -18,7 +18,7 @@ public static class ToolResults
 
     public static CallToolResult From<T>(Outcome<T> outcome) => outcome switch
     {
-        Outcome<T>.Ok ok => new() { Content = [Text(ok.Value)] },
+        Outcome<T>.Ok ok => new() { Content = [Text(ok.Value)], StructuredContent = JsonSerializer.SerializeToElement(ok.Value, Json) },
         Outcome<T>.Failed failed => Error(failed.Violations),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown outcome."),
     };

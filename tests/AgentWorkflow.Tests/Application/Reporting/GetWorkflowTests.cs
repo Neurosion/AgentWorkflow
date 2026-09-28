@@ -32,20 +32,20 @@ public class GetWorkflowTests
     [Fact]
     public void Mermaid_for_task_matches_the_golden_diagram()
     {
-        var view = Ok<WorkflowDiagramsView>(_sut.Run("task", "mermaid"));
+        var view = Ok(_sut.RunMermaid("task"));
 
         view.Diagrams.ShouldHaveSingleItem().Mermaid.ShouldBe(TaskDiagram.ReplaceLineEndings("\n"));
     }
 
     [Fact]
     public void Mermaid_without_type_renders_one_diagram_per_type_in_definition_order() =>
-        Ok<WorkflowDiagramsView>(_sut.Run(null, "mermaid")).Diagrams.Select(d => d.Type)
+        Ok(_sut.RunMermaid(null)).Diagrams.Select(d => d.Type)
             .ShouldBe(Definition.Types.Select(t => t.Name.Value));
 
     [Fact]
-    public void Json_is_the_default_and_describes_states_transitions_stages_and_rules()
+    public void Json_describes_states_transitions_stages_and_rules()
     {
-        var story = Ok<WorkflowView>(_sut.Run("story", null)).Types.ShouldHaveSingleItem();
+        var story = Ok(_sut.RunJson("story")).Types.ShouldHaveSingleItem();
 
         story.Initial.ShouldBe("backlog");
         story.States.Single(s => s.Name == "done").Classes.ShouldBe(["terminal", "satisfies-dependencies"]);
@@ -62,20 +62,20 @@ public class GetWorkflowTests
 
     [Fact]
     public void Task_transition_when_is_described() =>
-        Ok<WorkflowView>(_sut.Run("task", "json")).Types[0].Transitions.Single(t => t.Trigger == "approved").When
+        Ok(_sut.RunJson("task")).Types[0].Transitions.Single(t => t.Trigger == "approved").When
             .ShouldBe(new WhenView("outcome", "clean"));
 
     [Fact]
-    public void Unknown_type_is_not_found() =>
-        Code(_sut.Run("epic", null)).ShouldBe(ViolationCode.NotFound);
+    public void Unknown_type_is_not_found_for_json() =>
+        Code(_sut.RunJson("epic")).ShouldBe(ViolationCode.NotFound);
 
     [Fact]
-    public void Unknown_format_is_rejected() =>
-        Code(_sut.Run(null, "svg")).ShouldBe(ViolationCode.Rejected);
+    public void Unknown_type_is_not_found_for_mermaid() =>
+        Code(_sut.RunMermaid("epic")).ShouldBe(ViolationCode.NotFound);
 
-    private static T Ok<T>(Outcome<object> outcome) =>
-        outcome.ShouldBeOfType<Outcome<object>.Ok>().Value.ShouldBeOfType<T>();
+    private static T Ok<T>(Outcome<T> outcome) =>
+        outcome.ShouldBeOfType<Outcome<T>.Ok>().Value;
 
-    private static ViolationCode Code(Outcome<object> outcome) =>
-        outcome.ShouldBeOfType<Outcome<object>.Failed>().Violations.ShouldHaveSingleItem().Code;
+    private static ViolationCode Code<T>(Outcome<T> outcome) =>
+        outcome.ShouldBeOfType<Outcome<T>.Failed>().Violations.ShouldHaveSingleItem().Code;
 }
