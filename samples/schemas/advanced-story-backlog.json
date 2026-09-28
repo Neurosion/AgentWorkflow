@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advanced story backlog: business-analyst output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "use-cases", "acceptance-criteria"],
+  "properties": {
+    "description": { "$ref": "#/$defs/text" },
+    "use-cases": { "$ref": "#/$defs/text" },
+    "acceptance-criteria": { "$ref": "#/$defs/text" }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" }
+  }
+}

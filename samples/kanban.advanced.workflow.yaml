@@ -1,0 +1,301 @@
+# CodeAnalyzer pipeline ported onto AgentWorkflow's engine.
+# Source of truth being ported: Code Quality Projects/Agents/pipeline.md ("Stage order and status
+# ownership", "Categories -> responsible role", goal-alignment checklist, needs-revision/needs-input,
+# depends-on/priority). Validated by the embedded workflow.schema.json; output-schema paths are
+# relative to this file.
+#
+# Story/task/review shape mirrors kanban.basic.workflow.yaml exactly where pipeline.md's stage table matches
+# it (business-analyst -> architect -> qa -> dev -> in-review, task/review bounce-back, awaiting-human
+# park, obsolete/cancelled). Two things pipeline.md adds that kanban.basic.workflow.yaml doesn't need:
+#
+# 1. dotnet-architect, frontend-architect, build-resolver, code-explorer, dispatcher never own a
+#    story/task/review stage (ItemTypeDefinition.IsAssignable only allows `assign` for a role that
+#    owns a stage of that type - EffectPlanner.cs ~L109..118). Flag routing to these roles is
+#    therefore modeled as per-category, per-role TRANSITIONS on the flag type (dispatcher fires a
+#    category trigger; the schema has no parameterized state, so each target role gets its own
+#    `routed-to-<role>` state), never `assign`.
+# 2. needs-input (agent-authored, mid-stage ambiguity) reuses the same `awaiting-human` park
+#    mechanic as kanban's existing pattern, not a second state - ItemTypeDefinition.Park requires
+#    Take(2) is [var park]: exactly one park state per type, or every stage loses its synthesized
+#    `ask` escape hatch (WorkflowDefinition.SynthesizeAsk). pipeline.md's distinction between
+#    needs-input (agent-written) and blocked-human (loop-count, mechanical) is not modeled here:
+#    this workflow has no loop-count/dispatch-script concept at all, so blocked-human has nothing to
+#    attach to - see report for this as an open question.
+id: codeanalyzer
+flag-type: flag
+finding-type: finding
+
+types:
+  story:
+    initial: backlog
+    states:
+      - backlog
+      - defined
+      - architected
+      - test-planned
+      - in-progress
+      - in-review
+      - {name: done, kind: terminal, satisfies-dependencies: true}
+      - {name: obsolete, kind: terminal}
+      - {name: cancelled, kind: terminal}
+      - {name: awaiting-human, kind: park}
+    transitions:
+      - {from: backlog,      to: defined,      trigger: defined,        roles: business-analyst }
+      - {from: defined,      to: architected,  trigger: architected,    roles: architect, guards: [{name: sections-present, args: Description}] }
+      - {from: architected,  to: test-planned, trigger: test-planned,   roles: qa }
+      - {from: test-planned, to: in-progress,  trigger: started,        roles: dev }
+      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup }
+      # Reviews run on the review children; the done gate needs every one passed.
+      - { from: in-review,   to: done,         trigger: approved,       roles: human }
+      - {
+          from: [backlog, defined, architected, test-planned, in-progress, in-review],
+          to: obsolete,
+          trigger: obsoleted,
+          roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]
+        }
+      - {
+          from: [backlog, defined, architected, test-planned, in-progress, in-review],
+          to: cancelled,
+          trigger: cancelled,
+          roles: human
+        }
+      - {
+          from: awaiting-human,
+          return-to-origin: true,
+          trigger: answer,
+          roles: human
+        }
+    stages:
+      - state: backlog
+        role: business-analyst
+        output-schema: schemas/advanced-story-backlog.json
+        output:
+          sections: {description: Description, use-cases: Use Cases,
+                     acceptance-criteria: Acceptance Criteria}
+      - state: defined
+        role: architect
+        projection: [Description, Use Cases, Acceptance Criteria]
+        output-schema: schemas/advanced-story-defined.json
+        output:
+          sections: {technical-direction: Technical Direction}
+          # pipeline.md "Inter-item dependencies and priority": depends-on/priority are structural
+          # fields, not a flag category - same `relations` output already used by kanban's architect
+          # stage covers it (SetRelations -> RelationKind.DependsOn). Reused as-is, nothing new needed.
+          relations: [depends-on, blocks]
+          children: [task, code-review, security-review]
+      - state: architected
+        role: qa
+        projection: [Use Cases, Acceptance Criteria, Technical Direction]
+        output-schema: schemas/advanced-story-architected.json
+        output:
+          sections: {test-plan: Test Plan}
+    derived:
+      - {name: reviewed, state: in-review,
+         when: [{child: code-review, all-in: {class: satisfies-dependencies}},
+                {child: security-review, all-in: {class: satisfies-dependencies}}]}
+      - {name: needs-revision, when: [{child: code-review, any-in: changes-requested}]}
+      - {name: needs-revision, when: [{child: security-review, any-in: changes-requested}]}
+      # Findings filed directly on a story (by hand, or legacy).
+      - {name: needs-revision, when: [{child: finding, any-in: {class: non-terminal}}]}
+
+  # pipeline.md's stage table shows no story-level bounce-back (business-analyst -> architect -> qa
+  # is strictly forward); every needs-revision loop it documents is task/review-level. Confirmed by
+  # close read of the "Stage order and status ownership" table and the goal-alignment checklist - a
+  # failed goal-alignment check routes to `needs-revision`, but the *checking* stage is qa checking
+  # architect (already covered by kanban's derived needs-revision-via-findings path), or code-reviewer
+  # checking dev's diff (already the task/review bounce below). No story-state bounce is invented here.
+  task:
+    id-suffix: T
+    file-scope: true
+    initial: backlog
+    states:
+      - backlog
+      - {name: in-review, satisfies-siblings: true}
+      - {name: done, kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+      - {name: obsolete, kind: terminal}
+      - {name: awaiting-human, kind: park}
+    transitions:
+      - {from: backlog, to: in-review, trigger: submitted, roles: dev}
+      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,
+         when: {outcome: clean}}
+      - {from: in-review, to: backlog, trigger: changes-requested, roles: code-reviewer,
+         when: {outcome: findings}}
+      - {from: [backlog, in-review], to: obsolete, trigger: obsoleted,
+         roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]}
+      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
+    stages:
+      - {state: backlog, role: dev, parent-states: in-progress,
+         parent-projection: [Technical Direction, Test Plan],
+         output-schema: schemas/advanced-task-backlog.json,
+         output: {resolves: review-pass, sections: {commit: Commit}}}
+      - {state: in-review, role: code-reviewer,
+         output-schema: schemas/advanced-task-in-review.json,
+         review: {feedback: activity-records}}
+
+  # Verification is the owning review's re-review, so a fix is terminal.
+  finding:
+    id-suffix: R
+    initial: open
+    states:
+      - open
+      - {name: fixed, kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+      - {name: wont-fix, kind: terminal}
+      - {name: awaiting-human, kind: park}
+    transitions:
+      - {from: open, to: fixed, trigger: fixed, roles: dev}
+      - {from: open, to: wont-fix, trigger: wont-fix, roles: human}
+      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
+    stages:
+      - {state: open, role: dev}
+
+  # Review types: one per reviewer role; bodies identical except id-suffix and reviewer
+  # (the reader rejects YAML aliases). A review with findings reopens once they are all
+  # terminal; a passed review stays passed.
+  code-review:
+    id-suffix: CR
+    initial: pending
+    states:
+      - pending
+      - changes-requested
+      - {name: passed, kind: terminal, satisfies-dependencies: true}
+      - {name: obsolete, kind: terminal}
+      - {name: awaiting-human, kind: park}
+    transitions:
+      - {from: pending, to: passed, trigger: approved, roles: code-reviewer,
+         when: {outcome: clean}}
+      - {from: pending, to: changes-requested, trigger: changes-requested, roles: code-reviewer,
+         when: {outcome: findings}}
+      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}
+      - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
+         roles: [code-reviewer, security-reviewer, architect, human]}
+      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
+    stages:
+      - {state: pending, role: code-reviewer, parent-states: in-review,
+         parent-projection: Acceptance Criteria,
+         output-schema: schemas/advanced-review-pending.json,
+         review: {feedback: child-items}}
+
+  security-review:
+    id-suffix: SR
+    initial: pending
+    states:
+      - pending
+      - changes-requested
+      - {name: passed, kind: terminal, satisfies-dependencies: true}
+      - {name: obsolete, kind: terminal}
+      - {name: awaiting-human, kind: park}
+    transitions:
+      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,
+         when: {outcome: clean}}
+      - {from: pending, to: changes-requested, trigger: changes-requested, roles: security-reviewer,
+         when: {outcome: findings}}
+      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}
+      - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
+         roles: [code-reviewer, security-reviewer, architect, human]}
+      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
+    stages:
+      - {state: pending, role: security-reviewer, parent-states: in-review,
+         parent-projection: Acceptance Criteria,
+         output-schema: schemas/advanced-review-pending.json,
+         review: {feedback: child-items}}
+
+  # No stage: not claimable, no park - same as kanban's flag type. pipeline.md: "No agent
+  # self-dispatches, ever" - every flag stays `open` until the dispatcher role fires a category
+  # trigger. Categories -> responsible role table gives 13 categories over 9 distinct roles; two
+  # categories collapse onto shared states (see notes below) because they route to a role that's
+  # already a target of another category and pipeline.md gives them the same resolution shape
+  # (open -> role fixes/answers it -> resolved, or wont-fix). One state per distinct TARGET ROLE,
+  # not per category - the schema has no parameterized state, and per-category states would be
+  # 13 states for 9 roles with no behavioral difference between two categories landing on the same
+  # role, so that would just be duplication without adding expressiveness.
+  #
+  # scope-question and goal-deviation both route to business-analyst per the table. goal-deviation's
+  # target is "whichever prior role" was deviated from - not a single fixed role - so it can't be one
+  # transition; it's modeled as one trigger per possible prior role instead, each landing on that
+  # role's own routed-to state: architect deviating from BA's output -> business-analyst; dev deviating
+  # from architect's technical-direction -> architect; dev deviating from qa's test-plan -> qa
+  # (pipeline.md "Goal-alignment check" list + Categories table row for goal-deviation).
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      - open
+      - {name: routed-to-business-analyst, kind: normal}
+      - {name: routed-to-architect, kind: normal}
+      - {name: routed-to-qa, kind: normal}
+      - {name: routed-to-dev, kind: normal}
+      - {name: routed-to-security-reviewer, kind: normal}
+      - {name: routed-to-dotnet-architect, kind: normal}
+      - {name: routed-to-frontend-architect, kind: normal}
+      - {name: routed-to-build-resolver, kind: normal}
+      - {name: routed-to-code-explorer, kind: normal}
+      - {name: resolved, kind: terminal, satisfies-dependencies: true}
+      - {name: wont-fix, kind: terminal}
+      - {name: superseded, kind: terminal}
+    transitions:
+      # Categories -> responsible role (pipeline.md table). One trigger per category, all routing
+      # from `open`; dispatcher is the sole role that fires any of these, per "no agent
+      # self-dispatches, ever".
+      - {from: open, to: routed-to-business-analyst, trigger: route-scope-question, roles: dispatcher}
+      - {from: open, to: routed-to-business-analyst, trigger: route-goal-deviation-to-business-analyst, roles: dispatcher}
+      - {from: open, to: routed-to-architect, trigger: route-design-gap, roles: dispatcher}
+      - {from: open, to: routed-to-architect, trigger: route-goal-deviation-to-architect, roles: dispatcher}
+      - {from: open, to: routed-to-architect, trigger: route-process, roles: dispatcher}
+      - {from: open, to: routed-to-architect, trigger: route-data-discrepancy, roles: dispatcher}
+      - {from: open, to: routed-to-qa, trigger: route-test-coverage-gap, roles: dispatcher}
+      - {from: open, to: routed-to-qa, trigger: route-goal-deviation-to-qa, roles: dispatcher}
+      - {from: open, to: routed-to-dev, trigger: route-blocked-dependency, roles: dispatcher}
+      - {from: open, to: routed-to-dev, trigger: route-tooling, roles: dispatcher}
+      - {from: open, to: routed-to-security-reviewer, trigger: route-security-concern, roles: dispatcher}
+      - {from: open, to: routed-to-dotnet-architect, trigger: route-dotnet-structure, roles: dispatcher}
+      - {from: open, to: routed-to-frontend-architect, trigger: route-frontend-structure, roles: dispatcher}
+      - {from: open, to: routed-to-build-resolver, trigger: route-build-failure, roles: dispatcher}
+      - {from: open, to: routed-to-code-explorer, trigger: route-undocumented-pattern, roles: dispatcher}
+      # Every routed state resolves the same way: the target role fixes it or declines it. Human can
+      # always override (wont-fix), same authority kanban's flag type already gives human on `open`.
+      - {
+          from: [routed-to-business-analyst, routed-to-architect, routed-to-qa, routed-to-dev,
+                 routed-to-security-reviewer, routed-to-dotnet-architect, routed-to-frontend-architect,
+                 routed-to-build-resolver, routed-to-code-explorer],
+          to: resolved,
+          trigger: resolved,
+          roles: [business-analyst, architect, qa, dev, security-reviewer, dotnet-architect,
+                  frontend-architect, build-resolver, code-explorer]
+        }
+      - {
+          from: [open, routed-to-business-analyst, routed-to-architect, routed-to-qa, routed-to-dev,
+                 routed-to-security-reviewer, routed-to-dotnet-architect, routed-to-frontend-architect,
+                 routed-to-build-resolver, routed-to-code-explorer],
+          to: wont-fix,
+          trigger: wont-fix,
+          roles: human
+        }
+      - {from: open, to: superseded, trigger: superseded, roles: human}
+
+children:
+  - {parent: story, child: [task, finding, code-review, security-review]}
+  - {parent: task, child: finding}
+  - {parent: code-review, child: finding}
+  - {parent: security-review, child: finding}
+  - {parent: "*", child: flag}
+
+rollups:
+  gates:
+    - {parent: story, to: done, child: task, all-in: {class: satisfies-dependencies}}
+    - {parent: story, to: done, child: finding, all-in: {class: terminal}}
+    - {parent: story, to: [obsolete, cancelled], child: [task, finding, code-review, security-review],
+       all-in: {class: terminal}}
+    - {parent: story, to: done, child: [code-review, security-review],
+       all-in: {class: satisfies-dependencies}}
+    - {parent: story, to: test-planned, child: task, all-in: backlog, min: 1}
+    - {parent: story, to: test-planned, child: code-review, all-in: pending, min: 1}
+    - {parent: story, to: test-planned, child: security-review, all-in: pending, min: 1}
+    - {parent: code-review, to: passed, child: finding, all-in: {class: terminal}}
+    - {parent: security-review, to: passed, child: finding, all-in: {class: terminal}}
+  advances:
+    - {child: task, states: {class: satisfies-dependencies}, parent: story,
+       trigger: tasks-complete}
+    - {child: finding, states: {class: terminal}, parent: code-review,
+       trigger: findings-resolved}
+    - {child: finding, states: {class: terminal}, parent: security-review,
+       trigger: findings-resolved}

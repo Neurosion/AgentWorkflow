@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advanced story architected: qa output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["test-plan"],
+  "properties": {
+    "test-plan": { "type": "string", "pattern": "\\S" }
+  }
+}

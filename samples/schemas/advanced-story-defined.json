@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advanced story defined: architect output, tasks and one or more of each review type as children",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technical-direction", "children"],
+  "properties": {
+    "technical-direction": { "$ref": "#/$defs/text" },
+    "relations": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "depends-on": { "$ref": "#/$defs/ids" },
+        "blocks": { "$ref": "#/$defs/ids" }
+      }
+    },
+    "children": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["task", "code-review", "security-review"],
+      "properties": {
+        "task": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/task" } },
+        "code-review": { "$ref": "#/$defs/reviews" },
+        "security-review": { "$ref": "#/$defs/reviews" }
+      }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "id": { "$ref": "#/$defs/text" },
+        "title": { "$ref": "#/$defs/text" },
+        "scope": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "depends-on": { "$ref": "#/$defs/ids" },
+        "sections": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "reviews": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title"],
+        "properties": {
+          "id": { "$ref": "#/$defs/text" },
+          "title": { "$ref": "#/$defs/text" },
+          "sections": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

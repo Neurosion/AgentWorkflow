@@ -57,7 +57,7 @@ Derived from the definition per role (`RoleTools`); a tool a role can't use is n
 
 | Tool | Who gets it |
 |---|---|
-| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `get_workflow` | every role |
+| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `list_ready_work` | every role |
 | `claim_next` | roles owning ≥ 1 stage |
 | `submit` | roles on any transition other than `ask`/`answer` |
 | `raise_flag`, `ask_decision` | roles not on any `answer` transition (agents) |
@@ -83,10 +83,13 @@ Sample (verified by starting the server): `dev` and `code-reviewer` get read too
 
 ### 2. Server
 
+Pack and drop into a local NuGet feed (a folder listed as a `packageSources` entry in `NuGet.config`); each consuming repo then resolves an immutable, versioned copy via `dnx` — no shared build directory, no lock contention between repos running the server concurrently.
+
 ```sh
-dotnet build src/AgentWorkflow.Mcp -c Release
-# dll: src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll
+dotnet pack src/AgentWorkflow.Mcp -c Release -o <local-feed-dir>
 ```
+
+For local iteration without packaging, `dotnet build src/AgentWorkflow.Mcp -c Release` still produces `src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll`, runnable directly via `dotnet <dll> --role ... --actor ...`.
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
@@ -103,7 +106,7 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
 | `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
 | `Rollups:MaxCascade` | `Rollups__MaxCascade` | Advance cascade bound, default 8. |
-| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_state` scan cap, default 1000. |
+| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
 | `Hook:Timeout` | `Hook__Timeout` | Hook verb budget, default 10s. |
@@ -120,13 +123,13 @@ Startup fails (exit 1, message on stderr, nothing served) on invalid options, un
     "workflow-dev": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["/abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll", "--role", "dev", "--actor", "dev-1"],
+      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes", "--", "--role", "dev", "--actor", "dev-1"],
       "env": {
         "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
         "Obsidian__CertificateThumbprint": "<sha256-hex>",
         "Obsidian__NotesFolder": "Work Items",
-        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.workflow.yaml"
+        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
       }
     }
   }
@@ -134,7 +137,7 @@ Startup fails (exit 1, message on stderr, nothing served) on invalid options, un
 ```
 
 - F-10 unverified: run **one Claude Code session per role**, each with only that role's entry. Don't rely on subagent-level MCP scoping.
-- File-scope hook (dev sessions): `... AgentWorkflow.Mcp.dll hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
 - Paste [agent-instructions.md](agent-instructions.md)'s short block into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 
@@ -142,7 +145,7 @@ Startup fails (exit 1, message on stderr, nothing served) on invalid options, un
 
 Validated at load by the embedded `workflow.schema.json` plus domain invariants (reachability, gate/advance sanity, effect targets). Errors carry the YAML path. YAML aliases are rejected.
 
-### Sample walkthrough (`samples/kanban.workflow.yaml`)
+### Sample walkthrough (`samples/kanban.basic.workflow.yaml`)
 
 ```yaml
 id: kanban
@@ -207,7 +210,13 @@ rollups:
 Sample flow: BA defines story → architect adds Technical Direction + tasks + one code-review and one security-review child → QA adds Test Plan → dev starts story, then claims tasks → code-reviewer approves tasks → advance moves story to `in-review` → review children pass → `human` approves story to `done`.
 
 ```mermaid
+---
+config:
+  layout: elk
+  theme: forest
+---
 stateDiagram-v2
+    direction TB
     [*] --> backlog
     backlog --> defined: business-analyst / defined
     defined --> architected: architect / architected
@@ -232,7 +241,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-`get_workflow(format: mermaid)` renders this straight from the loaded YAML — use it after editing the definition instead of hand-updating a diagram.
+`get_workflow_diagram()` renders this straight from the loaded YAML — use it after editing the definition instead of hand-updating a diagram.
 
 ### Output map
 
@@ -275,13 +284,14 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
   - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
 
-Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json or `format: mermaid`).
+Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json) or `get_workflow_diagram` (mermaid).
 
 ## Day-to-day
 
-- **Where things stand**: `workflow_state` (no args) → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
+- **Where things stand**: `workflow_summary()` → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
 - **One item**: `workflow_state(item_id)` → state, stage role, lease (holder, expiry, live), assignee, priority, `moves` (per trigger: `permitted`, `blockers` = what stops it now, `requires` = schema/fields/when/keys the submit needs), `claimBlockers`, children, history.
-- **The workflow**: `get_workflow(type?, format?)`; `format: mermaid` → one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block.
+- **The workflow**: `get_workflow(type?)` (json) or `get_workflow_diagram(type?)` (one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block).
+- **What's ready to claim**: `list_ready_work(role)` → every item ready for that role, in claim order, without leasing any of it.
 - **Answer decisions**: find parked items (`query_work_items {"fields": {"status": "awaiting-human"}}`), read `pendingDecision` (question, options, askedBy, askedAt) from `get_work_item` or `workflow_state(item_id)`, `answer_decision(item, answer)`.
 - **Resolve flags**: `query_work_items {"fields": {"type": "flag", "status": "open"}}` → `submit(item, {}, "resolved")` or `"superseded"`.
 - **Approve / cancel**: `submit(story, {}, "approved")`; `cancelled` needs every child terminal (gate).

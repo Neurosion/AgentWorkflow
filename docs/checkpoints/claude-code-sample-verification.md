@@ -1,0 +1,60 @@
+# Claude Code sample — internal verification notes
+
+Not for external consumption. Maintainer-only: unverified claims,
+live-check checklist, known limits for `samples/claude-code/`. User
+docs are `samples/claude-code/README.md`.
+
+## Per-role subagent scoping — F-10 unverified
+
+Whether a single Claude Code session's *subagents* can each carry a
+different `AGENT_ROLE`/`AGENT_ACTOR` (one subagent acting `dev`, another
+`code-reviewer`, inside one parent session) is **unverified** — the MCP
+server and hook both bind to whatever env the parent session's `claude`
+process launched with, once, at session start.
+
+**Fallback (use this until F-10 resolves):** run one Claude Code session
+per role, each launched with its own `AGENT_ROLE`/`AGENT_ACTOR` env pair
+against the same `.mcp.json`. Do not rely on subagent-level env overrides
+to keep a business-analyst subagent off `dev`-role tools inside a shared
+session.
+
+## F-9 live checks (run first, before trusting writes)
+
+Run against a real Obsidian vault + Local REST API plugin before
+depending on any of this:
+
+- Vault reachable at `Obsidian__BaseAddress` over https (loopback http
+  only), API key accepted.
+- Certificate thumbprint check: confirm a wrong/unset
+  `Obsidian__CertificateThumbprint` behaves as documented (unset = normal
+  chain validation).
+- Confirm no `PUT /vault/` call is ever made by the server — writes are
+  token-checked `PATCH` only (project rule; verify against real traffic,
+  not just code review).
+- Confirm `--role`/`--actor` validation: an unknown role, or `rollup`,
+  fails startup (exit 1, stderr, nothing served).
+- Writer behavior on the live plugin (F-9): whether PATCH returns the
+  new `version`; `replace` with object, list and `null` values; heading
+  targets as the full path incl. the H1; `createTargetIfMissing` puts a
+  new heading at `##` under the H1; newlines in heading `replace`;
+  MOVE create-if-absent (409, rename-onto-existing); `DELETE
+  ?permanent=true`; `_agentworkflow/tmp` is indexed. Use a scratch vault.
+- Confirm the deny rules in `settings.json` actually block a Write/Edit
+  attempt at the vault path in your Claude Code build — deny-rule syntax
+  across Claude Code versions isn't guaranteed stable; re-check after any
+  Claude Code upgrade. **Verified 2026-09-27:** only `Edit(path)` rules are
+  matched by file permission checks; `Write(path)`/`MultiEdit(path)` deny
+  rules are silently dead (current build warns and ignores them — every
+  file-editing tool is covered by the single `Edit` rule). `settings.json`
+  here carries `Edit(...)` only. Confirmed the surviving rule blocks under
+  `--permission-mode default`; headless `-p` with no explicit mode may
+  auto-approve edits without prompting — always pin `--permission-mode
+  default` (or your intended mode) when running this sample non-interactively.
+
+## Spawn-failure residual
+
+The `hook pre-tool-use` verb is fail-closed for the cases
+it runs in. If the hook process itself fails to spawn (missing binary,
+OS-level exec failure), that is a harness-level residual outside the
+hook's control — a manual review item, not something this sample or T13
+automates around.

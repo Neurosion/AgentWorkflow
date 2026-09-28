@@ -99,7 +99,7 @@ types:
       - {state: backlog, role: dev, parent-states: in-progress,
          parent-projection: [Technical Direction, Test Plan],
          output-schema: schemas/task-backlog.json,
-         output: {resolves: review-pass}}
+         output: {resolves: review-pass, sections: {commit: Commit}}}
       - {state: in-review, role: code-reviewer,
          output-schema: schemas/task-in-review.json,
          review: {feedback: activity-records}}

@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advanced task in-review: code-reviewer output, findings as activity records",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["outcome", "findings"],
+  "properties": {
+    "outcome": { "enum": ["clean", "findings"] },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "text"],
+        "properties": {
+          "title": { "type": "string", "pattern": "\\S" },
+          "text": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

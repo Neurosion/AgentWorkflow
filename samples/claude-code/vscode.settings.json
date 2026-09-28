@@ -1,0 +1,23 @@
+{
+  "terminal.integrated.env.windows": {
+    "OBSIDIAN_BASE_ADDRESS": "https://127.0.0.1:27124/",
+    "OBSIDIAN_TOKEN": "<plugin api key>",
+    "OBSIDIAN_CERT_THUMBPRINT": "<sha256-hex, blank if using http loopback>",
+    "OBSIDIAN_NOTES_FOLDER": "Work Items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
+  },
+  "terminal.integrated.env.linux": {
+    "OBSIDIAN_BASE_ADDRESS": "https://127.0.0.1:27124/",
+    "OBSIDIAN_TOKEN": "<plugin api key>",
+    "OBSIDIAN_CERT_THUMBPRINT": "<sha256-hex, blank if using http loopback>",
+    "OBSIDIAN_NOTES_FOLDER": "Work Items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
+  },
+  "terminal.integrated.env.osx": {
+    "OBSIDIAN_BASE_ADDRESS": "https://127.0.0.1:27124/",
+    "OBSIDIAN_TOKEN": "<plugin api key>",
+    "OBSIDIAN_CERT_THUMBPRINT": "<sha256-hex, blank if using http loopback>",
+    "OBSIDIAN_NOTES_FOLDER": "Work Items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
+  }
+}

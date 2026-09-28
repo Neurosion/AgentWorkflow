@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "Obsidian__BaseAddress=https://127.0.0.1:27124/ Obsidian__ApiKey=\"$OBSIDIAN_TOKEN\" Obsidian__CertificateThumbprint='<sha256-hex>' Obsidian__NotesFolder='Work Items' Workflow__Path=/abs/AgentWorkflow/samples/kanban.workflow.yaml dotnet /abs/AgentWorkflow/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll hook pre-tool-use --role \"$AGENT_ROLE\" --actor \"$AGENT_ACTOR\"",
+            "command": "Obsidian__BaseAddress=\"$OBSIDIAN_BASE_ADDRESS\" Obsidian__ApiKey=\"$OBSIDIAN_TOKEN\" Obsidian__CertificateThumbprint=\"$OBSIDIAN_CERT_THUMBPRINT\" Obsidian__NotesFolder=\"$OBSIDIAN_NOTES_FOLDER\" Workflow__Path=\"$WORKFLOW_PATH\" dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role \"$AGENT_ROLE\" --actor \"$AGENT_ACTOR\"",
             "timeout": 30
           }
         ]

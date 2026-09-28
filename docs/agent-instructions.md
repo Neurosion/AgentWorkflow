@@ -48,7 +48,7 @@ Rules:
 | `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
 | `human` | none | `answer_decision`, `assign`; `submit(story, {}, "approved"\|"cancelled")`, `submit(flag, {}, "resolved"\|"superseded")`. Human-only moves need no lease, even from a stage state (finding `open` → `wont-fix`, story `backlog` → `cancelled`). |
 
-`get_workflow(type, "json")` is authoritative for any other definition.
+`get_workflow(type)` is authoritative for any other definition.
 
 ## Tool reference
 
@@ -59,12 +59,15 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
 | `get_context` | `item`, `stage` | `{id, type, stage, sections, parent?: {id, sections}}` | `not-found` (item, or state is no stage of the type) |
 | `submit` | `item`, `output` (object; `{}` if the state has no stage), `trigger?` | `{item, state, created, moved, unfired}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect` |
-| `workflow_state` | `item_id?`, `from?`, `to?` (ISO 8601, inclusive) | item: `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history, pendingDecision}`; store: `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `not-found`, `rejected` (bad range) |
+| `workflow_state` | `item_id`, `from?`, `to?` (ISO 8601, inclusive) | `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history, pendingDecision}` | `not-found`, `rejected` (bad range) |
+| `workflow_summary` | `from?`, `to?` (ISO 8601, inclusive) | `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `rejected` (bad range) |
+| `list_ready_work` | `role` | `[{item, type, parent, held}]`, in claim order, no lease taken | `role-denied` |
 | `get_work_item` | `item` | `{id, type, title, state, parent, children[{id,type,state}], lease, priority, tags, relations, reconcile{blocking, warnings}, pendingDecision{question, options, askedBy, askedAt}}`; no sections | `not-found` |
 | `query_work_items` | `fields?` (id, type, parent, title, status, owner, priority, assignee), `tags?`, `relations?` (kind → id), `sections?` (name → regex) | matching items | `not-supported` (never a partial list) |
 | `get_derived_state` | `item` | `{id, state, derived[]}` | `not-found` |
 | `list_permitted_actions` | `item` | `{id, state, role, triggers[]}`; output-dependent checks happen on submit | `not-found` |
-| `get_workflow` | `type?`, `format?` (`json`\|`mermaid`) | definition, or `{id, diagrams[{type, mermaid}]}` | `not-found` (type), `rejected` (format) |
+| `get_workflow` | `type?` | definition | `not-found` (type) |
+| `get_workflow_diagram` | `type?` | `{id, diagrams[{type, mermaid}]}` | `not-found` (type) |
 | `raise_flag` | `item`, `category`, `text` | `{flag, item}` | `schema-invalid` (blank), `not-found`, `precondition-failed` (retry) |
 | `ask_decision` | `item`, `question`, `options?` | `{item, state}` | `lease-held`, `illegal-transition`, `schema-invalid` |
 | `check_file_scope` | `item`, `path` (repo-relative, `/`) | `{item, path}` | `out-of-scope`, `path-outside-root`, `no-file-scope` |

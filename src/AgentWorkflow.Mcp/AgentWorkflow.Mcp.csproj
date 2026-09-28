@@ -38,4 +38,21 @@
     <ProjectReference Include="..\AgentWorkflow.Infrastructure\AgentWorkflow.Infrastructure.csproj" />
   </ItemGroup>
 
+  <!--
+    The Claude Code plugin (samples/claude-code/plugin) ships its own copy of
+    the user-facing docs so its "plugin dir" launch mode works standalone,
+    without cloning the rest of the repo. Copied here, not referenced live,
+    so the plugin dir stays a plain static folder; dotnet pack keeps the
+    copy current instead of relying on someone remembering to re-sync by hand.
+  -->
+  <Target Name="CopyDocsToPlugin" AfterTargets="Pack">
+    <ItemGroup>
+      <PluginDocs Include="$(MSBuildProjectDirectory)\..\..\docs\quickstart.md" />
+      <PluginDocs Include="$(MSBuildProjectDirectory)\..\..\docs\overview.md" />
+      <PluginDocs Include="$(MSBuildProjectDirectory)\..\..\docs\user-guide.md" />
+      <PluginDocs Include="$(MSBuildProjectDirectory)\..\..\docs\agent-instructions.md" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginDocs)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\samples\claude-code\plugin\docs" SkipUnchangedFiles="true" />
+  </Target>
+
 </Project>

@@ -1,0 +1,16 @@
+{
+  "mcpServers": {
+    "workflow": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes", "--", "--role", "${AGENT_ROLE}", "--actor", "${AGENT_ACTOR}"],
+      "env": {
+        "Obsidian__BaseAddress": "${OBSIDIAN_BASE_ADDRESS}",
+        "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
+        "Obsidian__CertificateThumbprint": "${OBSIDIAN_CERT_THUMBPRINT}",
+        "Obsidian__NotesFolder": "${OBSIDIAN_NOTES_FOLDER}",
+        "Workflow__Path": "${WORKFLOW_PATH}"
+      }
+    }
+  }
+}

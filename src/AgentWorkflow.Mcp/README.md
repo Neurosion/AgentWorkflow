@@ -3,7 +3,7 @@
 Stdio MCP host: enforces a YAML-defined kanban workflow over work items stored as Obsidian notes. One server process = one role + one actor. Tool surface and composition only; logic lives in `AgentWorkflow.Application`.
 
 ```
-Workflow__Path=/abs/samples/kanban.workflow.yaml Obsidian__ApiKey=... \
+Workflow__Path=/abs/samples/kanban.basic.workflow.yaml Obsidian__ApiKey=... \
   dotnet run --project src/AgentWorkflow.Mcp -- --role dev --actor dev-1
 ```
 

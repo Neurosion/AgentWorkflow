@@ -1,0 +1,9 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "advanced task backlog: dev output (the diff lives in the repo)",
+  "type": "object",
+  "properties": {
+    "commit": {"type": "string", "description": "Commit hash implementing this task, once merged."}
+  },
+  "additionalProperties": false
+}

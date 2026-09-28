@@ -1,6 +1,7 @@
 # Overview
 
-Engineers: [user guide](user-guide.md).
+New here? Skip straight to [quickstart](quickstart.md). Engineers:
+[user guide](user-guide.md).
 
 ## The problem
 
@@ -32,7 +33,7 @@ Any check fails, nothing moves. Agent gets every reason at once.
 
 ## One story's path
 
-Sample rulebook (`samples/kanban.workflow.yaml`):
+Sample rulebook (`samples/kanban.basic.workflow.yaml`):
 
 1. **Backlog** — business analyst writes description, use cases, acceptance
    criteria. → **Defined**.

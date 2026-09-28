@@ -29,10 +29,12 @@ dotnet build src/AgentWorkflow.Mcp -c Release
 Run one role (Obsidian + Local REST API plugin running):
 
 ```sh
-export Workflow__Path=$PWD/samples/kanban.workflow.yaml
+export Workflow__Path=$PWD/samples/kanban.basic.workflow.yaml
 export Obsidian__ApiKey=<plugin key> Obsidian__NotesFolder="Work Items"
 dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll --role dev --actor dev-1
 ```
+
+That's a from-source run for local iteration on this repo. Other repos should consume the packaged tool instead (`dotnet pack` to a local NuGet feed, then `dnx AgentWorkflow.Mcp@<version>`) so builds here never lock a running server elsewhere; see [user guide](docs/user-guide.md#setup).
 
 Claude Code: copy `samples/claude-code/mcp.json` → `.mcp.json` and `settings.json` → `.claude/settings.json`, fill paths/thumbprint; details in [user guide](docs/user-guide.md#setup).
 
@@ -45,6 +47,7 @@ Claude Code: copy `samples/claude-code/mcp.json` → `.mcp.json` and `settings.j
 
 ## Docs
 
+- [Quickstart](docs/quickstart.md): zero to running, no jargon, for users and low-effort agents alike.
 - [Overview](docs/overview.md): what this is and how it works, no jargon.
 - [User guide](docs/user-guide.md): concepts, setup, workflow YAML, operations, troubleshooting.
 - [Agent instructions](docs/agent-instructions.md): agent loop, per-tool reference, CLAUDE.md block.
