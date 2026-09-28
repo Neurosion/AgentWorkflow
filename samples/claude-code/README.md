@@ -3,9 +3,23 @@
 Per-role wiring for the sample pipeline (`samples/kanban.basic.workflow.yaml`).
 Read `docs/user-guide.md` first (settings, thumbprint, build steps).
 
-## 🚀 Install as a plugin (Recommended, local only — not published)
+## 🚀 Install as a plugin (Recommended)
 
-One command. No file copying, no manual JSON edits.
+No file copying, no manual JSON edits. Two ways to point Claude Code
+at the plugin — pick one:
+
+- **You have this repo cloned** → `--plugin-dir`, step 1 below.
+- **You don't** (e.g. a teammate you gave repo access to, not a public
+  install) → marketplace add, no clone needed:
+
+```sh
+claude plugin marketplace add Neurosion/AgentWorkflow
+claude plugin install agentworkflow@agentworkflow
+```
+
+Requires your existing git access to this repo (SSH key or `gh auth
+login`/stored HTTPS credentials) — it's a private repo, this pulls
+over your own credentials, nothing is published anywhere public.
 
 ```mermaid
 flowchart LR
