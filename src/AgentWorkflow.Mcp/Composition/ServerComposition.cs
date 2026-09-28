@@ -65,6 +65,7 @@ public static class ServerComposition
         services.AddSingleton<ListPermittedActions>();
         services.AddSingleton<GetRoleTools>();
         services.AddSingleton<ClaimNext>();
+        services.AddSingleton<ListReadyWork>();
         services.AddSingleton<RaiseFlag>();
         services.AddSingleton<DecisionWrite>();
         services.AddSingleton<AskDecision>();

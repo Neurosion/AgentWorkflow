@@ -27,29 +27,14 @@ public sealed class ClaimNext(
                 ViolationCode.RoleDenied, $"This session claims as '{actor.Role}', not '{role}'.", role));
         }
 
-        var candidates = new List<Candidate>();
-        var stages = workflow.Definition.Types
-            .SelectMany(t => t.Stages.Where(s => s.Role == actor.Role).Select(s => (Type: t, Stage: s)))
-            .ToList();
-        for (var order = 0; order < stages.Count; order++)
+        var scanned = await CandidateScan.RunAsync(reader, workflow, actor.Role, ct);
+        if (scanned is not Outcome<IReadOnlyList<Candidate>>.Ok { Value: var candidates })
         {
-            var (type, stage) = stages[order];
-            var spec = new And<WorkItem>(
-                new FieldEquals<WorkItem>(WorkItemFields.Type, type.Name.Value),
-                new FieldEquals<WorkItem>(WorkItemFields.Status, stage.State.Value));
-            if (reader.Capabilities.Check(spec) is { Count: > 0 } unsupported)
-            {
-                return Outcome.Fail<ClaimView>(unsupported);
-            }
-
-            await foreach (var read in reader.QueryAsync(spec, ct))
-            {
-                candidates.Add(new(read.Value, type, stage, order));
-            }
+            return Outcome.Fail<ClaimView>(((Outcome<IReadOnlyList<Candidate>>.Failed)scanned).Violations);
         }
 
         var reasons = new List<Violation>();
-        foreach (var candidate in await OrderAsync(candidates, actor, ct))
+        foreach (var candidate in await CandidateScan.OrderAsync(candidates, reader, actor, ct))
         {
             var attempt = await TryClaimAsync(candidate, actor, ct);
             if (attempt is Attempt.Done done)
@@ -96,28 +81,6 @@ public sealed class ClaimNext(
             _ => throw new InvalidOperationException("Unknown outcome."),
         });
     }
-
-    // Held work first, so a re-claim renews it; then work assigned to the role (F-50); then stage definition order; then priority
-    // (a child ranks by its parent's, unset last); then natural id.
-    private async Task<IReadOnlyList<Candidate>> OrderAsync(List<Candidate> candidates, Actor actor, CancellationToken ct)
-    {
-        var parentPriority = new Dictionary<WorkItemId, int?>();
-        foreach (var parent in candidates.Select(c => c.Item.Parent).OfType<WorkItemId>().Distinct())
-        {
-            parentPriority[parent] = (await reader.GetAsync(parent, ct))?.Value.Priority;
-        }
-
-        return candidates
-            .DistinctBy(c => c.Item.Id)
-            .OrderBy(c => c.Item.Lease?.Owner == actor.Id ? 0 : 1)
-            .ThenBy(c => c.Item.Assignee == actor.Role ? 0 : 1)
-            .ThenBy(c => c.StageOrder)
-            .ThenBy(c => (c.Item.Parent is { } p ? parentPriority[p] : c.Item.Priority) ?? int.MaxValue)
-            .ThenBy(c => c.Item.Id.Value, NaturalIdComparer.Instance)
-            .ToList();
-    }
-
-    private sealed record Candidate(WorkItem Item, ItemTypeDefinition Type, StageDefinition Stage, int StageOrder);
 
     private abstract record Attempt
     {
