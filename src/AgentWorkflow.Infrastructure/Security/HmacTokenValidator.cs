@@ -1,0 +1,51 @@
+using System.Text;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.JsonWebTokens;
+using Microsoft.IdentityModel.Tokens;
+
+namespace AgentWorkflow.Infrastructure.Security;
+
+// HMAC-signed, no expiry: minted once per persona at setup time, not re-issued per call (see design doc).
+public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenValidator
+{
+    private static readonly JsonWebTokenHandler Handler = new();
+
+    private const string WorkflowIdClaim = "workflowId";
+    private const string RoleClaim = "role";
+    private const string ActorClaim = "actor";
+
+    public TokenClaims Validate(string? token)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            throw new InvalidOperationException("No identity token was supplied with the call.");
+        }
+
+        var parameters = new TokenValidationParameters
+        {
+            ValidateIssuer = false,
+            ValidateAudience = false,
+            ValidateLifetime = false,
+            RequireExpirationTime = false,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.Value.TokenSecret)),
+        };
+
+        // Synchronous by design (matches ScopedWorkflowRuntime/ScopedActorContext's throw style); HMAC validation does no I/O.
+        var result = Handler.ValidateTokenAsync(token, parameters).GetAwaiter().GetResult();
+        if (!result.IsValid)
+        {
+            throw new InvalidOperationException($"The identity token failed validation: {result.Exception?.Message ?? "unknown reason"}.");
+        }
+
+        var jwt = (JsonWebToken)result.SecurityToken;
+        if (!jwt.TryGetClaim(WorkflowIdClaim, out var workflowIdClaim) || string.IsNullOrEmpty(workflowIdClaim.Value))
+        {
+            throw new InvalidOperationException($"The identity token carries no '{WorkflowIdClaim}' claim.");
+        }
+
+        return new TokenClaims(
+            workflowIdClaim.Value,
+            jwt.TryGetClaim(RoleClaim, out var role) ? role.Value : null,
+            jwt.TryGetClaim(ActorClaim, out var actor) ? actor.Value : null);
+    }
+}

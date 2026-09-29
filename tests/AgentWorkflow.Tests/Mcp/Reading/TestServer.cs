@@ -1,5 +1,6 @@
 using System.IO.Pipelines;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using Microsoft.Extensions.Configuration;
@@ -25,12 +26,15 @@ internal sealed class TestServer : IAsyncDisposable
 
     public IServiceProvider Services => _host.Services;
 
+    private string Token { get; init; } = "";
+
     public static Dictionary<string, string?> Config(string notesFolder = "notes") => new()
     {
         ["Workflow:Path"] = WorkflowYaml.SamplePath,
         ["Obsidian:BaseAddress"] = "https://obsidian.test/",
         ["Obsidian:ApiKey"] = "test-key",
         ["Obsidian:NotesFolder"] = notesFolder,
+        ["Session:TokenSecret"] = TestTokens.Secret,
     };
 
     public static IHost Build(string[] args, IDictionary<string, string?>? config = null, Action<IServiceCollection>? replace = null, Pipe? input = null, Pipe? output = null)
@@ -47,18 +51,26 @@ internal sealed class TestServer : IAsyncDisposable
     {
         var ct = TestContext.Current.CancellationToken;
         Pipe toServer = new(), fromServer = new();
-        var host = Build(["--role", role, "--actor", actor], config, replace, toServer, fromServer);
+        var host = Build([], config, replace, toServer, fromServer);
         await host.StartAsync(ct);
         var client = await McpClient.CreateAsync(
             new StreamClientTransport(toServer.Writer.AsStream(), fromServer.Reader.AsStream()), cancellationToken: ct);
-        return new TestServer(host, client);
+        return new TestServer(host, client) { Token = TestTokens.Mint("default", role, actor) };
     }
 
     public async Task<IReadOnlyList<string>> ToolNamesAsync() =>
-        [.. (await Client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken)).Select(t => t.Name)];
+        [.. (await Client.ListToolsAsync(new ListToolsRequestParams { Meta = MetaWith(Token) }, TestContext.Current.CancellationToken))
+            .Tools.Select(t => t.Name)];
 
     public Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?>? args = null) =>
-        Client.CallToolAsync(tool, args ?? [], cancellationToken: TestContext.Current.CancellationToken).AsTask();
+        Client.CallToolAsync(
+            new CallToolRequestParams { Name = tool, Arguments = Arguments(args), Meta = MetaWith(Token) },
+            TestContext.Current.CancellationToken).AsTask();
+
+    private static IDictionary<string, JsonElement>? Arguments(Dictionary<string, object?>? args) =>
+        args is null ? null : JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args));
+
+    private static JsonObject MetaWith(string token) => new() { [TokenFilters.TokenMetaKey] = token };
 
     public static JsonElement Json(CallToolResult result) =>
         JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;

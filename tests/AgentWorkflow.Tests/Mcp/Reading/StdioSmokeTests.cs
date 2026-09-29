@@ -1,9 +1,13 @@
 using System.Net;
 using System.Net.Sockets;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AgentWorkflow.Application;
+using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using Shouldly;
 
 namespace AgentWorkflow.Tests.Mcp.Reading;
@@ -34,12 +38,13 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     [Fact]
     public async Task Server_lists_role_tools_and_answers_a_read_over_stdio()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options("dev")), cancellationToken: Ct);
+        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
+        var token = Token("dev");
 
-        (await client.ListToolsAsync(cancellationToken: Ct)).Select(t => t.Name)
+        (await ListToolsAsync(client, token)).Select(t => t.Name)
             .ShouldBe([.. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.Submit, ToolNames.CheckFileScope], ignoreOrder: true);
 
-        var result = await client.CallToolAsync(ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" }, cancellationToken: Ct);
+        var result = await CallToolAsync(client, token, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
         result.IsError.ShouldNotBe(true);
         TestServer.Json(result).GetProperty("type").GetString().ShouldBe("story");
     }
@@ -47,9 +52,10 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     [Fact]
     public async Task Claim_next_over_stdio_leases_the_ready_task_in_the_vault()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options("dev")), cancellationToken: Ct);
+        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
+        var token = Token("dev");
 
-        var result = await client.CallToolAsync(ToolNames.ClaimNext, new Dictionary<string, object?> { ["role"] = "dev" }, cancellationToken: Ct);
+        var result = await CallToolAsync(client, token, ToolNames.ClaimNext, new Dictionary<string, object?> { ["role"] = "dev" });
 
         result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         TestServer.Json(result).GetProperty("item").GetString().ShouldBe("AW-US-2-T1");
@@ -67,12 +73,12 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         {
             await File.WriteAllTextAsync(
                 Path.Combine(planted, "appsettings.json"), """{ "Obsidian": { "CertificateThumbprint": "not-hex" } }""", Ct);
-            var options = Options("dev");
+            var options = Options();
             options.WorkingDirectory = planted;
 
             await using var client = await McpClient.CreateAsync(new StdioClientTransport(options), cancellationToken: Ct);
 
-            (await client.ListToolsAsync(cancellationToken: Ct)).ShouldNotBeEmpty();
+            (await ListToolsAsync(client, Token("dev"))).ShouldNotBeEmpty();
         }
         finally
         {
@@ -81,23 +87,40 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     }
 
     // Role/actor validation moved from startup to first call (per-call RequestContext): the process starts and
-    // speaks the protocol either way, but with no valid session nothing is listed and no call is answered.
+    // speaks the protocol either way, but with no valid token nothing is listed and no call is answered.
     [Fact]
     public async Task Server_without_a_role_starts_but_lists_and_answers_nothing()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options(null)), cancellationToken: Ct);
+        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
 
-        (await client.ListToolsAsync(cancellationToken: Ct)).ShouldBeEmpty();
+        (await ListToolsAsync(client, token: null)).ShouldBeEmpty();
 
-        var result = await client.CallToolAsync(ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" }, cancellationToken: Ct);
+        var result = await CallToolAsync(client, token: null, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
 
         result.IsError.ShouldBe(true);
     }
 
-    private StdioClientTransportOptions Options(string? role) => new()
+    private static string Token(string? role) => TestTokens.Mint("default", role, "dev-1");
+
+    private static async Task<IList<Tool>> ListToolsAsync(McpClient client, string? token) =>
+        (await client.ListToolsAsync(new ListToolsRequestParams { Meta = Meta(token) }, Ct)).Tools;
+
+    private static Task<CallToolResult> CallToolAsync(McpClient client, string? token, string tool, Dictionary<string, object?> args) =>
+        client.CallToolAsync(
+            new CallToolRequestParams
+            {
+                Name = tool,
+                Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args)),
+                Meta = Meta(token),
+            },
+            Ct).AsTask();
+
+    private static JsonObject? Meta(string? token) => token is null ? null : new JsonObject { [TokenFilters.TokenMetaKey] = token };
+
+    private StdioClientTransportOptions Options() => new()
     {
         Command = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
-        Arguments = [ServerDll, .. role is null ? Array.Empty<string>() : ["--role", role], "--actor", "dev-1"],
+        Arguments = [ServerDll],
         WorkingDirectory = AppContext.BaseDirectory,
         EnvironmentVariables = new Dictionary<string, string?>
         {
@@ -105,6 +128,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
             ["Obsidian__BaseAddress"] = _baseAddress.ToString(),
             ["Obsidian__ApiKey"] = "test-key",
             ["Obsidian__NotesFolder"] = _vault.Options.NotesFolder,
+            ["Session__TokenSecret"] = TestTokens.Secret,
         },
     };
 

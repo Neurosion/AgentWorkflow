@@ -15,6 +15,7 @@ using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
 using AgentWorkflow.Infrastructure.Obsidian.Writing;
+using AgentWorkflow.Infrastructure.Security;
 using AgentWorkflow.Infrastructure.Workflows;
 using AgentWorkflow.Mcp.Tools.Enforcement.Assignment;
 using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
@@ -40,6 +41,7 @@ public static class ServerComposition
     public const string ReportingSection = "Reporting";
     public const string WorkflowSection = "Workflow";
     public const string HierarchySection = "Hierarchy";
+    public const string SessionSection = "Session";
 
     // Everything but the transport, so tests can swap stdio for in-memory streams.
     public static IMcpServerBuilder AddAgentWorkflowServer(this IHostApplicationBuilder builder)
@@ -53,11 +55,16 @@ public static class ServerComposition
         services.AddOptions<WorkflowOptions>().Bind(config.GetSection(WorkflowSection)).ValidateWorkflowOnStart();
         services.AddSingleton<YamlWorkflowDefinitionReader>();
 
-        // Phase 1: RequestContext still sourced from launch-time SessionOptions (--role/--actor).
-        // Phase 2 replaces this factory with a CallToolFilters entry that decodes a per-call token instead.
+        // Phase 3 deletes SessionOptions/--role/--actor entirely; kept bound here only so mcp.roles.json-driven
+        // launchers don't break before that phase lands. Nothing reads it for identity anymore.
         services.AddOptions<SessionOptions>().Bind(config);
-        services.AddScoped(sp => new RequestContext(WorkflowId: "default", sp.GetRequiredService<IOptions<SessionOptions>>().Value.Role,
-            sp.GetRequiredService<IOptions<SessionOptions>>().Value.Actor));
+        services.AddOptions<TokenOptions>().Bind(config.GetSection(SessionSection)).ValidateTokenOnStart();
+        services.AddSingleton<ITokenValidator, HmacTokenValidator>();
+
+        // Populated by TokenFilters (ListTools/CallTool) before RequestContext is resolved from it.
+        services.AddScoped<RequestContextHolder>();
+        services.AddScoped(sp => sp.GetRequiredService<RequestContextHolder>().Value
+            ?? throw new InvalidOperationException("No identity token was decoded for this call."));
         services.AddScoped<IWorkflowRuntime, ScopedWorkflowRuntime>();
         services.AddScoped<IActorContext, ScopedActorContext>();
 
@@ -98,8 +105,12 @@ public static class ServerComposition
             .WithTools<AssignTools>()
             .WithTools<FileScopeTools>()
             .WithRequestFilters(filters => filters
+                // ToolAccess.Listed itself fails closed on a decode throw (empty tool list), so ordering here doesn't need Contained's catch.
+                .AddListToolsFilter(TokenFilters.DecodeForList)
                 .AddListToolsFilter(ToolAccess.Listed)
+                // Contained wraps everything after it, including a bad-token throw from DecodeForCall, into the same internal-error Violation as a tool failure.
                 .AddCallToolFilter(ToolAccess.Contained)
+                .AddCallToolFilter(TokenFilters.DecodeForCall)
                 .AddCallToolFilter(ToolAccess.Called));
     }
 

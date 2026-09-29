@@ -2,6 +2,7 @@ using AgentWorkflow.Application;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Mcp.Composition;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
@@ -84,14 +85,20 @@ public class StartupTests
         server.Services.GetRequiredService<HierarchyOptions>().MaxDepth.ShouldBe(expected);
     }
 
+    // Role/actor now travel in the per-call token (RequestContext is DI-scoped to the call), not the root container.
     [Fact]
-    public async Task Session_actor_comes_from_the_command_line()
+    public async Task Session_actor_comes_from_the_per_call_token()
     {
-        await using var server = await TestServer.StartAsync("code-reviewer", "reviewer-7");
+        var vault = new FakeVault()
+            .Add("AW-US-2", Notes.Typed("story", "in-progress"))
+            .Add("AW-US-2-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-2]]\""));
+        await using var server = await TestServer.StartAsync("dev", "reviewer-7", replace: s => s.AddSingleton(new HttpClient(vault.Handler)));
 
-        var actor = server.Services.GetRequiredService<IActorContext>().Actor;
-        actor.Id.Value.ShouldBe("reviewer-7");
-        actor.Role.Value.ShouldBe("code-reviewer");
+        var result = await server.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" });
+
+        result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
+        var stored = (await vault.Reader().GetAsync(new("AW-US-2-T1"), Ct))!.Value;
+        stored.Lease!.Owner.Value.ShouldBe("reviewer-7");
     }
 
     [Fact]

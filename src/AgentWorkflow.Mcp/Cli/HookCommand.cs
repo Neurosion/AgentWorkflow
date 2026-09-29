@@ -1,9 +1,12 @@
+using AgentWorkflow.Mcp.Composition;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace AgentWorkflow.Mcp.Cli;
 
-// `hook pre-tool-use --role r --actor a`: one check per process, no MCP transport.
+// `hook pre-tool-use --role r --actor a`: one check per process, no MCP transport, so no per-call token to decode
+// either — CLI args are still this path's only identity source (unlike MCP calls, where TokenFilters own it).
 public static class HookCommand
 {
     public static bool Matches(IReadOnlyList<string> args) => args is ["hook", "pre-tool-use", ..];
@@ -22,6 +25,9 @@ public static class HookCommand
             try
             {
                 using var scope = host.Services.CreateScope();
+                var session = scope.ServiceProvider.GetRequiredService<IOptions<SessionOptions>>().Value;
+                scope.ServiceProvider.GetRequiredService<RequestContextHolder>().Value =
+                    new RequestContext("default", session.Role, session.Actor);
                 return await scope.ServiceProvider.GetRequiredService<PreToolUseHook>().RunAsync(stdin, stderr, ct);
             }
             finally
