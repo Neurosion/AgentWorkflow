@@ -78,11 +78,30 @@ See `per-call-identity-diagram.html` (same folder) for the flow.
   `GetRoleTools`, etc.) — they gain `RequestContext`/provider params,
   don't change what they compute
 
-## Open before implementation
+## Status
 
-- Persona-file-read guard: no existing concept for "these paths belong
-  to persona X, deny cross-read" — needs its own small design pass.
-- Exact JSON-RPC carriage of the token: as a normal param field on
-  every tool's params record (works today, confirmed), vs. `_meta`
-  (unconfirmed, SDK research flagged this as unverified — would need
-  more digging if preferred over a visible param).
+Phases 1–3 shipped (per-call-identity/phase-1-scoped-providers,
+commits 953c4ac, d4699ac, 62d22e1). Token carries as a visible
+`token` tool-call argument (`_meta` carriage was tried and abandoned:
+no real MCP client, including Claude Code's stdio client, can attach
+custom `_meta` per call — upstream
+modelcontextprotocol/modelcontextprotocol#1284, unresolved).
+
+Phase 4 (persona-file-read guard) declined. Investigated and found
+unbuildable as a real security boundary: personas share one Claude
+Code session/process context and one OS user, and Claude Code's own
+Read-deny/tool-restriction rules are enforced by Claude Code itself,
+not the OS — a same-session agent with Bash access can always read
+around a Read-deny rule (confirmed: no file-level ACL exists inside
+Claude Code). The only boundaries that are actually OS-enforced —
+separate OS user per persona, or separate MCP-server subprocess with
+isolated `env` per persona — are both incompatible with or a
+reversal of the one-process, per-call-token design Phases 1–3 landed.
+
+Accepted risk: the token is HMAC-verified/unforgeable server-side, so
+it can't be minted or altered by an agent — but if an agent can read
+another persona's token file by whatever means, it can substitute
+that token on its own calls and act as that persona. No in-app guard
+closes this; it is a deployment-level concern (keep token files
+wherever the operator's own file-permission story already protects
+secrets), not something AgentWorkflow's own code can enforce.
