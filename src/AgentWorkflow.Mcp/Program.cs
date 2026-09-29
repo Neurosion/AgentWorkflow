@@ -8,12 +8,17 @@ if (HookCommand.Matches(args))
     return await HookCommand.RunAsync(() => HookHost.CreateBuilder(HookCommand.Options(args)).Build(), Console.In, Console.Error, CancellationToken.None);
 }
 
+if (MintTokenCommand.Matches(args))
+{
+    return await MintTokenCommand.RunAsync(() => MintTokenHost.CreateBuilder(MintTokenCommand.Options(args)).Build(), Console.Out, Console.Error);
+}
+
 try
 {
     await ServerHost.CreateBuilder(args).Build().RunAsync();
     return 0;
 }
-catch (Exception e) when (e is StartupFailedException or OptionsValidationException)
+catch (OptionsValidationException e)
 {
     await Console.Error.WriteLineAsync(e.Message);
     return 1;

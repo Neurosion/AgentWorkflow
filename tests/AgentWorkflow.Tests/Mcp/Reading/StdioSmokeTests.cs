@@ -1,7 +1,6 @@
 using System.Net;
 using System.Net.Sockets;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using AgentWorkflow.Application;
 using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
@@ -36,13 +35,14 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task Server_lists_role_tools_and_answers_a_read_over_stdio()
+    public async Task Server_answers_a_read_over_stdio()
     {
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
         var token = Token("dev");
 
-        (await ListToolsAsync(client, token)).Select(t => t.Name)
-            .ShouldBe([.. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.Submit, ToolNames.CheckFileScope], ignoreOrder: true);
+        // ListTools carries no per-call argument channel, so it lists nothing regardless of token - see
+        // TokenFilters.DecodeForList and ToolSurfaceTests.Role_lists_nothing_because_list_tools_has_no_token_channel.
+        (await ListToolsAsync(client, token)).ShouldBeEmpty();
 
         var result = await CallToolAsync(client, token, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
         result.IsError.ShouldNotBe(true);
@@ -78,7 +78,10 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 
             await using var client = await McpClient.CreateAsync(new StdioClientTransport(options), cancellationToken: Ct);
 
-            (await ListToolsAsync(client, Token("dev"))).ShouldNotBeEmpty();
+            // A settings file in the CWD must not stop the server itself from starting and answering calls;
+            // ListTools is asserted empty everywhere now (no per-call token channel), so this checks a call instead.
+            var result = await CallToolAsync(client, Token("dev"), ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
+            result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         }
         finally
         {
@@ -102,20 +105,31 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 
     private static string Token(string? role) => TestTokens.Mint("default", role, "dev-1");
 
+    // ListTools has no per-call argument channel (ListToolsRequestParams carries only Cursor) - a real client
+    // can't attach a token here either, so this never sends one; see TokenFilters.DecodeForList.
     private static async Task<IList<Tool>> ListToolsAsync(McpClient client, string? token) =>
-        (await client.ListToolsAsync(new ListToolsRequestParams { Meta = Meta(token) }, Ct)).Tools;
+        (await client.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools;
 
     private static Task<CallToolResult> CallToolAsync(McpClient client, string? token, string tool, Dictionary<string, object?> args) =>
         client.CallToolAsync(
             new CallToolRequestParams
             {
                 Name = tool,
-                Arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args)),
-                Meta = Meta(token),
+                Arguments = ArgumentsWithToken(args, token),
             },
             Ct).AsTask();
 
-    private static JsonObject? Meta(string? token) => token is null ? null : new JsonObject { [TokenFilters.TokenMetaKey] = token };
+    // Token rides as a normal, visible tool-call argument - no known MCP client can inject custom _meta per call.
+    private static IDictionary<string, JsonElement>? ArgumentsWithToken(Dictionary<string, object?> args, string? token)
+    {
+        var withToken = new Dictionary<string, object?>(args);
+        if (token is not null)
+        {
+            withToken[TokenFilters.TokenArgumentKey] = token;
+        }
+
+        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(withToken));
+    }
 
     private StdioClientTransportOptions Options() => new()
     {
@@ -124,7 +138,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         WorkingDirectory = AppContext.BaseDirectory,
         EnvironmentVariables = new Dictionary<string, string?>
         {
-            ["Workflow__Path"] = WorkflowYaml.SamplePath,
+            ["Workflows__default__Path"] = WorkflowYaml.SamplePath,
             ["Obsidian__BaseAddress"] = _baseAddress.ToString(),
             ["Obsidian__ApiKey"] = "test-key",
             ["Obsidian__NotesFolder"] = _vault.Options.NotesFolder,

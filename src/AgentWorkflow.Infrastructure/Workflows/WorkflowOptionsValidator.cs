@@ -8,11 +8,6 @@ public sealed class WorkflowOptionsValidator : IValidateOptions<WorkflowOptions>
     {
         ArgumentNullException.ThrowIfNull(options);
         var failures = new List<string>();
-        if (string.IsNullOrWhiteSpace(options.Path))
-        {
-            failures.Add("Path must name the workflow definition file.");
-        }
-
         if (options.DefaultLeaseDuration <= TimeSpan.Zero)
         {
             failures.Add("DefaultLeaseDuration must be positive.");

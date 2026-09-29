@@ -35,27 +35,11 @@ flowchart LR
 
 **Step 1** — run this from inside the repo you want AgentWorkflow in
 (swap in the real path to this repo; run it every session, it's not a
-permanent install, nothing gets copied). The plugin's `.mcp.json` needs
-`AGENT_ROLE`/`AGENT_ACTOR` set *before* `claude` starts — it reads them
-from the launching shell, not from inside the session:
+permanent install, nothing gets copied):
 
 ```sh
-# POSIX
-AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude --plugin-dir /abs/path/to/AgentWorkflow/samples/claude-code/plugin
-```
-
-```powershell
-# PowerShell
-$env:AGENT_ROLE = "dev"; $env:AGENT_ACTOR = "dev-1"
 claude --plugin-dir /abs/path/to/AgentWorkflow/samples/claude-code/plugin
 ```
-
-One role per session this way (`business-analyst`, `architect`, `qa`,
-`dev`, `code-reviewer`, `security-reviewer`, or `human`). Need several
-roles running concurrently as subagents in one session instead? See
-**Multi-role** in the setup skill (step 2 below) — swaps in
-`mcp.roles.json`, which has one fixed-role server per persona and skips
-this env-var step entirely.
 
 **Step 2** — once the session starts, just say: **"set up AgentWorkflow."**
 
@@ -64,47 +48,49 @@ That runs the `setup-agentworkflow` skill. It will:
 | Step | What it does |
 |---|---|
 | 🔍 Discover | Finds your Obsidian API key + cert thumbprint on its own, if it can |
-| 🙋 Ask | Only asks you for what it *couldn't* find (vault location, workflow file) |
-| 🔐 Write | Saves everything to `.env` — never printed in chat, never written anywhere else |
+| 🙋 Ask | Only asks you for what it *couldn't* find (vault location, workflow file, role, actor) |
+| 🔐 Write | Saves connection settings to `.env` — never printed in chat, never written anywhere else |
+| 🔑 Mint | Runs `dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role <role> --actor <actor>` and gives you the token |
 | 📊 Confirm | Shows you the live workflow diagram so you can check it's the right one before finishing |
 
-⚠️ **Not included yet in the plugin:** the file-scope edit guard (the
-`PreToolUse` hook from the manual `settings.json` below). Until that's
-added, also do step 5 in **Install manually** below if you want edits
-blocked outside the claimed item's file scope.
+The server is one process serving whatever persona's token accompanies
+each call — there is no per-role process or launch-time `--role`
+anymore. **You must tell the agent, in its own instructions (a
+`CLAUDE.md`, a system prompt, or the skill's own follow-up), to pass
+its minted token as the `token` argument on every AgentWorkflow tool
+call.** The token is HMAC-signed and unforgeable, but it does travel
+as a normal, visible tool argument, not a hidden channel — nothing
+enforces that the agent actually includes it besides those
+instructions, so treat the persona-file-read guard (not built yet) and
+these instructions as the only things narrowing what a given persona
+can do.
 
 ## Install manually (per project)
 
 1. `dotnet build src/AgentWorkflow.Mcp -c Release`.
 2. Copy `.env.example` → `.env` (repo-root `.gitignore` already covers
    `.env`), fill in the real values (`OBSIDIAN_TOKEN`,
-   `OBSIDIAN_CERT_THUMBPRINT`, `WORKFLOW_PATH`, ...). Both `.mcp.json`
-   shapes below reference these as `${VAR}` — one place to edit, no
-   per-role duplication. Load it into the shell before launching
-   `claude` (Claude Code expands `${VAR}` in `.mcp.json` `args`/`env`
-   at session start, from whatever launched the process — it does not
-   read `.env` itself):
+   `OBSIDIAN_CERT_THUMBPRINT`, `WORKFLOW_PATH`, `SESSION_TOKEN_SECRET`,
+   ...). `.mcp.json` references these as `${VAR}` — one place to edit.
+   Load it into the shell before launching `claude` (Claude Code
+   expands `${VAR}` in `.mcp.json` `args`/`env` at session start, from
+   whatever launched the process — it does not read `.env` itself):
    ```
    # PowerShell
    Get-Content .env | ForEach-Object { if ($_ -match '^([^#=]+)=(.*)$') { Set-Item "env:$($matches[1])" $matches[2] } }
    # POSIX
    set -a; source .env; set +a
    ```
-3. Copy an `.mcp.json` into the project — two shapes, pick one:
-   - `mcp.json` — **one** entry (`workflow`), additionally parameterized
-     by `${AGENT_ROLE}`/`${AGENT_ACTOR}`:
-     ```
-     AGENT_ROLE=dev AGENT_ACTOR=dev-1 claude
-     ```
-     One role per session — a fresh `claude` launch per role, same file.
-   - `mcp.roles.json` — **one entry per role** (`workflow-dev`,
-     `workflow-architect`, ...), all connectable at once. Copy this
-     instead when you want every role's tools visible in one session and
-     will rely on the caller (a subagent's own prompt, or a human) to
-     only call its assigned role's tool names — this does **not**
-     enforce role isolation by itself; the file-scope `PreToolUse` hook
-     still guards edits regardless of which entry's tools got called.
-4. Optional, VS Code integrated terminal only: copy
+3. Copy `mcp.json` into the project. One server entry (`workflow`), no
+   `--role`/`--actor` args: the process serves whoever's token rides
+   with the call.
+4. Mint one token per persona you'll use in this session:
+   ```sh
+   dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role dev --actor dev-1
+   ```
+   Tell the agent (its own instructions, not this repo's) to send that
+   token as the `token` argument on every AgentWorkflow tool call.
+5. Optional, VS Code integrated terminal only: copy
    `vscode.settings.json` → project's `.vscode/settings.json` (merge if
    one exists), fill in real values. **`.vscode/settings.json` is not
    gitignored by default** — check your project's `.gitignore` before
@@ -115,18 +101,13 @@ blocked outside the claimed item's file scope.
    `Get-Content .env | ...` / `source .env` step from step 2. A
    `claude` launched outside VS Code's integrated terminal (plain
    shell, CI) still needs `.env` sourced manually.
-5. Copy `settings.json` → project's `.claude/settings.json` (or merge);
+6. Copy `settings.json` → project's `.claude/settings.json` (or merge);
    replace `/abs/path/to/vault` with the real vault root.
    The `PreToolUse` hook (Write|Edit|MultiEdit) runs `hook pre-tool-use
-   --role "$AGENT_ROLE" --actor "$AGENT_ACTOR"` — shell-form command
-   string, so it expands the same launch-time env vars as `.mcp.json`
-   (`.claude/settings.json` hook `args` themselves do **not** support
-   `${VAR}` expansion; only a shell-form `command` string does). Exit 2
+   --role "$AGENT_ROLE" --actor "$AGENT_ACTOR"` — a separate,
+   CLI-arg-identified path from the MCP server itself (no token
+   involved), still launched per edit from the shell's env vars. Exit 2
    blocks any edit outside the actor's claimed item's file scope (fail
    closed); keep `timeout` above `Hook__Timeout` (10s).
-6. Tool surface served is derived from `AGENT_ROLE` at connect time
+7. Tool surface served is derived from the token's role at call time
    (list per role: `docs/user-guide.md#roles-and-tools`).
-
-Known limit: running several roles as one session's *subagents* (not
-separate `claude` sessions) isn't verified safe yet — use a separate
-session per role for now.

@@ -9,20 +9,18 @@ namespace AgentWorkflow.Infrastructure.Workflows;
 // A missing, unreadable or empty file faults; a definition that fails any check returns every violation.
 public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions> options)
 {
-    public async Task<Outcome<LoadedWorkflow>> ReadAsync(CancellationToken ct)
+    public async Task<Outcome<LoadedWorkflow>> ReadAsync(string path, CancellationToken ct)
     {
-        var path = FullPath();
-        return Parse(await File.ReadAllTextAsync(path, ct).ConfigureAwait(false), Path.GetDirectoryName(path)!);
+        var full = Path.GetFullPath(path);
+        return Parse(await File.ReadAllTextAsync(full, ct).ConfigureAwait(false), Path.GetDirectoryName(full)!);
     }
 
-    // For composition, which runs before any host (and its async start) exists.
-    public Outcome<LoadedWorkflow> Read()
+    // Synchronous: ScopedWorkflowRuntime rebuilds this per call, alongside its own throw-on-failure style.
+    public Outcome<LoadedWorkflow> Read(string path)
     {
-        var path = FullPath();
-        return Parse(File.ReadAllText(path), Path.GetDirectoryName(path)!);
+        var full = Path.GetFullPath(path);
+        return Parse(File.ReadAllText(full), Path.GetDirectoryName(full)!);
     }
-
-    private string FullPath() => Path.GetFullPath(options.CurrentValue.Path);
 
     // baseDirectory resolves stage output-schema paths.
     public Outcome<LoadedWorkflow> Parse(string yaml, string baseDirectory)

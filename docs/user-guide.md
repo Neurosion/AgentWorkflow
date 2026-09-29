@@ -89,16 +89,15 @@ Pack and drop into a local NuGet feed (a folder listed as a `packageSources` ent
 dotnet pack src/AgentWorkflow.Mcp -c Release -o <local-feed-dir>
 ```
 
-For local iteration without packaging, `dotnet build src/AgentWorkflow.Mcp -c Release` still produces `src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll`, runnable directly via `dotnet <dll> --role ... --actor ...`.
+For local iteration without packaging, `dotnet build src/AgentWorkflow.Mcp -c Release` still produces `src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll`, runnable directly via `dotnet <dll>` (no role/actor CLI args — identity now comes from a per-call token, see below).
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
 | Key | Env var | Notes |
 |---|---|---|
-| `role` | — | `--role <role>`. Must be a role the definition names; not `rollup`/`effect`. |
-| `actor` | — | `--actor <id>`. Lease owner; 1–64 of `A-Z a-z 0-9 . _ -`. |
-| `Workflow:Path` | `Workflow__Path` | Definition YAML. Relative to working dir; use absolute. |
-| `Workflow:DefaultLeaseDuration` | `Workflow__DefaultLeaseDuration` | Default `01:00:00`. |
+| `Workflows:<id>:Path` | `Workflows__<id>__Path` | Definition YAML for workflow id `<id>` (a token names which id it's for). Relative to working dir; use absolute. At least one id required. |
+| `Workflow:DefaultLeaseDuration` | `Workflow__DefaultLeaseDuration` | Default `01:00:00`. Process-global, shared by every workflow id. |
+| `Session:TokenSecret` | `Session__TokenSecret` | HMAC secret the server verifies every call's token against. Same secret `mint-token` (below) signs with. Keep in env, not files. |
 | `Obsidian:BaseAddress` | `Obsidian__BaseAddress` | Default `https://127.0.0.1:27124/`. Trailing `/`. https (http loopback only). |
 | `Obsidian:ApiKey` | `Obsidian__ApiKey` | Keep in env, not files. |
 | `Obsidian:CertificateThumbprint` | `Obsidian__CertificateThumbprint` | SHA-256 hex. Unset = normal chain validation. |
@@ -108,37 +107,51 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Rollups:MaxCascade` | `Rollups__MaxCascade` | Advance cascade bound, default 8. |
 | `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
+| `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
 | `Hook:Timeout` | `Hook__Timeout` | Hook verb budget, default 10s. |
 
-Startup fails (exit 1, message on stderr, nothing served) on invalid options, unreadable/invalid definition, missing/unknown role or bad actor.
+Startup fails (exit 1, message on stderr, nothing served) on invalid options or an empty/malformed `Workflows:` registry. A bad/missing/unknown-id token, or a workflow id whose file is missing or fails to load, no longer fails startup — it fails just that call (`internal-error`, nothing else served either).
 
-### 3. Claude Code, one entry per role
+### Minting identity tokens
 
-`samples/claude-code/` has `mcp.json` (one entry per sample role), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
+Identity is no longer a process-startup concern: one server process serves whichever persona's token accompanies each call. Mint one token per persona:
+
+```sh
+dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role dev --actor dev-1
+```
+
+Prints an HMAC-signed token (same secret as `Session:TokenSecret`) to stdout. The token carries `workflowId`/`role`/`actor` as claims; the server verifies it server-side, so it's unforgeable — but it rides as a normal, visible tool-call argument (`token`), not a hidden channel, since no MCP client (including Claude Code's) lets an agent attach custom per-call metadata. **The agent must be told, in its own instructions, to pass its token as the `token` argument on every call** (see [agent-instructions.md](agent-instructions.md)); nothing forwards it automatically, and nothing server-side stops an agent from using the wrong persona's token if its instructions don't tell it not to (the persona-file-read guard that would close that gap isn't built yet).
+
+`ListTools` is the one exception: the MCP protocol's `ListToolsRequestParams` carries no per-call argument at all (only a pagination cursor), so no token can ride on it either — a server with no default identity lists no tools until a `CallTool` with a valid token succeeds.
+
+### 3. Claude Code
+
+`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
 
 ```json
 {
   "mcpServers": {
-    "workflow-dev": {
+    "workflow": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes", "--", "--role", "dev", "--actor", "dev-1"],
+      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes"],
       "env": {
         "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
         "Obsidian__CertificateThumbprint": "<sha256-hex>",
         "Obsidian__NotesFolder": "Work Items",
-        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
+        "Workflows__default__Path": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml",
+        "Session__TokenSecret": "${SESSION_TOKEN_SECRET}"
       }
     }
   }
 }
 ```
 
-- F-10 unverified: run **one Claude Code session per role**, each with only that role's entry. Don't rely on subagent-level MCP scoping.
-- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
-- Paste [agent-instructions.md](agent-instructions.md)'s short block into each agent's CLAUDE.md.
+- One process now serves every persona in the session; mint a token per persona (above) and give each agent its own.
+- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- Paste [agent-instructions.md](agent-instructions.md)'s short block (including the `token` argument instruction) into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 
 ## The workflow YAML
@@ -316,7 +329,8 @@ Tool errors: `{"violations": [{"code", "message", "target"}]}`.
 | `uncommitted-child` (blocking) / `uncommitted-effect` (warning) | Submit wrote children/effect targets, then the item's commit failed. Orphan child can't be claimed. | Retry the submit (new ids); clean up orphans by hand. |
 | `internal-error` | Unexpected exception. | Server stderr. |
 | Hook blocks every edit | No live lease on a file-scoped item, or several (ambiguous), or path out of scope/outside repo. | `claim_next` first; one file-scoped item per actor; check `scope`. |
-| Server exits 1 at start | Bad options/definition/role/actor. | Read stderr. |
+| Server exits 1 at start | Bad options, or an empty/malformed `Workflows:` registry. | Read stderr. |
+| Call rejected, no violation, nothing listed | Missing/bad/wrong-persona `token` argument. | Check the agent's instructions actually include `token: "<minted token>"` on every call. |
 
 ## Safety
 

@@ -3,13 +3,14 @@
     "workflow": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes", "--", "--role", "${AGENT_ROLE}", "--actor", "${AGENT_ACTOR}"],
+      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes"],
       "env": {
         "Obsidian__BaseAddress": "${OBSIDIAN_BASE_ADDRESS}",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
         "Obsidian__CertificateThumbprint": "${OBSIDIAN_CERT_THUMBPRINT}",
         "Obsidian__NotesFolder": "${OBSIDIAN_NOTES_FOLDER}",
-        "Workflow__Path": "${WORKFLOW_PATH}"
+        "Workflows__default__Path": "${WORKFLOW_PATH}",
+        "Session__TokenSecret": "${SESSION_TOKEN_SECRET}"
       }
     }
   }

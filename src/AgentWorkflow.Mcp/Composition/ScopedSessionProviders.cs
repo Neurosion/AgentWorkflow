@@ -3,22 +3,29 @@ using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Workflows;
+using Microsoft.Extensions.Options;
 
 namespace AgentWorkflow.Mcp.Composition;
 
-// Resolves per call, from RequestContext, instead of once at process start (SessionBootstrap).
-internal sealed class ScopedWorkflowRuntime(RequestContext requestContext, YamlWorkflowDefinitionReader reader, HierarchyOptions hierarchy)
+// Resolves per call, from RequestContext, instead of once at process start (SessionBootstrap). No cache: a
+// WorkflowRuntime is just {Definition, Policy}, pure in-memory from one YAML parse — cheap enough to rebuild per call.
+internal sealed class ScopedWorkflowRuntime(RequestContext requestContext, YamlWorkflowDefinitionReader reader, IOptions<WorkflowRegistryOptions> registry, HierarchyOptions hierarchy)
     : IWorkflowRuntime
 {
-    private readonly Lazy<WorkflowRuntime> _runtime = new(() => Build(requestContext, reader, hierarchy));
+    private readonly Lazy<WorkflowRuntime> _runtime = new(() => Build(requestContext, reader, registry.Value, hierarchy));
 
     public WorkflowDefinition Definition => _runtime.Value.Definition;
 
     public WorkflowPolicy Policy => _runtime.Value.Policy;
 
-    private static WorkflowRuntime Build(RequestContext requestContext, YamlWorkflowDefinitionReader reader, HierarchyOptions hierarchy)
+    private static WorkflowRuntime Build(RequestContext requestContext, YamlWorkflowDefinitionReader reader, WorkflowRegistryOptions registry, HierarchyOptions hierarchy)
     {
-        var loaded = reader.Read();
+        if (!registry.Workflows.TryGetValue(requestContext.WorkflowId, out var entry))
+        {
+            throw new InvalidOperationException($"No workflow definition file is configured for workflow id '{requestContext.WorkflowId}'.");
+        }
+
+        var loaded = reader.Read(entry.Path);
         if (loaded is not Outcome<LoadedWorkflow>.Ok { Value: var workflow })
         {
             throw Failed("Workflow definition is invalid", ((Outcome<LoadedWorkflow>.Failed)loaded).Violations);

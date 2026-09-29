@@ -12,4 +12,11 @@ public static class WorkflowOptionsBuilderExtensions
         builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<WorkflowOptions>, WorkflowOptionsValidator>());
         return builder.ValidateOnStart();
     }
+
+    public static OptionsBuilder<WorkflowRegistryOptions> ValidateWorkflowRegistryOnStart(this OptionsBuilder<WorkflowRegistryOptions> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<WorkflowRegistryOptions>, WorkflowRegistryOptionsValidator>());
+        return builder.ValidateOnStart();
+    }
 }

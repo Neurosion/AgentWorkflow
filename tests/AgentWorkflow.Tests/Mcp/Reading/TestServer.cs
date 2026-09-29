@@ -1,6 +1,5 @@
 using System.IO.Pipelines;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using Microsoft.Extensions.Configuration;
@@ -30,7 +29,7 @@ internal sealed class TestServer : IAsyncDisposable
 
     public static Dictionary<string, string?> Config(string notesFolder = "notes") => new()
     {
-        ["Workflow:Path"] = WorkflowYaml.SamplePath,
+        ["Workflows:default:Path"] = WorkflowYaml.SamplePath,
         ["Obsidian:BaseAddress"] = "https://obsidian.test/",
         ["Obsidian:ApiKey"] = "test-key",
         ["Obsidian:NotesFolder"] = notesFolder,
@@ -58,19 +57,25 @@ internal sealed class TestServer : IAsyncDisposable
         return new TestServer(host, client) { Token = TestTokens.Mint("default", role, actor) };
     }
 
+    // ListTools carries no per-call argument channel (ListToolsRequestParams has only Cursor) — this exercises
+    // the fail-closed path (no token decoded -> ToolAccess.Listed returns an empty list), same as a real client's
+    // ListTools call, which can't attach a token under this carriage mechanism either (protocol-level limitation).
     public async Task<IReadOnlyList<string>> ToolNamesAsync() =>
-        [.. (await Client.ListToolsAsync(new ListToolsRequestParams { Meta = MetaWith(Token) }, TestContext.Current.CancellationToken))
+        [.. (await Client.ListToolsAsync(new ListToolsRequestParams(), TestContext.Current.CancellationToken))
             .Tools.Select(t => t.Name)];
 
     public Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?>? args = null) =>
         Client.CallToolAsync(
-            new CallToolRequestParams { Name = tool, Arguments = Arguments(args), Meta = MetaWith(Token) },
+            new CallToolRequestParams { Name = tool, Arguments = ArgumentsWithToken(args, Token) },
             TestContext.Current.CancellationToken).AsTask();
 
-    private static IDictionary<string, JsonElement>? Arguments(Dictionary<string, object?>? args) =>
-        args is null ? null : JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(args));
-
-    private static JsonObject MetaWith(string token) => new() { [TokenFilters.TokenMetaKey] = token };
+    // Token rides as a normal, visible tool-call argument (key "token") — no known MCP client can inject custom
+    // _meta per call (see TokenFilters.cs), so this is what a real client actually sends.
+    private static IDictionary<string, JsonElement> ArgumentsWithToken(Dictionary<string, object?>? args, string token)
+    {
+        var withToken = new Dictionary<string, object?>(args ?? []) { [TokenFilters.TokenArgumentKey] = token };
+        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(withToken))!;
+    }
 
     public static JsonElement Json(CallToolResult result) =>
         JsonDocument.Parse(result.Content.OfType<TextContentBlock>().Single().Text).RootElement;

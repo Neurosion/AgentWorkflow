@@ -11,8 +11,11 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     public void Dispose() => Directory.Delete(_dir, recursive: true);
 
     [Fact]
-    public async Task Sample_file_loads_through_the_configured_path() =>
-        Loaded(await Reader(SamplePath).ReadAsync(TestContext.Current.CancellationToken)).Definition.Id.Value.ShouldBe("kanban");
+    public async Task Sample_file_loads_through_the_configured_path()
+    {
+        var (reader, path) = ReaderFor(SamplePath);
+        Loaded(await reader.ReadAsync(path, TestContext.Current.CancellationToken)).Definition.Id.Value.ShouldBe("kanban");
+    }
 
     // TP-52
     [Fact]
@@ -51,8 +54,11 @@ public sealed class DefinitionLoadFailureTests : IDisposable
 
     // TP-55
     [Fact]
-    public async Task Missing_file_faults() =>
-        await Should.ThrowAsync<FileNotFoundException>(() => Reader(Path.Combine(_dir, "none.yaml")).ReadAsync(TestContext.Current.CancellationToken));
+    public async Task Missing_file_faults()
+    {
+        var (reader, path) = ReaderFor(Path.Combine(_dir, "none.yaml"));
+        await Should.ThrowAsync<FileNotFoundException>(() => reader.ReadAsync(path, TestContext.Current.CancellationToken));
+    }
 
     // TP-55
     [Theory]
@@ -63,14 +69,16 @@ public sealed class DefinitionLoadFailureTests : IDisposable
         var path = Path.Combine(_dir, "empty.yaml");
         await File.WriteAllTextAsync(path, content, TestContext.Current.CancellationToken);
 
-        await Should.ThrowAsync<InvalidDataException>(() => Reader(path).ReadAsync(TestContext.Current.CancellationToken));
+        var (reader, readerPath) = ReaderFor(path);
+        await Should.ThrowAsync<InvalidDataException>(() => reader.ReadAsync(readerPath, TestContext.Current.CancellationToken));
     }
 
     // TP-55: a directory can't be read as a file.
     [Fact]
     public async Task Unreadable_file_faults()
     {
-        var ex = await Should.ThrowAsync<Exception>(() => Reader(_dir).ReadAsync(TestContext.Current.CancellationToken));
+        var (reader, path) = ReaderFor(_dir);
+        var ex = await Should.ThrowAsync<Exception>(() => reader.ReadAsync(path, TestContext.Current.CancellationToken));
 
         (ex is IOException or UnauthorizedAccessException).ShouldBeTrue(ex.ToString());
     }

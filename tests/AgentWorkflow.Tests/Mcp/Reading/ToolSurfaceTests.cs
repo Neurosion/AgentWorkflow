@@ -18,30 +18,19 @@ public class ToolSurfaceTests
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
 
-    // TP-84, TP-87: every role lists exactly its permitted tools among those this build registers.
+    // TP-84, TP-87 amendment: ListTools carries no per-call argument channel (ListToolsRequestParams has only
+    // Cursor), so no token can ride with it under this carriage mechanism - role-filtered listing is no longer
+    // possible; every role now lists nothing (TokenFilters.DecodeForList is a no-op, ToolAccess.Listed fails
+    // closed). Role-based access is enforced only on Call now (Calling_an_unlisted_tool_is_role_denied_and_reads_nothing).
     [Theory]
     [MemberData(nameof(SampleRoles))]
-    public async Task Role_lists_its_permitted_registered_tools(string role)
+    public async Task Role_lists_nothing_because_list_tools_has_no_token_channel(string role)
     {
         await using var server = await TestServer.StartAsync(role);
 
         var listed = await server.ToolNamesAsync();
 
-        listed.ShouldBe(RoleTools.For(WorkflowYaml.Definition, new(role)).Intersect(Registered), ignoreOrder: true);
-    }
-
-    [Fact]
-    public async Task Dev_lists_claim_flag_and_ask_but_not_answer()
-    {
-        await using var server = await TestServer.StartAsync("dev");
-
-        var listed = await server.ToolNamesAsync();
-
-        listed.ShouldContain(ToolNames.ClaimNext);
-        listed.ShouldContain(ToolNames.RaiseFlag);
-        listed.ShouldContain(ToolNames.AskDecision);
-        listed.ShouldNotContain(ToolNames.AnswerDecision);
-        listed.ShouldNotContain(ToolNames.Assign);
+        listed.ShouldBeEmpty();
     }
 
     // TP-87

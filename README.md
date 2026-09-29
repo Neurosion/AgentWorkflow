@@ -26,12 +26,19 @@ dotnet build && dotnet test
 dotnet build src/AgentWorkflow.Mcp -c Release
 ```
 
-Run one role (Obsidian + Local REST API plugin running):
+Run the server (Obsidian + Local REST API plugin running):
 
 ```sh
-export Workflow__Path=$PWD/samples/kanban.basic.workflow.yaml
+export Workflows__default__Path=$PWD/samples/kanban.basic.workflow.yaml
 export Obsidian__ApiKey=<plugin key> Obsidian__NotesFolder="Work Items"
-dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll --role dev --actor dev-1
+export Session__TokenSecret=<shared HMAC secret>
+dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll
+```
+
+Mint a token per persona (one process serves every persona; the token, not launch args, carries role/actor):
+
+```sh
+dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll mint-token --workflow default --role dev --actor dev-1
 ```
 
 That's a from-source run for local iteration on this repo. Other repos should consume the packaged tool instead (`dotnet pack` to a local NuGet feed, then `dnx AgentWorkflow.Mcp@<version>`) so builds here never lock a running server elsewhere; see [user guide](docs/user-guide.md#setup).

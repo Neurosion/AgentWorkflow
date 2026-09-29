@@ -111,6 +111,6 @@ public class EffectLoadingTests
 
     [Fact]
     public void Operators_the_adapter_does_not_support_are_invalid_options() =>
-        new WorkflowOptionsValidator().Validate(null, new WorkflowOptions { Path = "a.yaml", ExpressionOperators = ["var", "cat"] })
+        new WorkflowOptionsValidator().Validate(null, new WorkflowOptions { ExpressionOperators = ["var", "cat"] })
             .Failures.ShouldHaveSingleItem().ShouldContain("cat");
 }

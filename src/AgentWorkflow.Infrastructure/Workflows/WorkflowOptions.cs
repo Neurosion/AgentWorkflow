@@ -1,10 +1,9 @@
 namespace AgentWorkflow.Infrastructure.Workflows;
 
+// Process-global parse/eval settings, shared across every workflow id. Per-id file location lives in
+// WorkflowRegistryOptions instead: identity (and so which workflow id applies) is now per-call, not per-process.
 public sealed class WorkflowOptions
 {
-    // Relative to the working directory; a stage's output-schema is relative to this file.
-    public string Path { get; set; } = "";
-
     // For stages that declare no `lease`.
     public TimeSpan DefaultLeaseDuration { get; set; } = TimeSpan.FromHours(1);
 

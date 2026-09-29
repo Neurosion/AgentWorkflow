@@ -30,10 +30,14 @@ public class StartupTests
         await host.StopAsync(Ct);
     }
 
+    // Workflow definition load moved from eager startup to per call (ScopedWorkflowRuntime): identity, and so
+    // the workflow id in play, resolves per call now, so there's no single definition to load at process start.
+    // A missing/invalid file for the id in the token instead faults the call, closed, as an internal-error
+    // Violation (ToolAccess.Contained catches it; the exception's own text is deliberately not surfaced - ToolResults.Internal).
     [Theory]
-    [InlineData(null, "cannot be read")]
-    [InlineData("id: broken\n", "is invalid")]
-    public async Task Missing_or_invalid_definition_fails_startup(string? yaml, string reason)
+    [InlineData(null)]
+    [InlineData("id: broken\n")]
+    public async Task Missing_or_invalid_definition_fails_the_call_not_startup(string? yaml)
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.yaml");
         if (yaml is not null)
@@ -42,11 +46,16 @@ public class StartupTests
         }
 
         var config = TestServer.Config();
-        config["Workflow:Path"] = path;
+        config["Workflows:default:Path"] = path;
 
         try
         {
-            (await Should.ThrowAsync<StartupFailedException>(() => Start(["--role", "dev", "--actor", "dev-1"], config))).Message.ShouldContain(reason);
+            await using var server = await TestServer.StartAsync("dev", config: config);
+
+            var result = await server.CallAsync(ToolNames.GetWorkItem, new() { ["item"] = "AW-US-1" });
+
+            result.IsError.ShouldBe(true);
+            TestServer.Json(result).ToString().ShouldContain("internal-error");
         }
         finally
         {
@@ -57,10 +66,21 @@ public class StartupTests
     [Theory]
     [InlineData("Obsidian:BaseAddress", "ftp://vault/")]
     [InlineData("Obsidian:CertificateThumbprint", "not-hex")]
-    [InlineData("Workflow:Path", "")]
     [InlineData("Hierarchy:MaxDepth", "0")]
     [InlineData("LegacyReading:TaskType", " ")]
     public async Task Invalid_options_fail_startup(string key, string value)
+    {
+        var config = TestServer.Config();
+        config[key] = value;
+
+        await Should.ThrowAsync<OptionsValidationException>(() => Start(["--role", "dev", "--actor", "dev-1"], config));
+    }
+
+    // The registry itself (not a per-id path) is still validated eagerly: an empty/blank Workflows: section is a
+    // startup-shape error, not a per-call one.
+    [Theory]
+    [InlineData("Workflows:default:Path", "")]
+    public async Task Invalid_registry_entries_fail_startup(string key, string value)
     {
         var config = TestServer.Config();
         config[key] = value;
@@ -101,10 +121,26 @@ public class StartupTests
         stored.Lease!.Owner.Value.ShouldBe("reviewer-7");
     }
 
+    // RelationKinds no longer auto-derives from the (single, startup-loaded) workflow definition: identity, and
+    // so the workflow id in play, is per-call now, and the reader is process-wide - there's no one definition to
+    // derive kinds from at startup. Operators declare them directly (see ServerComposition.AddObsidianReader).
     [Fact]
-    public async Task Reader_learns_the_relation_kinds_the_definition_declares()
+    public async Task Relation_kinds_come_from_explicit_config_not_the_definition()
     {
         await using var server = await TestServer.StartAsync("dev");
+
+        server.Services.GetRequiredService<IOptionsMonitor<ObsidianReadingOptions>>().CurrentValue.RelationKinds
+            .ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Configured_relation_kinds_are_bound_as_declared()
+    {
+        var config = TestServer.Config();
+        config["ObsidianReading:RelationKinds:0"] = "depends-on";
+        config["ObsidianReading:RelationKinds:1"] = "blocks";
+
+        await using var server = await TestServer.StartAsync("dev", config: config);
 
         server.Services.GetRequiredService<IOptionsMonitor<ObsidianReadingOptions>>().CurrentValue.RelationKinds
             .ShouldBe(["depends-on", "blocks"], ignoreOrder: true);

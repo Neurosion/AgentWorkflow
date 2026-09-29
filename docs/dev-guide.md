@@ -56,16 +56,18 @@ src/AgentWorkflow.Infrastructure/
   Obsidian/        Transport (HTTP, pinning, temp notes), Reading, Writing, Ids, Legacy/Parsing
   FileScope/       GlobMatcher (Microsoft.Extensions.FileSystemGlobbing)
 src/AgentWorkflow.Mcp/
-  Program.cs  Composition/  Tools/  Cli/ (hook verb)  ToolAccess.cs  ToolResults.cs
+  Program.cs  Composition/  Tools/  Cli/ (hook, mint-token verbs)  ToolAccess.cs  ToolResults.cs
 tests/AgentWorkflow.Tests/   mirrors src; Architecture/, Integration/, Samples/
 samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 ```
 
 ## Key flows
 
-**Startup** (`SessionBootstrap`, in composition before the host is built): load + validate YAML → `Session.Start(role, actor)` → immutable runtime + actor singletons. Any failure: exit 1, stderr; no host, no transport.
+**Startup**: only options binding/validation runs eagerly (`Workflows:` registry shape, Obsidian/Hierarchy/token secret options) — any failure: exit 1, stderr; no host, no transport. No workflow definition loads and no session starts at this point: identity (role/actor/workflow id) resolves per call now, not once at process start.
 
-**Tool call**: `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, a `JsonException` from SDK argument binding (e.g. a malformed `DateTimeOffset` arg) → `rejected`, anything else → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
+**Tool call**: `TokenFilters.DecodeForCall` reads the `token` tool-call argument, verifies it (`ITokenValidator`), and stashes a `RequestContext` in the call's DI scope; `ScopedWorkflowRuntime`/`ScopedActorContext` resolve the workflow definition (via `Workflows:<id>:Path`) and `Session.Start(role, actor)` from it, lazily, per call. `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, a `JsonException` from SDK argument binding (e.g. a malformed `DateTimeOffset` arg) → `rejected`, anything else (including a missing/bad token, or a missing/invalid definition for the token's workflow id) → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
+
+`ListTools` has no per-call argument channel at all (`ListToolsRequestParams` carries only a cursor — a genuine MCP protocol limitation, not something a filter can work around), so `TokenFilters.DecodeForList` is a no-op; `ToolAccess.Listed` then fails closed (empty list) the same way it does for a bad token on `CallTool`.
 
 **Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
 
@@ -148,7 +150,7 @@ next-child: {"R":2}
 
 ## Testing
 
-- `dotnet build`, `dotnet test` (xUnit v3 on Microsoft.Testing.Platform). Current: 2893 tests, 1 skipped (casing test needs a case-insensitive FS).
+- `dotnet build`, `dotnet test` (xUnit v3 on Microsoft.Testing.Platform). Current: 2908 tests, 8 skipped (symlink tests need a privilege Windows CI doesn't grant; casing test needs a case-insensitive FS).
 - Shouldly assertions, NSubstitute fakes, AutoFixture (+ `AutoFixture.Xunit3`), `FakeTimeProvider`.
 - `FakeVault` (`Infrastructure/Obsidian/Reading/`): in-memory Local REST API (search via JsonLogic, token-checked PATCH, POST/MOVE/DELETE, fault injection).
 - `Integration/Pipeline.cs`: every role's MCP session + the hook verb over one `FakeVault`, production composition. `PipelineFlowTests` runs the sample end to end.
@@ -172,10 +174,8 @@ an exact version, not a range) in every sample launch command. Bumping
 update these by hand on every release, same version string in all:
 
 - `samples/claude-code/mcp.json`
-- `samples/claude-code/mcp.roles.json`
 - `samples/claude-code/settings.json`
 - `samples/claude-code/plugin/.mcp.json`
-- `samples/claude-code/plugin/mcp.roles.json`
 - `docs/user-guide.md` (synced to `samples/claude-code/plugin/docs/` by
   `dotnet pack`, see `CopyDocsToPlugin` in the csproj — run pack after
   editing this file, not before)

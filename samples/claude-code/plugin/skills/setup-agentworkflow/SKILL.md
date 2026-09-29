@@ -5,10 +5,12 @@ description: Guided setup of the AgentWorkflow MCP server in this repo — disco
 
 # Setup AgentWorkflow MCP
 
-Goal: a working `.env`, `.mcp.json` (or `mcp.roles.json`), and
-`.claude/settings.json` in this repo, with as little manual entry as
-possible. Values needed: `OBSIDIAN_BASE_ADDRESS`, `OBSIDIAN_TOKEN`,
-`OBSIDIAN_CERT_THUMBPRINT`, `OBSIDIAN_NOTES_FOLDER`, `WORKFLOW_PATH`.
+Goal: a working `.env`, `.mcp.json`, `.claude/settings.json`, and one
+minted identity token per persona in this repo, with as little manual
+entry as possible. Values needed: `OBSIDIAN_BASE_ADDRESS`,
+`OBSIDIAN_TOKEN`, `OBSIDIAN_CERT_THUMBPRINT`, `OBSIDIAN_NOTES_FOLDER`,
+`WORKFLOW_PATH`, `SESSION_TOKEN_SECRET` (a shared HMAC secret the skill
+can generate if the user has none yet).
 
 Run these steps in order. Each is best-effort discovery, falling
 through to AskUserQuestion only for what can't be found or verified.
@@ -83,49 +85,53 @@ If the server can't start yet (values still missing, plugin not
 running), skip this step rather than blocking setup on it — note to
 the user it's worth running once things are live.
 
-## 6b. Single-role or multi-role
+## 6b. Which personas
 
-Ask the user (AskUserQuestion):
+The server is one process for the whole session — it serves whichever
+persona's token accompanies each call, no per-role process or
+launch-time `--role` anymore. Ask the user (AskUserQuestion) which
+persona(s) they need tokens for this session (`business-analyst`,
+`architect`, `qa`, `dev`, `code-reviewer`, `security-reviewer`,
+`human`, one or several) and what actor name each should use.
 
-- **Single-role** (default) — one server, role/actor set per launch via
-  `AGENT_ROLE`/`AGENT_ACTOR` env vars. One agent identity per session.
-- **Multi-role** — 7 servers, one per persona (business-analyst,
-  architect, qa, dev, code-reviewer, security-reviewer, human), each
-  already bound to its role/actor. Lets one session run several
-  personas as subagents concurrently. Server-side tool exposure is
-  already per-role; for the client-side allowlist too, call the
-  `get_role_tools` MCP tool per role once each server is up and use
-  its output to scope that role's `.claude/settings.json`.
-
-## 7. Write .env and the right mcp config
+## 7. Write .env, mint tokens, and the mcp config
 
 Write `.env` in this repo from the gathered values (never print the
-API key or thumbprint back to the user in chat — write directly to the
-file).
+API key, thumbprint, or token secret back to the user in chat — write
+directly to the file). Generate `SESSION_TOKEN_SECRET` (a random
+32+ character string) if the user has none yet.
 
-If this skill is running from the `agentworkflow` plugin:
+For each persona chosen in step 6b, mint its token and hand it to the
+user (tokens themselves are safe to show — they're not secret material
+the way the signing key is, just unforgeable proof of a role/actor):
 
-- **Single-role**: nothing else to do — the plugin's bundled
-  `.mcp.json` (single `workflow` entry, `${AGENT_ROLE}`/`${AGENT_ACTOR}`
-  read from the shell) is already active.
-- **Multi-role**: the plugin also ships `mcp.roles.json` (7 fixed-role
-  entries) alongside `.mcp.json`, but Claude Code only auto-loads the
-  file named exactly `.mcp.json`. Tell the user to swap it in their
-  own project — copy `<plugin-dir>/mcp.roles.json` to this project's
-  `.mcp.json` (project-root, not the plugin dir — don't edit the
-  plugin's own files, that breaks reproducibility across sessions and
-  future plugin upgrades). Do this for them if they confirm the
-  target path.
+```sh
+dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role <role> --actor <actor>
+```
+
+Tell the user plainly: **the agent must be told, in its own
+instructions (a `CLAUDE.md`, a system prompt, or similar — not this
+skill), to send its token as the `token` argument on every
+AgentWorkflow tool call.** Nothing forwards it automatically; skipping
+this step means every call gets rejected for no token, and mixing up
+which persona's token an agent uses is only bounded by the agent
+actually reading its own instructions correctly (the persona-file-read
+guard that would enforce this server-side doesn't exist yet).
+
+If this skill is running from the `agentworkflow` plugin: nothing else
+to do — the plugin's bundled `.mcp.json` (single `workflow` entry, no
+role/actor args) is already active.
 
 If instead running from the `samples/claude-code/` folder directly
 (no plugin installed), also:
 
-1. Copy `<agentworkflow-repo>/samples/claude-code/mcp.json` (or
-   `mcp.roles.json`, ask which — see that repo's
-   `samples/claude-code/README.md` for the tradeoff) to `.mcp.json`
-   here. Values are already `${VAR}` refs — no per-file edits needed.
+1. Copy `<agentworkflow-repo>/samples/claude-code/mcp.json` to
+   `.mcp.json` here. Values are already `${VAR}` refs — no per-file
+   edits needed.
 2. Copy `settings.json` → `.claude/settings.json` (merge if one
-   exists — don't clobber existing hooks/permissions).
+   exists — don't clobber existing hooks/permissions). Its `PreToolUse`
+   hook still identifies itself by `--role`/`--actor` CLI args (a
+   separate path from the MCP server, unaffected by tokens).
 3. If this is a VS Code workspace, offer to also copy
    `vscode.settings.json` → `.vscode/settings.json`
    (`terminal.integrated.env.*`) so integrated terminals inherit the

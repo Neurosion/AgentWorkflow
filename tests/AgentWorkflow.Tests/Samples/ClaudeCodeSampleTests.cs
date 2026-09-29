@@ -3,14 +3,9 @@ using Shouldly;
 
 namespace AgentWorkflow.Tests.Samples;
 
-// TP-135: samples/claude-code parses and covers every sample role + the vault deny.
+// TP-135: samples/claude-code parses and covers the one-process/per-call-token model + the vault deny.
 public class ClaudeCodeSampleTests
 {
-    private static readonly string[] Roles =
-    [
-        "business-analyst", "architect", "qa", "dev", "code-reviewer", "security-reviewer", "human",
-    ];
-
     private static string SamplesDir()
     {
         var dir = AppContext.BaseDirectory;
@@ -26,7 +21,7 @@ public class ClaudeCodeSampleTests
     private static string RepoRoot() => Path.GetDirectoryName(Path.GetDirectoryName(SamplesDir()))!;
 
     [Fact]
-    public void Mcp_json_has_one_parameterized_stdio_entry()
+    public void Mcp_json_has_one_stdio_entry_with_no_role_or_actor_args()
     {
         using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(SamplesDir(), "mcp.json")));
         var servers = doc.RootElement.GetProperty("mcpServers");
@@ -34,33 +29,20 @@ public class ClaudeCodeSampleTests
         var entry = servers.EnumerateObject().ShouldHaveSingleItem().Value;
         entry.GetProperty("type").GetString().ShouldBe("stdio");
 
-        var args = entry.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToList();
-        args.ShouldContain("--role");
-        args.ShouldContain("--actor");
-        args.ShouldContain("${AGENT_ROLE}");
-        args.ShouldContain("${AGENT_ACTOR}");
+        var args = entry.TryGetProperty("args", out var a) ? a.EnumerateArray().Select(e => e.GetString()!).ToList() : [];
+        args.ShouldNotContain("--role");
+        args.ShouldNotContain("--actor");
+
+        var env = entry.GetProperty("env").EnumerateObject().Select(p => p.Name).ToList();
+        env.ShouldContain("Workflows__default__Path");
+        env.ShouldContain("Session__TokenSecret");
     }
 
     [Fact]
-    public void Mcp_roles_json_has_one_stdio_entry_per_role_with_role_and_actor_args()
+    public void Mcp_roles_json_no_longer_exists()
     {
-        using var doc = JsonDocument.Parse(File.ReadAllText(Path.Combine(SamplesDir(), "mcp.roles.json")));
-        var servers = doc.RootElement.GetProperty("mcpServers");
-
-        foreach (var role in Roles)
-        {
-            var match = servers.EnumerateObject()
-                .Select(p => p.Value)
-                .FirstOrDefault(v => v.GetProperty("args").EnumerateArray().Select(a => a.GetString())
-                    .SkipWhile(a => a != "--role").Skip(1).FirstOrDefault() == role);
-
-            match.ValueKind.ShouldNotBe(JsonValueKind.Undefined, $"no mcp.roles.json entry passes --role {role}");
-            match.GetProperty("type").GetString().ShouldBe("stdio");
-
-            var args = match.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToList();
-            args.ShouldContain("--role");
-            args.ShouldContain("--actor");
-        }
+        File.Exists(Path.Combine(SamplesDir(), "mcp.roles.json")).ShouldBeFalse();
+        File.Exists(Path.Combine(SamplesDir(), "plugin", "mcp.roles.json")).ShouldBeFalse();
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
-  "description": "Enforces a YAML-defined kanban workflow over work items stored as Obsidian notes; one role per server",
+  "description": "Enforces a YAML-defined kanban workflow over work items stored as Obsidian notes; one process serves every persona via per-call identity tokens",
   "name": "io.github.neurosion/agentworkflow",
   "version": "0.1.0-beta",
   "packages": [
@@ -11,27 +11,18 @@
       "transport": {
         "type": "stdio"
       },
-      "packageArguments": [
+      "environmentVariables": [
         {
-          "type": "named",
-          "name": "--role",
-          "description": "Workflow role this server serves; must be named by the definition",
+          "name": "Workflows__default__Path",
+          "description": "Absolute path to the workflow definition YAML",
           "isRequired": true,
           "format": "string"
         },
         {
-          "type": "named",
-          "name": "--actor",
-          "description": "Lease owner id: 1-64 of A-Z a-z 0-9 . _ -",
+          "name": "Session__TokenSecret",
+          "description": "Shared HMAC secret used to sign and verify per-call identity tokens (mint with the mint-token CLI verb)",
           "isRequired": true,
-          "format": "string"
-        }
-      ],
-      "environmentVariables": [
-        {
-          "name": "Workflow__Path",
-          "description": "Absolute path to the workflow definition YAML",
-          "isRequired": true,
+          "isSecret": true,
           "format": "string"
         },
         {

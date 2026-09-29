@@ -18,7 +18,7 @@ public class ServerHostTests
         File.Move(staged, settings);
         try
         {
-            var builder = ServerHost.CreateBuilder(["--role", "dev", "--actor", "dev-1", "--Workflow:Path", WorkflowYaml.SamplePath]);
+            var builder = ServerHost.CreateBuilder(["--role", "dev", "--actor", "dev-1", "--Workflows:default:Path", WorkflowYaml.SamplePath]);
 
             builder.Configuration["ServerHostTests:Probe"].ShouldBe("binary");
         }

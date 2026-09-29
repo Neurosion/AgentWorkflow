@@ -15,16 +15,22 @@ public class FileScopeToolsTests
     private Task<TestServer> Start(string role = "dev", string actor = "dev-1") =>
         TestServer.StartAsync(role, actor, replace: s => s.AddSingleton(new HttpClient(_vault.Handler)));
 
+    // ListTools carries no per-call argument channel, so role-filtered listing is no longer observable there
+    // (see ToolSurfaceTests.Role_lists_nothing_because_list_tools_has_no_token_channel) - this now checks the
+    // same role gate through Call instead: role-denied vs. reaching the tool's own (schema/precondition) errors.
     [Fact]
-    public async Task Listed_for_roles_owning_a_file_scoped_stage_only()
+    public async Task Callable_for_roles_owning_a_file_scoped_stage_only()
     {
         await using (var dev = await Start())
         {
-            (await dev.ToolNamesAsync()).ShouldContain(ToolNames.CheckFileScope);
+            var result = await dev.CallAsync(ToolNames.CheckFileScope, new() { ["item"] = "AW-US-1-T1", ["path"] = "src/A/x.cs" });
+            result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         }
 
         await using var ba = await Start("business-analyst", "ba-1");
-        (await ba.ToolNamesAsync()).ShouldNotContain(ToolNames.CheckFileScope);
+        var blocked = await ba.CallAsync(ToolNames.CheckFileScope, new() { ["item"] = "AW-US-1-T1", ["path"] = "src/A/x.cs" });
+        blocked.IsError.ShouldBe(true);
+        TestServer.Json(blocked).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("role-denied");
     }
 
     [Fact]

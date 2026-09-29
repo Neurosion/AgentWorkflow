@@ -6,6 +6,7 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 
 ```markdown
 ## Workflow (AgentWorkflow MCP)
+- Every call to this server needs `token: "<your minted token>"` as an argument. It carries your identity (role/actor); the server rejects any call without it. Fill in the token you were given for this persona; never reuse another persona's token.
 - Work items live in the workflow server. Never read/edit vault notes directly; use its tools only.
 - Loop: `claim_next(role)` → `get_context(item, stage=<item state>)` → do the work → `submit(item, output)`.
 - Before submitting: `workflow_state(item_id)`; your move's `requires` = schema, fields, `when`, allowed keys; `blockers` = what stops it.
@@ -22,7 +23,7 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 
 ## The loop
 
-1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal the session's `--role`. Held item comes back first (renewal).
+1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal your token's role. Held item comes back first (renewal).
 2. `get_context(item, stage)` → sections the stage may read (`stage` = the item's current state) plus declared parent sections.
 3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
 4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).

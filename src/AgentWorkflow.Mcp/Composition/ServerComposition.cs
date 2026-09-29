@@ -10,7 +10,6 @@ using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
-using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
@@ -50,13 +49,19 @@ public static class ServerComposition
         var services = builder.Services;
         var config = builder.Configuration;
 
-        var (hierarchy, definition) = SessionBootstrap.Load(config);
-        services.AddSingleton(hierarchy);
+        services.AddOptions<HierarchySettings>().Bind(config.GetSection(HierarchySection))
+            .Validate(o => o.MaxDepth >= 1, $"{HierarchySection}:{nameof(HierarchySettings.MaxDepth)} must be at least 1.")
+            .ValidateOnStart();
+        services.AddSingleton(sp => new HierarchyOptions(sp.GetRequiredService<IOptions<HierarchySettings>>().Value.MaxDepth));
         services.AddOptions<WorkflowOptions>().Bind(config.GetSection(WorkflowSection)).ValidateWorkflowOnStart();
+        // Bind from root, not GetSection(WorkflowRegistrySection): WorkflowRegistryOptions.Workflows is itself
+        // named "Workflows", so binding the "Workflows" section would look for "Workflows:Workflows:<id>:Path".
+        services.AddOptions<WorkflowRegistryOptions>().Bind(config).ValidateWorkflowRegistryOnStart();
         services.AddSingleton<YamlWorkflowDefinitionReader>();
 
-        // Phase 3 deletes SessionOptions/--role/--actor entirely; kept bound here only so mcp.roles.json-driven
-        // launchers don't break before that phase lands. Nothing reads it for identity anymore.
+        // hook pre-tool-use shares this composition root (HookHost.CreateBuilder also calls AddAgentWorkflowServer)
+        // and keeps its own --role/--actor CLI-arg identity permanently (James's decision) — so this binding stays
+        // for that path even though the MCP server's own identity now comes from the per-call token, not this.
         services.AddOptions<SessionOptions>().Bind(config);
         services.AddOptions<TokenOptions>().Bind(config.GetSection(SessionSection)).ValidateTokenOnStart();
         services.AddSingleton<ITokenValidator, HmacTokenValidator>();
@@ -68,7 +73,7 @@ public static class ServerComposition
         services.AddScoped<IWorkflowRuntime, ScopedWorkflowRuntime>();
         services.AddScoped<IActorContext, ScopedActorContext>();
 
-        AddObsidianReader(services, config, DeclaredRelationKinds(definition));
+        AddObsidianReader(services, config);
         services.AddChildIdAllocation(config);
         services.AddSubmit(config);
         services.AddFileScope(config);
@@ -114,22 +119,19 @@ public static class ServerComposition
                 .AddCallToolFilter(ToolAccess.Called));
     }
 
-    private static void AddObsidianReader(IServiceCollection services, IConfiguration config, IEnumerable<string> declaredRelationKinds)
+    private static void AddObsidianReader(IServiceCollection services, IConfiguration config)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<ObsidianOptions>().Bind(config.GetSection(ObsidianSection)).ValidateObsidianOnStart();
         services.AddOptions<LegacyReadingOptions>().Bind(config.GetSection(LegacyReadingSection)).ValidateOnStart();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IValidateOptions<LegacyReadingOptions>, LegacyReadingOptionsValidator>());
 
-        // Links under keys the definition doesn't declare belong to other vault tooling, so the reader needs the declared kinds.
-        services.AddOptions<ObsidianReadingOptions>().Bind(config.GetSection(ObsidianReadingSection))
-            .PostConfigure(options =>
-            {
-                foreach (var kind in declaredRelationKinds.Except(options.RelationKinds, StringComparer.Ordinal))
-                {
-                    options.RelationKinds.Add(kind);
-                }
-            });
+        // RelationKinds used to auto-populate from the (single, startup-loaded) workflow definition. Identity - and
+        // so the workflow id in play - is per-call now, and this reader is process-wide (singleton, serves every
+        // call), so there is no longer one definition to derive kinds from at startup. Operators now declare the
+        // kinds directly under ObsidianReading:RelationKinds; this is an intentional behavior change (see
+        // docs/checkpoints/per-call-identity-scope.md).
+        services.AddOptions<ObsidianReadingOptions>().Bind(config.GetSection(ObsidianReadingSection));
 
         services.AddSingleton<PinnedCertificateHandlerFactory>();
 
@@ -143,13 +145,4 @@ public static class ServerComposition
         services.AddSingleton<IWorkItemReader, ObsidianWorkItemReader>();
         services.AddSingleton<IWriter<WorkItemId, WorkItem>, ObsidianWorkItemWriter>();
     }
-
-    // definition is already validated (SessionBootstrap.Load fails fast on a bad file); this just projects it.
-    private static IEnumerable<string> DeclaredRelationKinds(WorkflowDefinition definition) =>
-        definition.Types
-            .SelectMany(t => t.Stages)
-            .SelectMany(s => s.Output.Relations)
-            .Select(k => k.Value)
-            .Distinct(StringComparer.Ordinal)
-            .ToArray();
 }
