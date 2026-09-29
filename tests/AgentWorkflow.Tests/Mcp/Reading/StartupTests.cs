@@ -13,16 +13,20 @@ public class StartupTests
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
-    // TP-88
+    // TP-88 amendment: role/actor validation is a Session.Start concern now, resolved per call (RequestContext),
+    // not at startup — an unknown, missing, or malformed role/actor no longer prevents the host from serving.
     [Theory]
-    [InlineData(new[] { "--actor", "dev-1" }, "--role")]
-    [InlineData(new[] { "--role", "nobody", "--actor", "dev-1" }, "nobody")]
-    [InlineData(new[] { "--role", "rollup", "--actor", "dev-1" }, "rollup")]
-    [InlineData(new[] { "--role", "dev" }, "--actor")]
-    [InlineData(new[] { "--role", "dev", "--actor", "dev 1" }, "--actor")]
-    public async Task Startup_fails_without_a_session_role_and_actor_and_serves_nothing(string[] args, string named)
+    [InlineData(new object[] { new[] { "--actor", "dev-1" } })]
+    [InlineData(new object[] { new[] { "--role", "nobody", "--actor", "dev-1" } })]
+    [InlineData(new object[] { new[] { "--role", "rollup", "--actor", "dev-1" } })]
+    [InlineData(new object[] { new[] { "--role", "dev" } })]
+    [InlineData(new object[] { new[] { "--role", "dev", "--actor", "dev 1" } })]
+    public async Task Missing_or_malformed_session_args_no_longer_fail_startup(string[] args)
     {
-        (await Should.ThrowAsync<StartupFailedException>(() => Start(args))).Message.ShouldContain(named);
+        using var host = TestServer.Build(args);
+
+        await host.StartAsync(Ct);
+        await host.StopAsync(Ct);
     }
 
     [Theory]

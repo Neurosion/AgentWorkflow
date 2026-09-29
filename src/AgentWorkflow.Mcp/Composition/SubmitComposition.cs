@@ -25,8 +25,10 @@ public static class SubmitComposition
             .ValidateOnStart();
         services.AddSingleton(sp => new RollupOptions(sp.GetRequiredService<IOptions<RollupSettings>>().Value.MaxCascade));
         services.AddSingleton<IOperationIdSource, GuidOperationIds>();
-        services.AddSingleton<RollupCascade>();
-        services.AddSingleton<Submit>();
+
+        // Scoped: both depend, directly or transitively, on the per-call IWorkflowRuntime/IActorContext.
+        services.AddScoped<RollupCascade>();
+        services.AddScoped<Submit>();
         return services;
     }
 }

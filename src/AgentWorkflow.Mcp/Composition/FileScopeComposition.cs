@@ -18,8 +18,10 @@ internal static class FileScopeComposition
             .ValidateOnStart();
         services.AddSingleton<IGlobMatcher, GlobMatcher>();
         services.AddSingleton<FileScopePolicy>();
-        services.AddSingleton<CheckFileScope>();
-        services.AddSingleton<PreToolUseHook>();
+
+        // Scoped: CheckFileScope depends on the per-call IWorkflowRuntime/IActorContext.
+        services.AddScoped<CheckFileScope>();
+        services.AddScoped<PreToolUseHook>();
         return services;
     }
 }

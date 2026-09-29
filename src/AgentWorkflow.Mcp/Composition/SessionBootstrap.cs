@@ -1,6 +1,6 @@
-using AgentWorkflow.Application;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Workflows;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -10,16 +10,14 @@ namespace AgentWorkflow.Mcp.Composition;
 
 public sealed class StartupFailedException(string message) : Exception(message);
 
-internal sealed record LoadedSession(WorkflowRuntime Runtime, ActorContext Actor, HierarchyOptions Hierarchy);
-
-// Runs before the container is built, so registration (tools, schemas) can depend on the definition and role,
-// and a bad definition, role or actor stops the process before a host exists.
+// Runs before the container is built: only what must fail fast before a host exists.
+// Role/actor resolution moved to per-call scope (ScopedSessionProviders); the definition file itself is
+// static config (not per-call identity), so it's still validated eagerly here.
 internal static class SessionBootstrap
 {
-    public static LoadedSession Load(IConfiguration config)
+    public static (HierarchyOptions Hierarchy, WorkflowDefinition Definition) Load(IConfiguration config)
     {
         var services = new ServiceCollection();
-        services.AddOptions<SessionOptions>().Bind(config);
         services.AddOptions<WorkflowOptions>().Bind(config.GetSection(ServerComposition.WorkflowSection)).ValidateWorkflowOnStart();
         services.AddOptions<HierarchySettings>().Bind(config.GetSection(ServerComposition.HierarchySection))
             .Validate(o => o.MaxDepth >= 1, $"{ServerComposition.HierarchySection}:{nameof(HierarchySettings.MaxDepth)} must be at least 1.");
@@ -39,19 +37,10 @@ internal static class SessionBootstrap
 
         if (loaded is not Outcome<LoadedWorkflow>.Ok { Value: var workflow })
         {
-            throw Failed("Workflow definition is invalid", ((Outcome<LoadedWorkflow>.Failed)loaded).Violations);
+            var violations = ((Outcome<LoadedWorkflow>.Failed)loaded).Violations;
+            throw new StartupFailedException($"Workflow definition is invalid: {string.Join(" ", violations.Select(v => $"[{v.Code}] {v.Message}"))}");
         }
 
-        var session = provider.GetRequiredService<IOptions<SessionOptions>>().Value;
-        var started = Session.Start(workflow.Definition, session.Role, session.Actor);
-        if (started is not Outcome<Actor>.Ok { Value: var actor })
-        {
-            throw Failed("Session cannot start", ((Outcome<Actor>.Failed)started).Violations);
-        }
-
-        return new(new WorkflowRuntime(workflow.Definition, new WorkflowPolicy(workflow.Guards, hierarchy)), new ActorContext(actor), hierarchy);
+        return (hierarchy, workflow.Definition);
     }
-
-    private static StartupFailedException Failed(string what, IEnumerable<Violation> violations) =>
-        new($"{what}: {string.Join(" ", violations.Select(v => $"[{v.Code}] {v.Message}"))}");
 }

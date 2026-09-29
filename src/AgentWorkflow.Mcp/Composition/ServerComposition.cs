@@ -10,6 +10,7 @@ using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
@@ -47,36 +48,45 @@ public static class ServerComposition
         var services = builder.Services;
         var config = builder.Configuration;
 
-        var session = SessionBootstrap.Load(config);
-        services.AddSingleton(session.Hierarchy);
-        services.AddSingleton<IWorkflowRuntime>(session.Runtime);
-        services.AddSingleton<IActorContext>(session.Actor);
+        var (hierarchy, definition) = SessionBootstrap.Load(config);
+        services.AddSingleton(hierarchy);
+        services.AddOptions<WorkflowOptions>().Bind(config.GetSection(WorkflowSection)).ValidateWorkflowOnStart();
+        services.AddSingleton<YamlWorkflowDefinitionReader>();
 
-        AddObsidianReader(services, config);
+        // Phase 1: RequestContext still sourced from launch-time SessionOptions (--role/--actor).
+        // Phase 2 replaces this factory with a CallToolFilters entry that decodes a per-call token instead.
+        services.AddOptions<SessionOptions>().Bind(config);
+        services.AddScoped(sp => new RequestContext(WorkflowId: "default", sp.GetRequiredService<IOptions<SessionOptions>>().Value.Role,
+            sp.GetRequiredService<IOptions<SessionOptions>>().Value.Actor));
+        services.AddScoped<IWorkflowRuntime, ScopedWorkflowRuntime>();
+        services.AddScoped<IActorContext, ScopedActorContext>();
+
+        AddObsidianReader(services, config, DeclaredRelationKinds(definition));
         services.AddChildIdAllocation(config);
         services.AddSubmit(config);
         services.AddFileScope(config);
 
-        services.AddSingleton<ItemContextLoader>();
-        services.AddSingleton<GetWorkItem>();
-        services.AddSingleton<QueryWorkItems>();
-        services.AddSingleton<GetContext>();
-        services.AddSingleton<GetDerivedState>();
-        services.AddSingleton<ListPermittedActions>();
-        services.AddSingleton<GetRoleTools>();
-        services.AddSingleton<ClaimNext>();
-        services.AddSingleton<ListReadyWork>();
-        services.AddSingleton<RaiseFlag>();
-        services.AddSingleton<DecisionWrite>();
-        services.AddSingleton<AskDecision>();
-        services.AddSingleton<AnswerDecision>();
-        services.AddSingleton<Assign>();
+        // Scoped: all depend, directly or transitively, on the per-call IWorkflowRuntime/IActorContext.
+        services.AddScoped<ItemContextLoader>();
+        services.AddScoped<GetWorkItem>();
+        services.AddScoped<QueryWorkItems>();
+        services.AddScoped<GetContext>();
+        services.AddScoped<GetDerivedState>();
+        services.AddScoped<ListPermittedActions>();
+        services.AddScoped<GetRoleTools>();
+        services.AddScoped<ClaimNext>();
+        services.AddScoped<ListReadyWork>();
+        services.AddScoped<RaiseFlag>();
+        services.AddScoped<DecisionWrite>();
+        services.AddScoped<AskDecision>();
+        services.AddScoped<AnswerDecision>();
+        services.AddScoped<Assign>();
         services.AddOptions<ReportingOptions>().Bind(config.GetSection(ReportingSection))
             .Validate(o => o.MaxItems >= 1, $"{ReportingSection}:{nameof(ReportingOptions.MaxItems)} must be at least 1.")
             .ValidateOnStart();
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<ReportingOptions>>().Value);
-        services.AddSingleton<GetWorkflowState>();
-        services.AddSingleton<GetWorkflow>();
+        services.AddScoped<GetWorkflowState>();
+        services.AddScoped<GetWorkflow>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
@@ -93,7 +103,7 @@ public static class ServerComposition
                 .AddCallToolFilter(ToolAccess.Called));
     }
 
-    private static void AddObsidianReader(IServiceCollection services, IConfiguration config)
+    private static void AddObsidianReader(IServiceCollection services, IConfiguration config, IEnumerable<string> declaredRelationKinds)
     {
         services.TryAddSingleton(TimeProvider.System);
         services.AddOptions<ObsidianOptions>().Bind(config.GetSection(ObsidianSection)).ValidateObsidianOnStart();
@@ -102,9 +112,9 @@ public static class ServerComposition
 
         // Links under keys the definition doesn't declare belong to other vault tooling, so the reader needs the declared kinds.
         services.AddOptions<ObsidianReadingOptions>().Bind(config.GetSection(ObsidianReadingSection))
-            .PostConfigure<IWorkflowRuntime>((options, workflow) =>
+            .PostConfigure(options =>
             {
-                foreach (var kind in DeclaredRelationKinds(workflow).Except(options.RelationKinds, StringComparer.Ordinal))
+                foreach (var kind in declaredRelationKinds.Except(options.RelationKinds, StringComparer.Ordinal))
                 {
                     options.RelationKinds.Add(kind);
                 }
@@ -123,10 +133,12 @@ public static class ServerComposition
         services.AddSingleton<IWriter<WorkItemId, WorkItem>, ObsidianWorkItemWriter>();
     }
 
-    private static IEnumerable<string> DeclaredRelationKinds(IWorkflowRuntime workflow) =>
-        workflow.Definition.Types
+    // definition is already validated (SessionBootstrap.Load fails fast on a bad file); this just projects it.
+    private static IEnumerable<string> DeclaredRelationKinds(WorkflowDefinition definition) =>
+        definition.Types
             .SelectMany(t => t.Stages)
             .SelectMany(s => s.Output.Relations)
             .Select(k => k.Value)
-            .Distinct(StringComparer.Ordinal);
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
 }

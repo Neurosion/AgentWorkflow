@@ -21,7 +21,8 @@ public static class HookCommand
             await host.StartAsync(ct);
             try
             {
-                return await host.Services.GetRequiredService<PreToolUseHook>().RunAsync(stdin, stderr, ct);
+                using var scope = host.Services.CreateScope();
+                return await scope.ServiceProvider.GetRequiredService<PreToolUseHook>().RunAsync(stdin, stderr, ct);
             }
             finally
             {

@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using AgentWorkflow.Application;
@@ -81,30 +80,18 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         }
     }
 
-    // TP-88: the process exits before speaking the protocol.
+    // Role/actor validation moved from startup to first call (per-call RequestContext): the process starts and
+    // speaks the protocol either way, but with no valid session nothing is listed and no call is answered.
     [Fact]
-    public async Task Server_without_a_role_exits_nonzero_and_writes_nothing_to_stdout()
+    public async Task Server_without_a_role_starts_but_lists_and_answers_nothing()
     {
-        var options = Options(null);
-        var start = new ProcessStartInfo(options.Command, options.Arguments!)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = true,
-        };
-        foreach (var (key, value) in options.EnvironmentVariables!)
-        {
-            start.Environment[key] = value;
-        }
+        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options(null)), cancellationToken: Ct);
 
-        using var process = Process.Start(start)!;
-        var stdout = process.StandardOutput.ReadToEndAsync(Ct);
-        var stderr = process.StandardError.ReadToEndAsync(Ct);
-        await process.WaitForExitAsync(Ct);
+        (await client.ListToolsAsync(cancellationToken: Ct)).ShouldBeEmpty();
 
-        process.ExitCode.ShouldNotBe(0);
-        (await stdout).ShouldBeEmpty();
-        (await stderr).ShouldContain("--role");
+        var result = await client.CallToolAsync(ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" }, cancellationToken: Ct);
+
+        result.IsError.ShouldBe(true);
     }
 
     private StdioClientTransportOptions Options(string? role) => new()

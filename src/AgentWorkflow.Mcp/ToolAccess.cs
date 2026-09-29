@@ -16,8 +16,18 @@ public static partial class ToolAccess
         async (request, ct) =>
         {
             var result = await next(request, ct);
-            var allowed = Allowed(request.Services);
-            result.Tools = [.. result.Tools.Where(t => allowed.Contains(t.Name))];
+            try
+            {
+                var allowed = Allowed(request.Services);
+                result.Tools = [.. result.Tools.Where(t => allowed.Contains(t.Name))];
+            }
+            catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
+            {
+                // No valid session (bad/missing role or actor): fail closed, nothing is listed.
+                LogToolFailed(Services(request.Services).GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ToolAccess)), e, null);
+                result.Tools = [];
+            }
+
             return result;
         };
 
