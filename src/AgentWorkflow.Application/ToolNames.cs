@@ -7,6 +7,7 @@ public static class ToolNames
     public const string GetContext = "get_context";
     public const string GetDerivedState = "get_derived_state";
     public const string ListPermittedActions = "list_permitted_actions";
+    public const string GetRoles = "get_roles";
     public const string GetRoleTools = "get_role_tools";
     public const string ClaimNext = "claim_next";
     public const string ListReadyWork = "list_ready_work";

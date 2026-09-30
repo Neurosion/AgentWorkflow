@@ -21,7 +21,7 @@
 #    needs-input (agent-written) and blocked-human (loop-count, mechanical) is not modeled here:
 #    this workflow has no loop-count/dispatch-script concept at all, so blocked-human has nothing to
 #    attach to - see report for this as an open question.
-id: codeanalyzer
+id: Kanban (Advanced)
 flag-type: flag
 finding-type: finding
 

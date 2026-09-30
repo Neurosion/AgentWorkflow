@@ -2,7 +2,7 @@
 # Validated by the embedded workflow.schema.json; output-schema paths are relative to this file.
 # Status ownership follows .agents/pipeline.md. A stage has one role, so each reviewer role reviews
 # a story through its own review type, planned by the architect beside the tasks.
-id: kanban
+id: Kanban (Basic)
 flag-type: flag
 finding-type: finding
 

@@ -86,6 +86,7 @@ public static class ServerComposition
         services.AddScoped<GetDerivedState>();
         services.AddScoped<ListPermittedActions>();
         services.AddScoped<GetRoleTools>();
+        services.AddScoped<GetRoles>();
         services.AddScoped<ClaimNext>();
         services.AddScoped<ListReadyWork>();
         services.AddScoped<RaiseFlag>();

@@ -66,3 +66,5 @@ public sealed record PermittedActionsView(string Id, string State, string Role, 
 public sealed record RoleToolsEntry(string Role, IReadOnlyList<string> Tools);
 
 public sealed record RoleToolsView(IReadOnlyList<RoleToolsEntry> Roles);
+
+public sealed record RolesView(IReadOnlySet<RoleName> Roles);

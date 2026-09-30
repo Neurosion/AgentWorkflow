@@ -13,7 +13,8 @@ public sealed class ReadTools(
     GetContext getContext,
     GetDerivedState getDerivedState,
     ListPermittedActions listPermittedActions,
-    GetRoleTools getRoleTools)
+    GetRoleTools getRoleTools,
+    GetRoles getRoles)
 {
     [McpServerTool(Name = ToolNames.GetWorkItem, ReadOnly = true, Idempotent = true)]
     [Description("One work item: type, state, parent, children {id, type, state}, lease, relations, and its reconcile report (blocking, warnings). No sections; use get_context.")]
@@ -57,4 +58,9 @@ public sealed class ReadTools(
         [Description("Role to look up; omit for every role.")] string? role = null,
         CancellationToken ct = default) =>
         ToolResults.From(await getRoleTools.RunAsync(role, ct));
+
+    [McpServerTool(Name = ToolNames.GetRoles, ReadOnly = true, Idempotent = true)]
+    [Description("Available roles")]
+    public async Task<CallToolResult> GetRolesAsync(CancellationToken ct = default) =>
+        ToolResults.From(await getRoles.RunAsync(ct));
 }
