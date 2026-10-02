@@ -9,7 +9,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Item type | `types.<name>` in the YAML. Own state machine, stages, derived rules. Code names no type; everything is data. |
 | State | Bare name = `normal`. `kind: terminal` or `kind: park`. Flags `satisfies-dependencies`, `satisfies-siblings`. |
 | State class | Selector over a type's states: `terminal`, `non-terminal`, `park`, `satisfies-dependencies`, `satisfies-siblings`. Resolved per type, so one rule spans types. |
-| Transition | `from` (one or list) → `to` (or `return-to-origin: true`), `trigger`, `roles`, optional `when` (one output field = value), `guards`, `effects`. |
+| Transition | `from` (one or list) → `to` (or `return-to-origin: true`), `trigger`, `roles`, optional `when` (one output field = value), `guards`, `effects`, `run` (configured commands). |
 | Role | Any name a stage or transition uses. Reserved: `rollup` (advances), `effect` (effect-driven moves); never a session. |
 | Stage | `(state, role)`: items in that state are claimable by that role. Declares lease, projection, output schema, output map, review. |
 | Lease | Claim = lease `{owner: actor, expires}`. Stage `lease` (ISO 8601, e.g. `PT2H`) or `Workflow:DefaultLeaseDuration` (1h). Expired lease = claimable by anyone. |
@@ -18,7 +18,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Submit | From a stage state: caller must hold the lease (own expired lease still counts until someone else claims). Output validated (schema, guards, `when`, allowed keys) → item moves, lease released, children/sections/relations written, effects applied, parents advanced. Any failure = every reason returned, nothing written. |
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
 | Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `rollup`. Runs after every commit, cascading up. |
-| Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Read via `get_derived_state`. Informational; never moves anything. |
+| Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Conditions: latest activity outcome, child quantifier, `lease: held\|free`. Read via `get_derived_state` → `{state, status, derived[]}`; `status` = first rule that holds in YAML order (the one display label; null = show `state`). Stored state stays the lifecycle; informational, never moves anything. |
 | Effect | Transition `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`. Values: literal or JsonLogic. Target's lease is released. |
 | Review | Stage `review: {feedback: child-items \| activity-records}`. Output `{outcome: clean\|findings, findings: [...]}`; findings become finding-type child items or activity records on the item. Records an activity (`review-pass` default). |
 | Finding | `finding-type` child from a `child-items` review. Must reach terminal before parent gates pass (sample). |
@@ -109,6 +109,8 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
+| `Worktree:RepoRoot` | `Worktree__RepoRoot` | Absolute repo path; required for `open_worktree` (server starts without it). Also `Worktree:BranchPattern` (default `task/{id}`), `Worktree:PathPattern` (default `agents/worktrees/{id}`, repo-relative). |
+| `Commands:Path` | `Commands__Path` | YAML command catalog: the allowlist of commands a workflow `run` may name. Unset = no commands. Invalid file fails startup with YAML paths. Format: `samples/commands.yaml` header. |
 | `Hook:Timeout` | `Hook__Timeout` | Hook verb budget, default 10s. |
 
 Startup fails (exit 1, message on stderr, nothing served) on invalid options or an empty/malformed `Workflows:` registry. A bad/missing/unknown-id token, or a workflow id whose file is missing or fails to load, no longer fails startup — it fails just that call (`internal-error`, nothing else served either).
@@ -296,6 +298,37 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - `var` roots: `item`, `target`, `parent`, `children`, `siblings` (each `{id, type, status, assignee, priority, parent}`), `output`. E.g. `{priority: {if: [{"==": [{var: output.outcome}, findings]}, 1, {var: target.priority}]}}`.
   - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
   - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
+
+- **Run a command on a transition**: `run: [{command: <name>, with: {<input>: <template>}}]`. Commands live in the catalog YAML (`Commands:Path`), not the workflow. Unknown command, missing required input or unknown input fails load.
+
+  ```yaml
+  - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: run-tests}]}
+  - {from: merging, to: done, trigger: landed, roles: dev, run: [{command: merge-branch, with: {ref: "{branch}"}}]}
+  ```
+
+  Catalog:
+
+  ```yaml
+  commands:
+    merge-branch:
+      executable:
+        name: git
+        args: [-C, "{repo}", merge, --no-ff, {if: message, args: [-m, "{message}"]}, "{ref}"]
+      inputs:
+        ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"                       # bare pattern = required
+        message: {pattern: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}", required: false}
+      env: [PATH, HOME, GIT_TERMINAL_PROMPT: "0"]
+      records: merge
+  ```
+
+  - `executable`: name alone, or `{name, args}`. Never a shell.
+  - `args`: ordered list. Conditional group: `{if: input, args: [...]}`, `{unless: input, ...}`, `{if: {input: x, equals: v}, ...}`.
+  - `inputs`: bare pattern = required; `{pattern, required: false, default}` = optional. Value must match the pattern fully and not start with `-`. Optional input without default may only appear in a group guarded by `if` on it. A `with` template with no value counts as unset.
+  - `env`: only variables the child gets. `NAME` = pass through; `NAME: value` = literal; `NAME: {from: SERVER_VAR}` = remap (must be set at startup).
+  - `timeout` (`30s`/`2m`/`1h`, default `2m`), `max-output` (chars, tail kept, default 4000), `working-directory` (template), `records` (activity kind written on success).
+  - Runs in list order after the transition is planned, before any write. Non-zero exit or timeout = `command-failed` + output tail; nothing written. Success with `records` adds a `clean` activity (note = output) in the same write.
+  - Variables: `{item.id}` `{item.type}` `{item.state}` `{actor}` `{branch}` `{repo}` `{worktree}` (last two need `Worktree:RepoRoot`), `{output.<key>}` (string fields), plus inputs. Values are never re-expanded.
+  - Retries re-run commands: make them idempotent.
 
 Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json) or `get_workflow_diagram` (mermaid).
 
