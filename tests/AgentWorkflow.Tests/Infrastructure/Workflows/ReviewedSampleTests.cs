@@ -1,0 +1,95 @@
+using AgentWorkflow.Domain.Policy;
+using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
+using Shouldly;
+using AgentWorkflow.Tests.Domain.Policy;
+using static AgentWorkflow.Tests.Domain.Policy.Kanban;
+using static AgentWorkflow.Tests.Infrastructure.Workflows.WorkflowYaml;
+
+namespace AgentWorkflow.Tests.Infrastructure.Workflows;
+
+public class ReviewedSampleTests
+{
+    private static readonly RoleName SpecReviewer = new("spec-reviewer");
+
+    private static readonly WorkflowDefinition Reviewed = Loaded(Parse(File.ReadAllText(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml")))).Definition;
+
+    private static ItemTypeDefinition Story => Reviewed.Types.Single(t => t.Name.Value == "story");
+
+    // review state -> (state approved moves to, producer state a bounce returns to)
+    public static TheoryData<string, string, string> ReviewStates() => new()
+    {
+        { "definition-review", "defined", "backlog" },
+        { "design-review", "architected", "defined" },
+        { "plan-review", "test-planned", "architected" },
+    };
+
+    [Theory]
+    [InlineData("definition-review")]
+    [InlineData("design-review")]
+    [InlineData("plan-review")]
+    public void Review_state_is_owned_by_spec_reviewer_and_files_activity_records(string state)
+    {
+        var stage = Story.StageAt(new StateName(state)).ShouldNotBeNull();
+
+        stage.Role.ShouldBe(SpecReviewer);
+        stage.Review.ShouldBe(new ReviewSettings(FeedbackMode.ActivityRecords.Instance));
+    }
+
+    [Theory]
+    [MemberData(nameof(ReviewStates))]
+    public void Review_approves_forward_on_clean_and_bounces_to_the_producer_on_findings(string state, string approvedTo, string bouncedTo)
+    {
+        var from = Story.Transitions.Where(t => t.From == new StateName(state)).ToList();
+
+        from.Single(t => t.Trigger == new TriggerName("approved")).Target.ShouldBe(new TransitionTarget.State(new StateName(approvedTo)));
+        from.Single(t => t.Trigger == new TriggerName("changes-requested")).Target.ShouldBe(new TransitionTarget.State(new StateName(bouncedTo)));
+        from.Where(t => t.Trigger.Value is "approved" or "changes-requested").SelectMany(t => t.Roles).ShouldAllBe(r => r == SpecReviewer);
+    }
+
+    [Theory]
+    [InlineData("backlog")]
+    [InlineData("defined")]
+    [InlineData("architected")]
+    public void Producer_stage_resolves_review_findings(string state) =>
+        Story.StageAt(new StateName(state))!.Output.Resolves.ShouldContain(ActivityKind.ReviewPass);
+
+    [Fact]
+    public void Every_open_story_state_can_be_obsoleted_by_spec_reviewer()
+    {
+        foreach (var state in Story.States.Where(s => s.Kind == StateKind.Normal))
+        {
+            Story.Transitions.Where(t => t.From == state.Name && t.Trigger == new TriggerName("obsoleted"))
+                .SelectMany(t => t.Roles).ShouldContain(SpecReviewer, state.Name.Value);
+        }
+    }
+
+    [Fact]
+    public void Done_needs_the_merge_record_unless_a_human_closes_a_no_change_story()
+    {
+        var toDone = Story.Transitions.Where(t => t.Target == new TransitionTarget.State(new StateName("done"))).ToList();
+        toDone.Where(t => t.From == new StateName("merging")).Select(t => t.Trigger.Value).ShouldBe(["landed"]);
+        var bypass = toDone.Single(t => t.From == new StateName("in-review"));
+        bypass.Trigger.Value.ShouldBe("closed-no-change");
+        bypass.Roles.Select(r => r.Value).ShouldBe(["human"]);
+        toDone.Count.ShouldBe(2);
+        Story.StageAt(new StateName("merging")).ShouldNotBeNull().Output.Activities.ShouldBe([ActivityKind.Merge]);
+    }
+
+    [Fact]
+    public void Status_label_follows_rule_order_and_lease()
+    {
+        var policy = new WorkflowPolicy(new TestGuards());
+        var merging = new StateName("merging");
+        var lease = new Lease(DevActor.Id, Now.AddMinutes(30));
+        var story = new ItemTypeName("story");
+
+        policy.Derive(Reviewed, new ItemContext(Item(merging, type: story)), Now).ShouldBe([new StateName("ready-to-merge")]);
+        policy.Derive(Reviewed, new ItemContext(Item(merging, lease: lease, type: story)), Now).ShouldBe([new StateName("merging")]);
+        policy.Derive(Reviewed, new ItemContext(Item(merging, lease: lease, type: story)), Now.AddHours(1)).ShouldBe([new StateName("ready-to-merge")]);
+        policy.Derive(Reviewed, new ItemContext(Item(
+            new StateName("done"), type: story, activities: [new(ActivityKind.Merge, ActivityOutcome.Clean, "abc123", DevActor.Id, Now, null)])), Now)
+            .ShouldBe([new StateName("landed")]);
+    }
+}
