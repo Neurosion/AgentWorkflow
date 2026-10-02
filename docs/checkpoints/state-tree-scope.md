@@ -508,14 +508,14 @@ Recommendation: B. Release all leases and audit states before cutover (read-only
 
 ## Open decisions
 
-1. **Migration option**, after a vault count.
+1. **Migration option.** Resolved: B as a filter-driven normalizer (T7). Dry-run, inspect, adjust filter, then real run; rollback is a vault git snapshot.
 2. **Expiry clock.** Lazy on next touch (lean) plus an optional external poller that calls reconcile.
 3. **Abandon from a claimed state needs cleanup.** `any → abandon` cannot carry `remove-worktree` for `in-dev` only. Repeat the action in `in-dev`, or add a state-level `on-leave` hook. Add `on-leave` only if repetition proves real.
 4. **`is:` grouping.** Move state attributes under one key so a state body is otherwise all roles. Skipped until you confirm; examples use flat attributes.
 5. **Resolve mode name.** `mode: all|each` on `resolves` entries. Alternative: `acknowledge`. Confirm.
 6. **Cascade limit default** (say 50); setting lives in the workflow file.
 7. **Interim `scope` storage:** tag or section.
-8. **S4-S6 merge strategy:** integration branch (lean) or temporary adapter.
+8. **S4-S6 merge strategy.** Resolved: integration branch; T4-T6 merge to `main` together once green.
 9. **Template use:** implicit same-name (`ask: ~`, lean) or always explicit `uses:`.
 
 ## Risks (medium confidence unless stated)
