@@ -14,7 +14,11 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     public async Task Sample_file_loads_through_the_configured_path()
     {
         var (reader, path) = ReaderFor(SamplePath);
-        Loaded(await reader.ReadAsync(path, TestContext.Current.CancellationToken)).Definition.Id.Value.ShouldBe("kanban");
+        var text = await reader.ReadAsync(path, TestContext.Current.CancellationToken);
+        var workflow = Loaded(text);
+        var definition = workflow.Definition;
+        
+        definition.Id.Value.ShouldBe("Kanban (Basic)");
     }
 
     // TP-52

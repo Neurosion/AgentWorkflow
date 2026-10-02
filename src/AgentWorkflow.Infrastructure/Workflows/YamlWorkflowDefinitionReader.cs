@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.Workflows;
 using Microsoft.Extensions.Options;
@@ -7,7 +8,7 @@ namespace AgentWorkflow.Infrastructure.Workflows;
 
 // Loads the definition all-or-nothing: YAML → schema → DTO → stage schemas and guards → Domain invariants.
 // A missing, unreadable or empty file faults; a definition that fails any check returns every violation.
-public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions> options)
+public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions> options, ICommandCatalog? commands = null)
 {
     public async Task<Outcome<LoadedWorkflow>> ReadAsync(string path, CancellationToken ct)
     {
@@ -45,7 +46,7 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
         var (schemas, schemaViolations) = StageSchemas.Compile(dto, tree, baseDirectory);
         var guards = new GuardResolver(schemas);
         var expressions = new JsonLogicExpressionCompiler(current.ExpressionOperators ?? JsonLogicExpressionCompiler.Supported);
-        var mapped = new DefinitionMapper(tree, guards, expressions, current.DefaultLeaseDuration).Map(dto);
+        var mapped = new DefinitionMapper(tree, guards, expressions, current.DefaultLeaseDuration, commands).Map(dto);
 
         return (schemaViolations, mapped) switch
         {

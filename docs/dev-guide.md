@@ -12,7 +12,7 @@ Spec and history: `docs/work-items/AGENTWF-US-001.md` (Technical Direction). Ope
 |---|---|---|
 | Domain | nothing (no packages) | Primitives, `WorkItem` aggregate, definition model + invariants, `WorkflowPolicy` (pure; takes `now`), persistence ports |
 | Application | Domain | Use cases (one class per tool), `ItemContextLoader`, role → tools, ports `IWorkflowRuntime`, `IActorContext`; `TimeProvider` clock |
-| Infrastructure | Application, Domain | Adapters: YAML loader + JSON Schema, JsonLogic, Obsidian transport/reader/writer/id allocator, glob matcher |
+| Infrastructure | Application, Domain | Adapters: YAML loader + JSON Schema, command catalog + process runner, JsonLogic, Obsidian transport/reader/writer/id allocator, glob matcher |
 | Mcp | Application; Infrastructure only in `Program.cs` + `Composition/` | Stdio host, tool classes, per-role filter, hook CLI verb |
 
 ```mermaid
@@ -146,6 +146,7 @@ next-child: {"R":2}
 - **Guard**: implement `IGuard` (`Name`, `Check(GuardContext)`, `ReadsOutput=false` if judged on the stored item) in Domain/Policy (or Infrastructure if it needs a package) → add to `GuardResolver.TryResolve`.
 - **Effect operator**: add to `JsonLogicExpressionCompiler.Supported` (allowlist; evaluation is the JsonLogic library's) → `EffectLoadingTests`, `JsonLogicDifferentialTests`.
 - **Store adapter**: implement `IWorkItemReader` (+ honest `ProviderCapabilities`: never narrow an unsupported spec), `IWriter<WorkItemId, WorkItem>` (token-checked; `null` token = create-if-absent), `IChildIdAllocator`; register in `ServerComposition` instead of `AddObsidianReader`. Mirror `WriterContractTests`.
+- **Command**: catalog YAML only (`samples/commands.yaml`); no code. Schema `Infrastructure/Commands/commands.schema.json`, checks in `CommandSpecValidator`, expansion in `Application/Commands/TransitionCommands`, process in `ProcessCommandRunner`.
 - **Definition field**: `workflow.schema.json` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow` view.
 
 ## Testing

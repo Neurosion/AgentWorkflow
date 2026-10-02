@@ -23,7 +23,7 @@ public class TypedItemTests
         Pairs(_policy.Reconcile(Definition, ctx).Blocking).ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
         _policy.CheckReadiness(Definition, StageOf(TaskType, Backlog), ctx, [], DevActor, Now).Select(v => v.Code).ShouldContain(ViolationCode.UndeclaredType);
         _policy.PermittedTriggers(Definition, ctx, DevActor, Now).ShouldBeEmpty();
-        _policy.Derive(Definition, ctx).ShouldBeEmpty();
+        _policy.Derive(Definition, ctx, Now).ShouldBeEmpty();
         _policy.EvaluateAdvance(Definition, ctx, Now).ShouldBeNull();
     }
 

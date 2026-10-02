@@ -1,3 +1,4 @@
+using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Workflows;
@@ -46,7 +47,7 @@ internal static class WorkflowYaml
           - {parent: "*", child: flag}
         """;
 
-    public static (YamlWorkflowDefinitionReader Reader, string Path) ReaderFor(string? path = null, TimeSpan? lease = null, int? maxLength = null, int? maxDepth = null, string[]? operators = null)
+    public static (YamlWorkflowDefinitionReader Reader, string Path) ReaderFor(string? path = null, TimeSpan? lease = null, int? maxLength = null, int? maxDepth = null, string[]? operators = null, ICommandCatalog? commands = null)
     {
         var defaults = new WorkflowOptions();
         var options = Substitute.For<IOptionsMonitor<WorkflowOptions>>();
@@ -57,14 +58,14 @@ internal static class WorkflowYaml
             MaxDefinitionDepth = maxDepth ?? defaults.MaxDefinitionDepth,
             ExpressionOperators = operators,
         });
-        return (new YamlWorkflowDefinitionReader(options), path ?? SamplePath);
+        return (new YamlWorkflowDefinitionReader(options, commands), path ?? SamplePath);
     }
 
-    public static YamlWorkflowDefinitionReader Reader(string? path = null, TimeSpan? lease = null, int? maxLength = null, int? maxDepth = null, string[]? operators = null) =>
-        ReaderFor(path, lease, maxLength, maxDepth, operators).Reader;
+    public static YamlWorkflowDefinitionReader Reader(string? path = null, TimeSpan? lease = null, int? maxLength = null, int? maxDepth = null, string[]? operators = null, ICommandCatalog? commands = null) =>
+        ReaderFor(path, lease, maxLength, maxDepth, operators, commands).Reader;
 
-    public static Outcome<LoadedWorkflow> Parse(string yaml, string? baseDirectory = null) =>
-        Reader().Parse(yaml, baseDirectory ?? SampleDir);
+    public static Outcome<LoadedWorkflow> Parse(string yaml, string? baseDirectory = null, ICommandCatalog? commands = null) =>
+        Reader(commands: commands).Parse(yaml, baseDirectory ?? SampleDir);
 
     public static LoadedWorkflow Loaded(Outcome<LoadedWorkflow> outcome)
     {

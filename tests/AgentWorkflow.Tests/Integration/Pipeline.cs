@@ -18,10 +18,21 @@ internal sealed class Pipeline
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
+    private readonly Dictionary<string, string?> _config;
+
+    public Pipeline(string? workflowPath = null)
+    {
+        _config = TestServer.Config();
+        if (workflowPath is not null)
+        {
+            _config["Workflows:default:Path"] = workflowPath;
+        }
+    }
+
     public FakeVault Vault { get; } = new();
 
     public Task<TestServer> Session(string role, string actor) =>
-        TestServer.StartAsync(role, actor, replace: s => s.AddSingleton(new HttpClient(Vault.Handler)));
+        TestServer.StartAsync(role, actor, replace: s => s.AddSingleton(new HttpClient(Vault.Handler)), config: _config);
 
     // One call in a short-lived session: each stage in the flow is a separate agent.
     public async Task<JsonElement> As(string role, string actor, string tool, Dictionary<string, object?> args)

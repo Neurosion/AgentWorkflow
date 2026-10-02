@@ -94,19 +94,20 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     public ReconcileReport Reconcile(WorkflowDefinition def, ItemContext ctx) => Reconciliation.Of(def, ctx, _hierarchy);
 
-    public IReadOnlyList<StateName> Derive(WorkflowDefinition def, ItemContext ctx) =>
+    public IReadOnlyList<StateName> Derive(WorkflowDefinition def, ItemContext ctx, DateTimeOffset now) =>
         def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
             ? type.DerivedRules
                 .Where(rule => rule.State is null || rule.State == ctx.Item.State)
-                .Where(rule => rule.Conditions.All(c => Holds(def, ctx, c)))
+                .Where(rule => rule.Conditions.All(c => Holds(def, ctx, c, now)))
                 .Select(rule => rule.Name)
                 .Distinct()
                 .ToList()
             : [];
 
-    private static bool Holds(WorkflowDefinition def, ItemContext ctx, DerivedCondition condition) => condition switch
+    private static bool Holds(WorkflowDefinition def, ItemContext ctx, DerivedCondition condition, DateTimeOffset now) => condition switch
     {
         DerivedCondition.Activity a => Holds(a, ctx.Item),
+        DerivedCondition.Lease l => (ctx.Item.Lease?.IsLive(now) ?? false) == l.Held,
         DerivedCondition.Children c => Rollups.Holds(def, ctx, c),
         _ => throw new InvalidOperationException($"Unknown condition {condition}."),
     };

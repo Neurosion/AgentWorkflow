@@ -36,6 +36,7 @@ public sealed record ViolationCode : KindValue
     public static readonly ViolationCode StoreUnavailable = new("store-unavailable");
     public static readonly ViolationCode UncommittedEffect = new("uncommitted-effect");
     public static readonly ViolationCode UnknownAssignee = new("unknown-assignee");
+    public static readonly ViolationCode CommandFailed = new("command-failed");
 
     public static IReadOnlyList<ViolationCode> WellKnown { get; } =
     [
@@ -43,7 +44,7 @@ public sealed record ViolationCode : KindValue
         RoleDenied, LeaseHeld, GuardFailed, SchemaInvalid, UnreachableState, NoFileScope, OutOfScope, PathOutsideRoot,
         NoReadyTask, DependencyUnmet, UntrackedHistory, MalformedLease, UndeclaredType, IllegalChild, HierarchyCycle,
         RollupBlocked, UnfiredRollup, UncommittedChild, LegacyFormat, LegacyUnparseable, MigrationIncomplete,
-        MalformedNote, AlreadyExists, NotReady, StoreUnavailable, UncommittedEffect, UnknownAssignee,
+        MalformedNote, AlreadyExists, NotReady, StoreUnavailable, UncommittedEffect, UnknownAssignee, CommandFailed,
     ];
 
     public ViolationCode(string value) : base(value) { }

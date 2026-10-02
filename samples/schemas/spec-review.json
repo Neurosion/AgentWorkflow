@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "spec review: reviewer output on a story stage, findings as activity records",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["outcome", "findings"],
+  "properties": {
+    "outcome": { "enum": ["clean", "findings"] },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "text"],
+        "properties": {
+          "title": { "type": "string", "pattern": "\\S" },
+          "text": { "type": "string", "pattern": "\\S" }
+        }
+      }
+    }
+  }
+}

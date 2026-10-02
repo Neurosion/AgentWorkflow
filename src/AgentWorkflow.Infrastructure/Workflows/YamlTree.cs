@@ -24,9 +24,9 @@ internal sealed partial class YamlTree
     public JsonElement Root { get; private set; }
 
     // No document at all (empty or comment-only) is a broken file, not an invalid definition.
-    public static Outcome<YamlTree> Parse(string yaml, int maxLength, int maxDepth)
+    public static Outcome<YamlTree> Parse(string yaml, int maxLength, int maxDepth, string subject = "Workflow definition")
     {
-        if (YamlShape.Check(yaml, "Workflow definition", maxLength, maxDepth) is { } rejected)
+        if (YamlShape.Check(yaml, subject, maxLength, maxDepth) is { } rejected)
         {
             return Outcome.Fail<YamlTree>(Invalid(YamlPath.Root, rejected.Start, rejected.Message));
         }
@@ -44,9 +44,9 @@ internal sealed partial class YamlTree
         switch (stream.Documents.Count)
         {
             case 0:
-                throw new InvalidDataException("The workflow definition is empty.");
+                throw new InvalidDataException($"The {subject.ToLowerInvariant()} is empty.");
             case > 1:
-                return Outcome.Fail<YamlTree>(Invalid(YamlPath.Root, stream.Documents[1].RootNode.Start, "A workflow definition must be one document."));
+                return Outcome.Fail<YamlTree>(Invalid(YamlPath.Root, stream.Documents[1].RootNode.Start, $"A {subject.ToLowerInvariant()} must be one document."));
         }
 
         var tree = new YamlTree();

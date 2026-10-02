@@ -21,4 +21,5 @@ Spec: `docs/work-items/AGENTWF-US-001.md`. Docs: `README.md`, `docs/user-guide.m
 - Process as data: Domain/Application name no sample type, state, trigger or role.
 - Never `PUT /vault/`; writes are token-checked `PATCH`; creates are temp POST + MOVE.
 - Expected failures are `Outcome<T>`/`Violation`, not exceptions. Sole exception: MCP tool methods `OrThrow()` so the SDK infers `outputSchema` from `T`; the `Contained` filter maps it back to a violation result.
+- Commands: catalog YAML (`Commands:Path`) is the allowlist; no shell, inputs full-match regex, child env allowlisted.
 - Tests: xUnit v3, Shouldly, NSubstitute, AutoFixture; `FakeVault` for the store.

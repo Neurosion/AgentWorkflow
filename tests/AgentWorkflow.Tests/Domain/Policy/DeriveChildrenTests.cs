@@ -18,7 +18,7 @@ public class DeriveChildrenTests
     private IReadOnlyList<StateName> Derive(StateName state, Activity[] activities, params StateName[] findings)
     {
         var story = Item("S", Story, state, activities: activities);
-        return _policy.Derive(Definition, Ctx(story, children: findings.Select((f, i) => Child(story, Finding, f, $"R{i + 1}"))));
+        return _policy.Derive(Definition, Ctx(story, children: findings.Select((f, i) => Child(story, Finding, f, $"R{i + 1}"))), Now);
     }
 
     [Fact]
@@ -55,7 +55,7 @@ public class DeriveChildrenTests
         var story = Item("S", Story, InReview, activities: [Review(ActivityOutcome.Clean, 1)]);
         var torn = Child(story, Finding, Open, "R1", origin: new(new OperationId("op-torn"), InReview));
 
-        _policy.Derive(Definition, Ctx(story, children: [torn])).ShouldBe([Reviewed]);
+        _policy.Derive(Definition, Ctx(story, children: [torn]), Now).ShouldBe([Reviewed]);
     }
 
     // TP-242
@@ -85,7 +85,7 @@ public class DeriveChildrenTests
         var story = Item("S", Story, InReview);
         var children = findings.Select((f, i) => Child(story, Finding, new StateName(f), $"R{i + 1}"));
 
-        _policy.Derive(def, Ctx(story, children: children)).Contains(flagged).ShouldBe(holds);
+        _policy.Derive(def, Ctx(story, children: children), Now).Contains(flagged).ShouldBe(holds);
     }
 
     // TP-242: rules sharing a name are OR'd; the name appears once.
@@ -105,11 +105,11 @@ public class DeriveChildrenTests
             ActivityKind.ReviewPass, ActivityOutcome.Findings, null, ReviewerActor.Id, Now.AddHours(-1), Findings: [new("Nit", "Rename it")]);
         var task = Item("S-T1", TaskType, Backlog, parent: new WorkItemId("S"), activities: [records]);
 
-        _policy.Derive(def, Ctx(task)).ShouldBe([NeedsRevision]);
+        _policy.Derive(def, Ctx(task), Now).ShouldBe([NeedsRevision]);
 
         OutputApplier.Apply(def, StageOf(TaskType, Backlog), Ctx(task), StageOutput.Empty, DevActor.Id, Op, Now)
             .ShouldBeOfType<Outcome<SubmitPlan>.Ok>();
 
-        _policy.Derive(def, Ctx(task)).ShouldBeEmpty();
+        _policy.Derive(def, Ctx(task), Now).ShouldBeEmpty();
     }
 }

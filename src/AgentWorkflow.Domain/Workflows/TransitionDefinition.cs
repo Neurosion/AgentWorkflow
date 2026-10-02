@@ -12,6 +12,9 @@ public sealed record TransitionDefinition(
 {
     public IReadOnlyList<EffectDefinition> Effects { get; init => field = ValueList<EffectDefinition>.From(value); } = ValueList<EffectDefinition>.From([]);
 
+    // Run in order before the transition commits; any failure rejects the submit.
+    public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
+
     // How an effect moves a target: a declared transition into the value that the effect role fires.
     public bool IsEffectInto(StateName to) =>
         Roles.Contains(WorkflowRoles.Effect) && Target is TransitionTarget.State { Name: var name } && name == to;

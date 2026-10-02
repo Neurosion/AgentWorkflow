@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Ids;
 using AgentWorkflow.Application.Reading;
@@ -24,7 +25,8 @@ public sealed class Submit(
     IActorContext session,
     TimeProvider time,
     IOperationIdSource operations,
-    RollupCascade rollups)
+    RollupCascade rollups,
+    TransitionCommands commands)
 {
     public async Task<Outcome<SubmitView>> RunAsync(string? id, JsonElement output, string? trigger, CancellationToken ct)
     {
@@ -124,6 +126,21 @@ public sealed class Submit(
         if (effects is not Outcome<PlannedEffects>.Ok { Value: var planned })
         {
             return Fail(effects);
+        }
+
+        // Last, so a rejected command leaves nothing behind; the plan is still in memory.
+        if (transition.Runs.Count > 0)
+        {
+            var ran = await commands.RunAsync(transition.Runs, item, output, actor, ct);
+            if (ran is not Outcome<IReadOnlyList<CommandRecord>>.Ok { Value: var records })
+            {
+                return Fail(ran);
+            }
+
+            foreach (var record in records.Where(r => r.Kind is not null))
+            {
+                item.AppendActivity(record.Kind!, ActivityOutcome.Clean, string.IsNullOrWhiteSpace(record.Output) ? record.Command : record.Output.Trim(), actor.Id, now);
+            }
         }
 
         IReadOnlyList<WorkItem> moved = from == to ? planned.Moved : [item, .. planned.Moved];

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Xml;
+using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.Workflows;
@@ -8,7 +9,7 @@ namespace AgentWorkflow.Infrastructure.Workflows;
 
 // DTO → Domain inputs. Shape and closed values are already schema-checked; only guard names and lease
 // values need the loaded context, and the Domain checks every cross-reference itself.
-internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, JsonLogicExpressionCompiler expressions, TimeSpan defaultLease)
+internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, JsonLogicExpressionCompiler expressions, TimeSpan defaultLease, ICommandCatalog? commands = null)
 {
     private readonly List<Violation> _violations = [];
 
@@ -63,12 +64,13 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
         var effects = dto.Effects.Select((e, j) => Effect(e, YamlPath.Index(YamlPath.Key(path, "effects"), j))).ToList();
+        var runs = dto.Run.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "run"), j))).ToList();
         var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
         return dto.From.SelectMany<string, TransitionDefinition>(from =>
         {
             var state = new StateName(from);
             TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) =>
-                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects };
+                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects, Runs = runs };
 
             if (asDeclared || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
             {
@@ -85,6 +87,31 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
         target is TransitionTarget.State { Name: var name }
         && states.FirstOrDefault(s => s.Name == name) is { Kind: var kind, SatisfiesDependencies: false }
         && kind == StateKind.Terminal;
+
+    // A workflow may only name commands the server config declares, and must supply their required inputs and no others.
+    private RunRef Run(RunDto dto, string path)
+    {
+        var spec = commands?.Find(dto.Command);
+        if (spec is null)
+        {
+            var missing = commands?.Missing(dto.Command) ?? [];
+            _violations.Add(tree.At(path, ViolationCode.CommandFailed, missing.Count > 0
+                ? $"Command '{dto.Command}' is unavailable on this server: {string.Join("; ", missing)}."
+                : $"Command '{dto.Command}' is not configured on this server."));
+        }
+        else
+        {
+            var missing = spec.Inputs.Where(i => i.Value.MustBeSupplied && !dto.With.ContainsKey(i.Key)).Select(i => i.Key).ToList();
+            var unknown = dto.With.Keys.Where(k => !spec.Inputs.ContainsKey(k)).ToList();
+            if (missing.Count + unknown.Count > 0)
+            {
+                _violations.Add(tree.At(path, ViolationCode.CommandFailed,
+                    $"Command '{dto.Command}' inputs: missing [{string.Join(", ", missing)}], unknown [{string.Join(", ", unknown)}]; it takes [{string.Join(", ", spec.Inputs.Keys)}]."));
+            }
+        }
+
+        return new(dto.Command, [.. dto.With.Select(w => new RunArg(w.Key, w.Value))], spec?.Records is { } kind ? new ActivityKind(kind) : null);
+    }
 
     private EffectDefinition Effect(EffectDto dto, string path) =>
         new(
@@ -168,9 +195,12 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
         new(new(dto.Name), Name(dto.State, v => new StateName(v)), [.. dto.When.Select(Condition)]);
 
     private static DerivedCondition Condition(ConditionDto dto) =>
-        dto.Activity is { } activity
-            ? new DerivedCondition.Activity(new(activity), new(Required(dto.Outcome)), dto.Unresolved)
-            : Quantified(dto, (quantifier, selector) => new DerivedCondition.Children(new(Required(dto.Child)), quantifier, selector));
+        dto switch
+        {
+            { Activity: { } activity } => new DerivedCondition.Activity(new(activity), new(Required(dto.Outcome)), dto.Unresolved),
+            { Lease: { } lease } => new DerivedCondition.Lease(lease == "held"),
+            _ => Quantified(dto, (quantifier, selector) => new DerivedCondition.Children(new(Required(dto.Child)), quantifier, selector)),
+        };
 
     private static GateRule Gate(GateDto dto) =>
         Quantified(dto, (quantifier, selector) => new GateRule(

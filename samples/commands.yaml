@@ -1,0 +1,113 @@
+# Command catalog: the allowlist of what a workflow `run:` step may execute. Point Commands__Path at this file.
+# - executable: a bare name (no arguments) or {name, args}. Never a shell. Arguments are an ordered list;
+#   {if: input} / {unless: input} / {if: {input, equals}} include a group of arguments conditionally.
+# - inputs: what the workflow supplies via `with:`. A bare pattern is required; {pattern, required: false, default}
+#   makes it optional. A value must match its pattern in full and may not start with '-'.
+# - env: the only variables the child sees. NAME = pass through; NAME: value = literal; NAME: {from: VAR} = remap.
+# - records: activity kind written (clean) when the command succeeds.
+commands:
+  lint:
+    executable:
+      name: dotnet
+      args: [format, --verify-no-changes]
+    working-directory: "{worktree}"
+    timeout: 5m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, DOTNET_ROOT]
+
+  build:
+    executable:
+      name: dotnet
+      args: [build, --nologo, -warnaserror]
+    working-directory: "{worktree}"
+    timeout: 10m
+    records: build
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, DOTNET_ROOT]
+
+  run-tests:
+    executable:
+      name: dotnet
+      args:
+        - test
+        - --nologo
+        - {if: filter, args: [--filter, "{filter}"]}
+    working-directory: "{worktree}"
+    inputs:
+      filter: {pattern: "[A-Za-z0-9_.=&|!~()]{1,200}", required: false}
+    timeout: 15m
+    records: test-run
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - TEMP
+      - TMP
+      - SystemRoot
+      - DOTNET_ROOT
+      - DOTNET_NOLOGO: "1"
+
+  merge-branch:
+    executable:
+      name: git
+      args:
+        - -C
+        - "{repo}"
+        - merge
+        - --no-ff
+        - {if: message, args: [-m, "{message}"]}
+        - {unless: message, args: [--no-edit]}
+        - "{ref}"
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      message: {pattern: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}", required: false}
+    records: merge
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  push:
+    executable:
+      name: git
+      args: [-C, "{repo}", push, "{remote}", HEAD]
+    inputs:
+      remote: {pattern: "(?!-)[A-Za-z0-9][A-Za-z0-9_.-]*", default: origin}
+    records: merge
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - SSH_AUTH_SOCK
+      - GIT_TERMINAL_PROMPT: "0"
+
+  open-pr:
+    executable:
+      name: gh
+      args:
+        - pr
+        - create
+        - --head
+        - "{head}"
+        - --title
+        - "{title}"
+        - --body
+        - "{item.id}"
+        - {if: {input: draft, equals: "yes"}, args: [--draft]}
+    working-directory: "{repo}"
+    inputs:
+      head: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      title: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}"
+      draft: {pattern: "yes|no", default: "no"}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GH_TOKEN: {from: AW_GH_TOKEN}

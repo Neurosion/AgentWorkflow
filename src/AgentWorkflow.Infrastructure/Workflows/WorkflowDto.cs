@@ -73,6 +73,15 @@ internal sealed class TransitionDto
     public List<GuardDto> Guards { get; init; } = [];
 
     public List<EffectDto> Effects { get; init; } = [];
+
+    public List<RunDto> Run { get; init; } = [];
+}
+
+internal sealed class RunDto
+{
+    public string Command { get; init; } = "";
+
+    public Dictionary<string, string> With { get; init; } = [];
 }
 
 internal sealed class EffectDto
@@ -165,6 +174,8 @@ internal sealed class ConditionDto : IQuantified
     public string? Outcome { get; init; }
 
     public bool Unresolved { get; init; }
+
+    public string? Lease { get; init; }
 
     public string? Child { get; init; }
 

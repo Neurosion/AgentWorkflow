@@ -1,6 +1,8 @@
 using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
+using AgentWorkflow.Application.Commands;
+using AgentWorkflow.Application.Worktrees;
 using AgentWorkflow.Application.Enforcement.Claiming;
 using AgentWorkflow.Application.Enforcement.Submitting;
 using AgentWorkflow.Application.Ids;
@@ -26,6 +28,8 @@ public class SubmitTests
     private readonly FakeVault _vault = new();
     private readonly FakeTimeProvider _time = new(Now);
     private IWorkflowRuntime _runtime = Sample();
+    private readonly ICommandCatalog _catalog = Substitute.For<ICommandCatalog>();
+    private readonly ICommandRunner _runner = Substitute.For<ICommandRunner>();
     private int _ops;
 
     private static string Parent(string id) => $"parent: \"[[{id}]]\"";
@@ -47,7 +51,8 @@ public class SubmitTests
             reader, HierarchyOptions.Default, writer,
             new ChildIdReservation(_vault.Allocator(), new IdAllocationOptions { MaxAttempts = 1 }, _time, new Random(1)),
             _runtime, ActorSession(role, actor), _time, ops,
-            new RollupCascade(reader, HierarchyOptions.Default, writer, _runtime, _time, rollups ?? RollupOptions.Default));
+            new RollupCascade(reader, HierarchyOptions.Default, writer, _runtime, _time, rollups ?? RollupOptions.Default),
+            new TransitionCommands(_catalog, _runner, new WorktreeLayout("", "task/{id}", "wt/{id}")));
     }
 
     private Task<Outcome<SubmitView>> Run(string id, string role, string actor, string output = "{}", string? trigger = null, RollupOptions? rollups = null) =>
@@ -406,9 +411,64 @@ public class SubmitTests
         (await Stored("AW-US-1-T2")).State.Value.ShouldBe("done");
     }
 
-    private static IWorkflowRuntime Runtime(string yaml)
+    private const string Submitted = "      - {from: backlog, to: in-review, trigger: submitted, roles: dev}";
+
+    private void WithMergeCommand(string records)
     {
-        var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml));
+        _catalog.Find("check").Returns(new CommandSpec(
+            "check", "dotnet", [new(["test", "{item.id}"], null)], new Dictionary<string, InputSpec>(), null, TimeSpan.FromSeconds(5), 1000, records, []));
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check}]}"), _catalog);
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
+    }
+
+    [Fact]
+    public async Task A_failing_transition_command_rejects_the_submit_and_writes_nothing()
+    {
+        WithMergeCommand("test-run");
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(1, "3 tests failed", false));
+
+        Failed(await Run("AW-US-1-T1", "dev", "dev-1")).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.CommandFailed);
+
+        _vault.Writes.ShouldBeEmpty();
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("backlog");
+    }
+
+    [Fact]
+    public async Task A_passing_transition_command_records_its_activity_with_the_transition()
+    {
+        WithMergeCommand("test-run");
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "all green", false));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1")).State.ShouldBe("in-review");
+
+        var activity = (await Stored("AW-US-1-T1")).Activities.ShouldHaveSingleItem();
+        (activity.Kind, activity.Outcome, activity.Note).ShouldBe((new ActivityKind("test-run"), ActivityOutcome.Clean, "all green"));
+    }
+
+    [Fact]
+    public void A_workflow_naming_an_unconfigured_command_fails_to_load()
+    {
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check}]}");
+
+        WorkflowYaml.Failures(WorkflowYaml.Parse(yaml)).ShouldContain(v => v.Code == ViolationCode.CommandFailed && v.Message.Contains("not configured"));
+    }
+
+    [Fact]
+    public void A_workflow_giving_the_wrong_parameters_fails_to_load()
+    {
+        _catalog.Find("check").Returns(new CommandSpec(
+            "check", "dotnet", [new(["{ref}"], null)], new Dictionary<string, InputSpec> { ["ref"] = new("[a-z]+", true, null) }, null, TimeSpan.FromSeconds(5), 1000, null, []));
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check, with: {other: x}}]}");
+
+        WorkflowYaml.Failures(WorkflowYaml.Parse(yaml, commands: _catalog)).ShouldContain(v => v.Message.Contains("missing [ref]"));
+    }
+
+    private static IWorkflowRuntime Runtime(string yaml, ICommandCatalog? commands = null)
+    {
+        var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml, commands: commands));
         var runtime = Substitute.For<IWorkflowRuntime>();
         runtime.Definition.Returns(loaded.Definition);
         runtime.Policy.Returns(new WorkflowPolicy(loaded.Guards));

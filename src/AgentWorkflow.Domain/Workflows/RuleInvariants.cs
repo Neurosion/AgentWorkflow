@@ -81,6 +81,7 @@ internal sealed class RuleInvariants(
 
         var emitted = type.Stages
             .SelectMany(s => s.Review is { } review ? [.. s.Output.Activities, review.ActivityKind] : s.Output.Activities)
+            .Concat(type.Transitions.SelectMany(t => t.Runs).Select(r => r.Records).OfType<ActivityKind>())
             .ToHashSet();
         foreach (var condition in rule.Conditions)
         {

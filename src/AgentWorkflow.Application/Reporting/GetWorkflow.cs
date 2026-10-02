@@ -92,6 +92,7 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
     private static string Describe(DerivedCondition condition) => condition switch
     {
         DerivedCondition.Activity a => $"activity {a.Kind} is {a.Outcome}{(a.UnresolvedOnly ? " (unresolved)" : "")}",
+        DerivedCondition.Lease l => $"lease {(l.Held ? "held" : "free")}",
         DerivedCondition.Children c => $"{c.Type} children {c.Quantifier} {Text(c.Selector)}",
         _ => throw new InvalidOperationException($"Unknown condition {condition}."),
     };

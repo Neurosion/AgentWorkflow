@@ -1,5 +1,6 @@
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Domain.Workflows;
 
 namespace AgentWorkflow.Application.Reading;
@@ -38,8 +39,14 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
             && await SectionsAsync(parentId, stageDef.ParentProjection, ct) is { } parentSections
                 ? new ParentContextView(parentId.Value, parentSections)
                 : null;
-        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parent));
+        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parent, Feedback(item)));
     }
+
+    private static IReadOnlyList<FeedbackView> Feedback(WorkItem item) =>
+    [
+        .. item.Activities.Where(a => !a.IsResolved && a.Findings.Count > 0).Select(a => new FeedbackView(
+            a.Kind.Value, a.Outcome.Value, a.Actor.Value, a.At, a.Note, [.. a.Findings.Select(f => new FindingView(f.Title, f.Text))])),
+    ];
 
     // Projection order, so the reader sees sections as the definition lists them.
     private async Task<IReadOnlyDictionary<string, string>?> SectionsAsync(

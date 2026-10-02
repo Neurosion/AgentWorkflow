@@ -18,8 +18,8 @@ public class RoleToolsTests
         { "business-analyst", [.. AgentBase, ClaimNext, Submit] },
         { "architect", [.. AgentBase, ClaimNext, Submit] },
         { "qa", [.. AgentBase, ClaimNext, Submit] },
-        { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
-        { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope] },
+        { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope, OpenWorktree] },
+        { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope, OpenWorktree] },
         { "security-reviewer", [.. AgentBase, ClaimNext, Submit] },
         { "human", [.. ToolNames.Read, Submit, AnswerDecision, Assign] },
     };
@@ -48,6 +48,7 @@ public class RoleToolsTests
             tools.Contains(ClaimNext).ShouldBe(stages.Count > 0, role.Value);
             tools.Contains(Submit).ShouldBe(transitions.Any(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer), role.Value);
             tools.Contains(CheckFileScope).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
+            tools.Contains(OpenWorktree).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
             tools.Contains(AnswerDecision).ShouldBe(answers, role.Value);
             tools.Contains(Assign).ShouldBe(answers, role.Value);
             tools.Contains(RaiseFlag).ShouldBe(!answers, role.Value);

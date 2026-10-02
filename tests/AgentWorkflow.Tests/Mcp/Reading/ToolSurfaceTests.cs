@@ -13,7 +13,7 @@ public class ToolSurfaceTests
     private static readonly string[] Registered =
     [
         .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
-        ToolNames.Assign, ToolNames.CheckFileScope,
+        ToolNames.Assign, ToolNames.CheckFileScope, ToolNames.OpenWorktree, ToolNames.GetRoles,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
@@ -48,7 +48,7 @@ public class ToolSurfaceTests
         await using var server = await TestServer.StartAsync("dev");
 
         server.Services.GetServices<McpServerTool>().ShouldAllBe(t =>
-            (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == (ToolNames.Read.Contains(t.ProtocolTool.Name) || t.ProtocolTool.Name == ToolNames.CheckFileScope));
+            (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == (ToolNames.Read.Contains(t.ProtocolTool.Name) || t.ProtocolTool.Name == ToolNames.CheckFileScope || t.ProtocolTool.Name == ToolNames.GetRoles));
     }
 
     // TP-85: rejected by the filter, before any tool code touches the store.

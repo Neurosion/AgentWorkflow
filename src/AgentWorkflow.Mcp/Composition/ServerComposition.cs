@@ -24,6 +24,7 @@ using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
 using AgentWorkflow.Mcp.Tools.Reporting;
 using AgentWorkflow.Mcp.Tools.Scoping;
+using AgentWorkflow.Mcp.Tools.Worktrees;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -77,6 +78,8 @@ public static class ServerComposition
         services.AddChildIdAllocation(config);
         services.AddSubmit(config);
         services.AddFileScope(config);
+        services.AddCommands(config);
+        services.AddWorktrees(config);
 
         // Scoped: all depend, directly or transitively, on the per-call IWorkflowRuntime/IActorContext.
         services.AddScoped<ItemContextLoader>();
@@ -110,6 +113,7 @@ public static class ServerComposition
             .WithTools<SubmitTools>()
             .WithTools<AssignTools>()
             .WithTools<FileScopeTools>()
+            .WithTools<WorktreeTools>()
             .WithRequestFilters(filters => filters
                 // ToolAccess.Listed itself fails closed on a decode throw (empty tool list), so ordering here doesn't need Contained's catch.
                 .AddListToolsFilter(TokenFilters.DecodeForList)

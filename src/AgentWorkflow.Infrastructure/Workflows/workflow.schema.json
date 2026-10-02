@@ -94,9 +94,20 @@
           "additionalProperties": { "type": ["string", "number", "boolean"] }
         },
         "guards": { "type": "array", "items": { "$ref": "#/$defs/guard" } },
-        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } }
+        "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
+        "run": { "type": "array", "items": { "$ref": "#/$defs/run" } }
       },
       "oneOf": [{ "required": ["to"] }, { "required": ["return-to-origin"] }]
+    },
+    "run": {
+      "$comment": "A command from the server's catalog; `with` gives its inputs a template over {item.id} {item.type} {item.state} {actor} {branch} {repo} {worktree} {output.<key>}.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["command"],
+      "properties": {
+        "command": { "$ref": "#/$defs/name" },
+        "with": { "type": "object", "additionalProperties": { "type": "string", "pattern": "\\S" } }
+      }
     },
     "effect": {
       "type": "object",
@@ -189,6 +200,14 @@
             "activity": { "$ref": "#/$defs/name" },
             "outcome": { "$ref": "#/$defs/name" },
             "unresolved": { "type": "boolean" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["lease"],
+          "properties": {
+            "lease": { "enum": ["held", "free"] }
           }
         },
         {

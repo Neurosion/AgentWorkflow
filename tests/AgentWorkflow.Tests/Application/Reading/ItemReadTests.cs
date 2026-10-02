@@ -73,12 +73,13 @@ public class ItemReadTests
             Item("S2-CR1", "code-review", "changes-requested", parent: "S2"),
             Item("S2-SR1", "security-review", "pending", parent: "S2"));
 
-        var derive = new GetDerivedState(Loader, Sample());
+        var derive = new GetDerivedState(Loader, Sample(), TimeProvider.System);
 
         var reviewed = Ok(await derive.RunAsync("S1", Ct));
         reviewed.Id.ShouldBe("S1");
         reviewed.State.ShouldBe("in-review");
         reviewed.Derived.ShouldBe(["reviewed"]);
+        reviewed.Status.ShouldBe("reviewed");
         Ok(await derive.RunAsync("S2", Ct)).Derived.ShouldBe(["needs-revision"]);
     }
 

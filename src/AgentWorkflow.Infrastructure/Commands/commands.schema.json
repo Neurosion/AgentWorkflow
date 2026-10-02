@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentworkflow.local/commands.schema.json",
+  "title": "AgentWorkflow command catalog",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["commands"],
+  "properties": {
+    "commands": {
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/command" }
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "minLength": 1 },
+    "command": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["executable"],
+      "properties": {
+        "executable": {
+          "$comment": "Scalar-or-object: a bare name runs with no arguments.",
+          "oneOf": [
+            { "$ref": "#/$defs/text" },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["name"],
+              "properties": {
+                "name": { "$ref": "#/$defs/text" },
+                "args": { "type": "array", "items": { "$ref": "#/$defs/arg" } }
+              }
+            }
+          ]
+        },
+        "working-directory": { "$ref": "#/$defs/text" },
+        "inputs": {
+          "type": "object",
+          "additionalProperties": {
+            "$comment": "A bare pattern is a required input.",
+            "oneOf": [
+              { "$ref": "#/$defs/text" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["pattern"],
+                "properties": {
+                  "pattern": { "$ref": "#/$defs/text" },
+                  "required": { "type": "boolean" },
+                  "default": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
+        "env": {
+          "$comment": "Bare name = pass the server's variable through; NAME: value = literal; NAME: {from: VAR} = remap.",
+          "type": "array",
+          "items": {
+            "oneOf": [
+              { "$ref": "#/$defs/text" },
+              {
+                "type": "object",
+                "minProperties": 1,
+                "maxProperties": 1,
+                "additionalProperties": {
+                  "oneOf": [
+                    { "type": "string" },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["from"],
+                      "properties": { "from": { "$ref": "#/$defs/text" } }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        "records": { "$ref": "#/$defs/text" },
+        "timeout": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)$" },
+        "max-output": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "arg": {
+      "oneOf": [
+        { "type": "string" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["args"],
+          "properties": {
+            "if": { "$ref": "#/$defs/condition" },
+            "unless": { "$ref": "#/$defs/condition" },
+            "args": { "type": "array", "items": { "type": "string" } }
+          },
+          "oneOf": [{ "required": ["if"] }, { "required": ["unless"] }]
+        }
+      ]
+    },
+    "condition": {
+      "oneOf": [
+        { "$ref": "#/$defs/text" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "equals"],
+          "properties": {
+            "input": { "$ref": "#/$defs/text" },
+            "equals": { "type": "string" }
+          }
+        }
+      ]
+    }
+  }
+}

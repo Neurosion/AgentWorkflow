@@ -57,9 +57,17 @@ public sealed record WorkItemSummary(string Id, string Type, string Title, strin
 
 public sealed record ParentContextView(string Id, IReadOnlyDictionary<string, string> Sections);
 
-public sealed record ContextView(string Id, string Type, string Stage, IReadOnlyDictionary<string, string> Sections, ParentContextView? Parent);
+public sealed record FindingView(string Title, string Text);
 
-public sealed record DerivedStateView(string Id, string State, IReadOnlyList<string> Derived);
+// Unresolved review feedback on the item: what a producer must address after a bounce.
+public sealed record FeedbackView(string Kind, string Outcome, string By, DateTimeOffset At, string? Note, IReadOnlyList<FindingView> Findings);
+
+public sealed record ContextView(
+    string Id, string Type, string Stage, IReadOnlyDictionary<string, string> Sections, ParentContextView? Parent,
+    IReadOnlyList<FeedbackView> Feedback);
+
+// Status = first matching derived rule in definition order: the single display label. Stored State is unchanged.
+public sealed record DerivedStateView(string Id, string State, string? Status, IReadOnlyList<string> Derived);
 
 public sealed record PermittedActionsView(string Id, string State, string Role, IReadOnlyList<string> Triggers);
 
