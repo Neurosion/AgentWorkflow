@@ -278,6 +278,7 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
 |---|---|---|
 | `sections-present` | section names | Item has non-empty sections (judged before output). |
 | `fields-present` | output field names | Output carries the fields. |
+| `no-unresolved` | activity kinds (none = any kind) | Item has no open activity of those kinds; one violation per open record, targeting its ref or kind. Evaluated on submit; not yet in claim readiness. |
 | `output-schema` | one schema path | Output validates against it. A stage's `output-schema` is added automatically to its role's non-abandon transitions out of that state. |
 
 ### How to
@@ -300,6 +301,20 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - `var` roots: `item`, `target`, `parent`, `children`, `siblings` (each `{id, type, status, assignee, priority, parent}`), `output`. E.g. `{priority: {if: [{"==": [{var: output.outcome}, findings]}, 1, {var: target.priority}]}}`.
   - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
   - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
+
+- **Leave a record on related items**: an effect may `record` an activity instead of (or with) `set`. Target `related` follows one relation of the firing item (`relation:` required, and only valid with `related`). The record's `ref` is the firing item's id; a re-fire adds nothing while an open record of that kind and ref stands. Written in the same operation as the transition.
+
+  ```yaml
+  - {from: backlog, to: in-review, trigger: submitted, roles: dev,
+     effects: [{target: related, relation: blocks,
+                record: {kind: dev-note, outcome: upstream-submitted, note: optional}}]}
+  ```
+
+- **Require a submit to name each record it resolves**: stage `output.resolves` entries are a kind, `{kind, cite: each}`, or a list of either. Bare kind = resolve every open record of it. `cite: each` = submit must carry `resolved: [<ref>...]` naming every open record of that kind, else refused.
+
+  ```yaml
+  output: {resolves: [review-pass, {kind: dev-note, cite: each}]}
+  ```
 
 - **Run a command on a transition**: `run: [{command: <name>, with: {<input>: <template>}}]`. Commands live in the catalog YAML (`Commands:Path`), not the workflow. Unknown command, missing required input or unknown input fails load.
 
