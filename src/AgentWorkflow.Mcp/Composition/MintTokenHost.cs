@@ -28,7 +28,8 @@ public static class MintTokenHost
 
     public static string Mint(IHost host, string workflowId, string? role, string? actor)
     {
-        var secret = host.Services.GetRequiredService<IOptions<TokenOptions>>().Value.TokenSecret;
+        var options = host.Services.GetRequiredService<IOptions<TokenOptions>>().Value;
+        var secret = options.TokenSecret;
         var credentials = new SigningCredentials(new SymmetricSecurityKey(Encoding.UTF8.GetBytes(secret)), SecurityAlgorithms.HmacSha256);
         var claims = new Dictionary<string, object> { ["workflowId"] = workflowId };
         if (role is not null)
@@ -41,6 +42,6 @@ public static class MintTokenHost
             claims["actor"] = actor;
         }
 
-        return Handler.CreateToken(new SecurityTokenDescriptor { Claims = claims, SigningCredentials = credentials });
+        return Handler.CreateToken(new SecurityTokenDescriptor { Claims = claims, SigningCredentials = credentials, Expires = DateTime.UtcNow + options.Lifetime });
     }
 }

@@ -10,8 +10,13 @@ public sealed class TokenOptionsValidator : IValidateOptions<TokenOptions>
     public ValidateOptionsResult Validate(string? name, TokenOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
-        return options.TokenSecret.Length >= MinSecretLength
+        if (options.TokenSecret.Length < MinSecretLength)
+        {
+            return ValidateOptionsResult.Fail($"TokenSecret must be at least {MinSecretLength} characters.");
+        }
+
+        return options.Lifetime > TimeSpan.Zero
             ? ValidateOptionsResult.Success
-            : ValidateOptionsResult.Fail($"TokenSecret must be at least {MinSecretLength} characters.");
+            : ValidateOptionsResult.Fail("Lifetime must be positive.");
     }
 }

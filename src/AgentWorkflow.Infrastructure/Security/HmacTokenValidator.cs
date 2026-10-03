@@ -5,7 +5,7 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace AgentWorkflow.Infrastructure.Security;
 
-// HMAC-signed, no expiry: minted once per persona at setup time, not re-issued per call (see design doc).
+// HMAC-signed and expiring: an orchestrator mints one per persona for a working session, not per call (see design doc).
 public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenValidator
 {
     private static readonly JsonWebTokenHandler Handler = new();
@@ -25,8 +25,8 @@ public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenV
         {
             ValidateIssuer = false,
             ValidateAudience = false,
-            ValidateLifetime = false,
-            RequireExpirationTime = false,
+            ValidateLifetime = true,
+            RequireExpirationTime = true,
             IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.Value.TokenSecret)),
         };
 
