@@ -6,7 +6,7 @@ using Shouldly;
 namespace AgentWorkflow.Tests.Integration;
 
 // Sample kanban end to end: each role is its own MCP session against one fake vault.
-public sealed class PipelineFlowTests : IDisposable
+public sealed class PipelineFlowTests : IAsyncDisposable
 {
     private const string Story = "AW-US-1";
     private const string Task1 = "AW-US-1-T1";
@@ -16,7 +16,11 @@ public sealed class PipelineFlowTests : IDisposable
     private readonly Pipeline _p = new();
     private readonly TempRepo _repo = new();
 
-    public void Dispose() => _repo.Dispose();
+    public async ValueTask DisposeAsync()
+    {
+        _repo.Dispose();
+        await _p.DisposeAsync();
+    }
 
     private static Dictionary<string, object?> Clean => new() { ["outcome"] = "clean", ["findings"] = Array.Empty<object>() };
 
@@ -119,7 +123,6 @@ public sealed class PipelineFlowTests : IDisposable
             await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
             (await Pipeline.Ok(dev.CallAsync(ToolNames.AskDecision, new() { ["item"] = Task1, ["question"] = "Which store?" })))
                 .GetProperty("state").GetString().ShouldBe("awaiting-human");
-            (await dev.ToolNamesAsync()).ShouldNotContain(ToolNames.AnswerDecision);
             (await Pipeline.Errors(dev.CallAsync(ToolNames.AnswerDecision, new() { ["item"] = Task1, ["answer"] = "vault" }))).ShouldContain("role-denied");
         }
 

@@ -1,38 +1,32 @@
 using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Domain.WorkItems;
-using AgentWorkflow.Mcp.Cli;
-using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Tests.Mcp.Reading;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
+using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
 
 namespace AgentWorkflow.Tests.Integration;
 
-// One fake vault shared by every role's MCP session and the hook verb, all on the production composition.
-internal sealed class Pipeline
+// One fake vault shared by every role's server process and the hook process: each is the built executable, driven over stdio.
+internal sealed class Pipeline : IAsyncDisposable
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
-    private readonly Dictionary<string, string?> _config;
+    private readonly string _workflowPath;
+    private LoopbackVault? _loopback;
+    private McpClient? _server;
 
-    public Pipeline(string? workflowPath = null)
-    {
-        _config = TestServer.Config();
-        if (workflowPath is not null)
-        {
-            _config["Workflows:default:Path"] = workflowPath;
-        }
-    }
+    public Pipeline(string? workflowPath = null) => _workflowPath = workflowPath ?? WorkflowYaml.SamplePath;
 
     public FakeVault Vault { get; } = new();
 
-    public Task<TestServer> Session(string role, string actor) =>
-        TestServer.StartAsync(role, actor, replace: s => s.AddSingleton(new HttpClient(Vault.Handler)), config: _config);
+    private Dictionary<string, string?> Environment => RealServer.ChildEnvironment(_loopback ??= new LoopbackVault(Vault), _workflowPath);
+
+    public async Task<RealSession> Session(string role, string actor) =>
+        RealSession.For(_server ??= await RealSession.ConnectAsync(Environment), role, actor);
 
     // One call in a short-lived session: each stage in the flow is a separate agent.
     public async Task<JsonElement> As(string role, string actor, string tool, Dictionary<string, object?> args)
@@ -59,10 +53,31 @@ internal sealed class Pipeline
 
     public async Task<(int Code, string Stderr)> Hook(string actor, string cwd, string filePath)
     {
-        using var err = new StringWriter();
+        var info = new System.Diagnostics.ProcessStartInfo(RealServer.Dotnet)
+        {
+            RedirectStandardInput = true,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            WorkingDirectory = AppContext.BaseDirectory,
+        };
+        foreach (var arg in new[] { Path.Combine(AppContext.BaseDirectory, "AgentWorkflow.Mcp.dll"), "hook", "pre-tool-use", "--role", "dev", "--actor", actor })
+        {
+            info.ArgumentList.Add(arg);
+        }
+
+        foreach (var (key, value) in Environment)
+        {
+            info.Environment[key] = value;
+        }
+
+        using var process = System.Diagnostics.Process.Start(info)!;
         var stdin = JsonSerializer.Serialize(new { cwd, hook_event_name = "PreToolUse", tool_name = "Edit", tool_input = new { file_path = filePath } });
-        var code = await HookCommand.RunAsync(() => HookHost(actor), new StringReader(stdin), err, Ct);
-        return (code, err.ToString());
+        await process.StandardInput.WriteAsync(stdin);
+        process.StandardInput.Close();
+        var stderr = process.StandardError.ReadToEndAsync(Ct);
+        await process.StandardOutput.ReadToEndAsync(Ct);
+        await process.WaitForExitAsync(Ct);
+        return (process.ExitCode, await stderr);
     }
 
     public static async Task<JsonElement> Ok(Task<CallToolResult> call)
@@ -79,13 +94,16 @@ internal sealed class Pipeline
         return [.. TestServer.Json(result).GetProperty("violations").EnumerateArray().Select(v => v.GetProperty("code").GetString()!)];
     }
 
-    private IHost HookHost(string actor)
+    public async ValueTask DisposeAsync()
     {
-        var builder = Host.CreateEmptyApplicationBuilder(new HostApplicationBuilderSettings());
-        builder.Configuration.AddInMemoryCollection(TestServer.Config())
-            .AddCommandLine(HookCommand.Options(["hook", "pre-tool-use", "--role", "dev", "--actor", actor]));
-        builder.AddAgentWorkflowServer();
-        builder.Services.AddSingleton(new HttpClient(Vault.Handler));
-        return builder.Build();
+        if (_server is not null)
+        {
+            await _server.DisposeAsync();
+        }
+
+        if (_loopback is not null)
+        {
+            await _loopback.DisposeAsync();
+        }
     }
 }

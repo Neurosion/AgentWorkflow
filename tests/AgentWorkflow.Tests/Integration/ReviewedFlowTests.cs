@@ -6,7 +6,7 @@ using Shouldly;
 namespace AgentWorkflow.Tests.Integration;
 
 // kanban.reviewed: a spec review bounces the story back to its producer, who must be able to read why.
-public sealed class ReviewedFlowTests
+public sealed class ReviewedFlowTests : IAsyncDisposable
 {
     private const string Story = "AW-US-1";
     private const string FindingText = "Failure path has no acceptance criterion.";
@@ -19,6 +19,8 @@ public sealed class ReviewedFlowTests
         ["use-cases"] = "Claim, submit, review.",
         ["acceptance-criteria"] = "The story reaches done.",
     };
+
+    public ValueTask DisposeAsync() => _p.DisposeAsync();
 
     [Fact]
     public async Task Definition_review_approves_forward_and_findings_bounce_to_the_business_analyst_with_readable_findings()
