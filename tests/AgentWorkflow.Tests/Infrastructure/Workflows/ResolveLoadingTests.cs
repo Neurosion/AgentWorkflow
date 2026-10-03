@@ -8,9 +8,9 @@ namespace AgentWorkflow.Tests.Infrastructure.Workflows;
 public class ResolveLoadingTests
 {
     private static IReadOnlyList<ResolveRule> Resolves(string resolves) =>
-        Loaded(Parse(Mutate(Minimal, "- {state: open, role: dev}", $"- {{state: open, role: dev, output: {{resolves: {resolves}}}}}")))
+        Loaded(Parse(Mutate(Minimal, "finish: {roles: dev, to: done}", $"finish: {{roles: dev, to: done, output: {{resolves: {resolves}}}}}")))
             .Definition.TypeOf(new ItemTypeName("story")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
-            .StageAt(new StateName("open"))!.Output.Resolves;
+            .Transitions.Single(t => t.Trigger == new TriggerName("finish")).Output.Resolves;
 
     [Fact]
     public void A_bare_kind_resolves_in_bulk() =>

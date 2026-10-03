@@ -11,8 +11,8 @@ namespace AgentWorkflow.Tests.Infrastructure.Workflows;
 
 public class EffectLoadingTests
 {
-    private const string MinimalFinish = "- {from: open, to: done, trigger: finish, roles: dev}";
-    private const string PriorityPath = "types.story.transitions[0].effects[0].set.priority";
+    private const string MinimalFinish = "finish: {roles: dev, to: done}";
+    private const string PriorityPath = "types.story.states.open.actions.finish.effects[0].set.priority";
 
     // Re-review `all` (F-55 as an F-56 effect): a reopened review sends every passed sibling review back to pending.
     public static string ReReviewAll { get; } = Mutate(
@@ -27,7 +27,7 @@ public class EffectLoadingTests
         "      passed:\n        kind: terminal\n        satisfies-dependencies: true\n        actions:\n          rereview: {roles: system, to: pending}");
 
     private static string SelfPriority(string rule) =>
-        Mutate(Minimal, MinimalFinish, $"- {{from: open, to: done, trigger: finish, roles: dev, effects: [{{target: self, set: {{priority: {rule}}}}}]}}");
+        Mutate(Minimal, MinimalFinish, $"finish: {{roles: dev, to: done, effects: [{{target: self, set: {{priority: {rule}}}}}]}}");
 
     private static IValueExpression Expression(string rule) =>
         Loaded(Parse(SelfPriority(rule))).Definition.TypeOf(new ItemTypeName("story"))
@@ -52,7 +52,7 @@ public class EffectLoadingTests
     }
 
     private static string Finish(string effect) =>
-        Mutate(Minimal, MinimalFinish, $"- {{from: open, to: done, trigger: finish, roles: dev, effects: [{effect}]}}");
+        Mutate(Minimal, MinimalFinish, $"finish: {{roles: dev, to: done, effects: [{effect}]}}");
 
     private static EffectDefinition LoadedEffect(string effect) =>
         Loaded(Parse(Finish(effect))).Definition.TypeOf(new ItemTypeName("story")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value

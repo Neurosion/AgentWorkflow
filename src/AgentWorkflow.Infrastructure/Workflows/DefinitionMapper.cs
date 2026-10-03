@@ -75,7 +75,9 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
 
         if (dto.Compiled)
         {
-            var checks = dto.OutputSchema is { } schema ? [.. declared, new GuardRef(OutputSchemaGuard.GuardName, [schema])] : declared;
+            var checks = dto.OutputSchema is { } schema && !declared.Any(g => g.Name == OutputSchemaGuard.GuardName)
+                ? [.. declared, new GuardRef(OutputSchemaGuard.GuardName, [schema])]
+                : declared;
             return dto.From.Select(from => new TransitionDefinition(new(from), target, new(dto.Trigger), roles, when, checks)
             {
                 Effects = effects,

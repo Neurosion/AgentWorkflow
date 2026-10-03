@@ -21,28 +21,30 @@ internal static class WorkflowYaml
 
     public static WorkflowDefinition Definition => Sample.Definition;
 
-    // One staged type with a park plus the flag type: the smallest definition that loads.
+    // One claimed type plus the flag type: the smallest definition that loads.
     public const string Minimal = """
         id: mini
         flag-type: flag
+        roles: [dev, human]
+        actions:
+          claim: {lease: true}
         types:
           story:
             initial: open
             states:
-              - open
-              - {name: done, kind: terminal, satisfies-dependencies: true}
-              - {name: parked, kind: park}
-            transitions:
-              - {from: open, to: done, trigger: finish, roles: dev}
-              - {from: parked, return-to-origin: true, trigger: answer, roles: human}
-            stages:
-              - {state: open, role: dev}
+              open:
+                actions:
+                  claim: {roles: dev}
+                  finish: {roles: dev, to: done}
+              done: {kind: terminal, satisfies-dependencies: true}
           flag:
             id-suffix: F
             initial: open
-            states: [open, {name: closed, kind: terminal}]
-            transitions:
-              - {from: open, to: closed, trigger: close, roles: human}
+            states:
+              open:
+                actions:
+                  close: {roles: human, to: closed}
+              closed: {kind: terminal}
         children:
           - {parent: "*", child: flag}
         """;

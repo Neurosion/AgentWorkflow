@@ -16,10 +16,10 @@ public class DefinitionSchemaTests
 
     // TP-51
     [Theory]
-    [InlineData("    initial: open\n    states:\n      - open\n      - {name: done", "    bogus: 1\n    initial: open\n    states:\n      - open\n      - {name: done", "types.story.bogus", "unknown key")]
-    [InlineData("    initial: open\n    states:\n      - open\n      - {name: done", "    states:\n      - open\n      - {name: done", "types.story", "initial")]
+    [InlineData("  story:\n    initial: open", "  story:\n    bogus: 1\n    initial: open", "types.story.bogus", "unknown key")]
+    [InlineData("  story:\n    initial: open\n", "  story:\n", "types.story", "initial")]
     [InlineData("id: mini", "id: [mini]", "id", "string")]
-    [InlineData("{name: done, kind: terminal, satisfies-dependencies: true}", "{name: done, kind: terminal, satisfies-dependencies: maybe}", "types.story.states[1].satisfies-dependencies", "boolean")]
+    [InlineData("done: {kind: terminal, satisfies-dependencies: true}", "done: {kind: terminal, satisfies-dependencies: maybe}", "types.story.states.done.satisfies-dependencies", "boolean")]
     public void Schema_violation_fails_load_naming_the_yaml_path(string from, string to, string path, string message)
     {
         var violations = Failures(Parse(Mutate(Minimal, from, to)));
@@ -35,9 +35,9 @@ public class DefinitionSchemaTests
     [Fact]
     public void Several_schema_violations_are_reported_together()
     {
-        var yaml = Mutate(Mutate(Minimal, "id: mini", "id: [mini]"), "trigger: finish", "trigger: finish, colour: red");
+        var yaml = Mutate(Mutate(Minimal, "id: mini", "id: [mini]"), "finish: {roles: dev, to: done}", "finish: {roles: dev, to: done, colour: red}");
 
-        Failures(Parse(yaml)).Select(v => v.Target).ShouldBe(["id", "types.story.transitions[0].colour"], ignoreOrder: true);
+        Failures(Parse(yaml)).Select(v => v.Target).ShouldBe(["id", "types.story.states.open.actions.finish.colour"], ignoreOrder: true);
     }
 
     // TP-57
@@ -105,10 +105,10 @@ public class DefinitionSchemaTests
     {
         TypeOf("story").Claims.ShouldAllBe(c => c.Lease!.Duration == TimeSpan.FromHours(1));
 
-        var yaml = Mutate(Minimal, "{state: open, role: dev}", "{state: open, role: dev, lease: PT45M}");
-        var stage = Loaded(Parse(yaml)).Definition.Types[0].Stages.ShouldHaveSingleItem();
+        var yaml = Mutate(Minimal, "claim: {roles: dev}", "claim: {roles: dev, lease: PT45M}");
+        var claim = Loaded(Parse(yaml)).Definition.Types[0].Claims.ShouldHaveSingleItem();
 
-        stage.LeaseDuration.ShouldBe(TimeSpan.FromMinutes(45));
+        claim.Lease!.Duration.ShouldBe(TimeSpan.FromMinutes(45));
     }
 
     // The schema's closed sets are the Domain's; drift would let a value pass one and fail the other.

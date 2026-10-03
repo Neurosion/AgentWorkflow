@@ -1,4 +1,4 @@
-# kanban.reviewed.workflow.yaml with the server doing the mechanical work through `run:`.
+# kanban.reviewed.workflow.yaml with the server doing the mechanical work through `before:`.
 # Needs Commands:Path = samples/commands.yaml and Worktree:RepoRoot; docs/command-examples.md
 # shows each piece on its own.
 #   task   backlog -> in-review   lint, then tests, in the task's worktree; a failure rejects the submit
@@ -9,111 +9,123 @@ id: Kanban (Commands)
 flag-type: flag
 finding-type: finding
 
+roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, human]
+role-sets:
+  reviewers: [code-reviewer, security-reviewer, architect, human]
+
+actions:
+  claim: {lease: true}
+  ask:
+    roles: claimers
+    to: awaiting-decision
+    keep-lease: true
+    output: {children: [decision]}
+  resume: {roles: system, to: origin, keep-lease: true}
+  obsoleted: {roles: everyone, to: obsolete}
+
 types:
 
-  # ---------------------------------------------------------------------------------------------
   # story:  backlog -> definition-review -> defined -> design-review -> architected
   #         -> plan-review -> test-planned -> in-progress -> in-review -> merging -> done
-  # ---------------------------------------------------------------------------------------------
   story:
     initial: backlog
     states:
-      - backlog             # BA writes the definition
-      - definition-review   # spec-reviewer checks it
-      - defined             # architect designs
-      - design-review       # spec-reviewer checks the design
-      - architected         # QA writes the test plan
-      - plan-review         # spec-reviewer checks the plan
-      - test-planned        # dev starts
-      - in-progress
-      - in-review
-      - merging             # dev lands the change; done requires the merge record
-      - {name: done, kind: terminal, satisfies-dependencies: true}
-      - {name: obsolete, kind: terminal}
-      - {name: cancelled, kind: terminal}
-      - {name: awaiting-human, kind: park}
-
-    transitions:
-      # Producer hands off for review.
-      - {from: backlog,      to: definition-review, trigger: drafted, roles: business-analyst}
-      - {from: defined,      to: design-review,     trigger: drafted, roles: architect,
-         guards: [{name: sections-present, args: Description}]}
-      - {from: architected,  to: plan-review,       trigger: drafted, roles: qa}
-
-      # Reviewer approves forward, or bounces back to the producer.
-      - {from: definition-review, to: defined,      trigger: approved,          roles: spec-reviewer, when: {outcome: clean}}
-      - {from: definition-review, to: backlog,      trigger: changes-requested, roles: spec-reviewer, when: {outcome: findings}}
-      - {from: design-review,     to: architected,  trigger: approved,          roles: spec-reviewer, when: {outcome: clean}}
-      - {from: design-review,     to: defined,      trigger: changes-requested, roles: spec-reviewer, when: {outcome: findings}}
-      - {from: plan-review,       to: test-planned, trigger: approved,          roles: spec-reviewer, when: {outcome: clean}}
-      - {from: plan-review,       to: architected,  trigger: changes-requested, roles: spec-reviewer, when: {outcome: findings}}
-
-      # Build and final review, as in the basic sample.
-      - {from: test-planned, to: in-progress, trigger: started,        roles: dev}
-      - {from: in-progress,  to: in-review,   trigger: tasks-complete, roles: system}
-      - {from: in-review,    to: merging,     trigger: approved,       roles: human}
-      # Research, spike or docs-only story: nothing to land. Human-only, so an agent can't skip the merge.
-      - {from: in-review,    to: done,        trigger: closed-no-change, roles: human}
-      - {from: merging,      to: done,        trigger: landed,         roles: dev,
-         run: [{command: push, with: {remote: origin}}]}
-
-      # Abandon and park.
-      - {from: [backlog, definition-review, defined, design-review, architected, plan-review,
-                test-planned, in-progress, in-review, merging],
-         to: obsolete, trigger: obsoleted,
-         roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, human]}
-      - {from: [backlog, definition-review, defined, design-review, architected, plan-review,
-                test-planned, in-progress, in-review, merging],
-         to: cancelled, trigger: cancelled, roles: human}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-
-    stages:
+      all:
+        actions:
+          obsoleted:
+          cancelled: {roles: human, to: cancelled}
       # Producers. Each resolves the review findings left by its reviewer on a bounce.
-      - state: backlog
-        role: business-analyst
-        output-schema: schemas/story-backlog.json
-        output:
-          resolves: review-pass
-          sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}
-      - state: defined
-        role: architect
-        projection: [Description, Use Cases, Acceptance Criteria]
-        output-schema: schemas/story-defined.json
-        output:
-          resolves: review-pass
-          sections: {technical-direction: Technical Direction}
-          relations: [depends-on, blocks]
-          children: [task, code-review, security-review]
-      - state: architected
-        role: qa
-        projection: [Use Cases, Acceptance Criteria, Technical Direction]
-        output-schema: schemas/story-architected.json
-        output:
-          resolves: review-pass
-          sections: {test-plan: Test Plan}
-
+      backlog:
+        actions:
+          claim: {roles: business-analyst}
+          ask: {roles: business-analyst}
+          drafted:
+            roles: business-analyst
+            to: definition-review
+            output:
+              schema: schemas/story-backlog.json
+              resolves: review-pass
+              sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}
+      defined:
+        context: {sections: [Description, Use Cases, Acceptance Criteria]}
+        actions:
+          claim: {roles: architect}
+          ask: {roles: architect}
+          drafted:
+            roles: architect
+            to: design-review
+            guards: {sections-present: Description}
+            output:
+              schema: schemas/story-defined.json
+              resolves: review-pass
+              sections: {technical-direction: Technical Direction}
+              relations: [depends-on, blocks]
+              children: [task, code-review, security-review]
+      architected:
+        context: {sections: [Use Cases, Acceptance Criteria, Technical Direction]}
+        actions:
+          claim: {roles: qa}
+          ask: {roles: qa}
+          drafted:
+            roles: qa
+            to: plan-review
+            output:
+              schema: schemas/story-architected.json
+              resolves: review-pass
+              sections: {test-plan: Test Plan}
       # Reviews. One role, one lens per state; findings stay on the story as activity records.
-      - state: definition-review
-        role: spec-reviewer
-        projection: [Description, Use Cases, Acceptance Criteria]
-        output-schema: schemas/spec-review.json
-        review: {feedback: activity-records}
-      - state: design-review
-        role: spec-reviewer
-        projection: [Description, Use Cases, Acceptance Criteria, Technical Direction]
-        output-schema: schemas/spec-review.json
-        review: {feedback: activity-records}
-      - state: plan-review
-        role: spec-reviewer
-        projection: [Use Cases, Acceptance Criteria, Technical Direction, Test Plan]
-        output-schema: schemas/spec-review.json
-        review: {feedback: activity-records}
-
+      definition-review:
+        context: {sections: [Description, Use Cases, Acceptance Criteria]}
+        output: {schema: schemas/spec-review.json, feedback: activity-records}
+        actions:
+          claim: {roles: spec-reviewer}
+          ask: {roles: spec-reviewer}
+          approved: {roles: spec-reviewer, to: defined, when: {outcome: clean}}
+          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}}
+      design-review:
+        context: {sections: [Description, Use Cases, Acceptance Criteria, Technical Direction]}
+        output: {schema: schemas/spec-review.json, feedback: activity-records}
+        actions:
+          claim: {roles: spec-reviewer}
+          ask: {roles: spec-reviewer}
+          approved: {roles: spec-reviewer, to: architected, when: {outcome: clean}}
+          changes-requested: {roles: spec-reviewer, to: defined, when: {outcome: findings}}
+      plan-review:
+        context: {sections: [Use Cases, Acceptance Criteria, Technical Direction, Test Plan]}
+        output: {schema: schemas/spec-review.json, feedback: activity-records}
+        actions:
+          claim: {roles: spec-reviewer}
+          ask: {roles: spec-reviewer}
+          approved: {roles: spec-reviewer, to: test-planned, when: {outcome: clean}}
+          changes-requested: {roles: spec-reviewer, to: architected, when: {outcome: findings}}
+      test-planned:
+        actions:
+          started: {roles: dev, to: in-progress}
+      in-progress:
+        actions:
+          tasks-complete: {roles: system, to: in-review}
+      in-review:
+        actions:
+          approved: {roles: human, to: merging}
+          # Research, spike or docs-only story: nothing to land. Human-only, so an agent cannot skip the merge.
+          closed-no-change: {roles: human, to: done}
       # Landing: the merge record is what makes the story done.
-      - {state: merging, role: dev}
+      merging:
+        actions:
+          claim: {roles: dev}
+          ask: {roles: dev}
+          landed:
+            roles: dev
+            to: done
+            before: [{command: push, with: {remote: origin}}]
+      awaiting-decision:
+        actions:
+          resume:
+      done: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+      cancelled: {kind: terminal}
 
     # Display label = first rule that holds, top to bottom; stored state stays the lifecycle.
-    # No label: show the state (parked, backlog, definition stages).
     derived:
       - {name: blocked, when: [{child: flag, any-in: open}]}
       - {name: needs-revision, when: [{child: code-review, any-in: changes-requested}]}
@@ -129,87 +141,100 @@ types:
       - {name: ready-to-merge, state: merging, when: [{lease: free}]}
       - {name: landed, when: [{activity: merge, outcome: clean}]}
 
-  # ---------------------------------------------------------------------------------------------
   # spike:  backlog -> in-review -> done          (research or investigation: nothing to land)
   # A human files the question as the Description; the architect answers; the spec-reviewer checks it.
-  # ---------------------------------------------------------------------------------------------
   spike:
     initial: backlog
     states:
-      - backlog       # architect investigates and writes the Answer
-      - in-review     # spec-reviewer checks the Answer against the question
-      - {name: done, kind: terminal, satisfies-dependencies: true}
-      - {name: obsolete, kind: terminal}
-      - {name: cancelled, kind: terminal}
-      - {name: awaiting-human, kind: park}
-    transitions:
-      - {from: backlog,   to: in-review, trigger: drafted,           roles: architect,
-         guards: [{name: sections-present, args: Description}]}
-      - {from: in-review, to: done,      trigger: approved,          roles: spec-reviewer, when: {outcome: clean}}
-      - {from: in-review, to: backlog,   trigger: changes-requested, roles: spec-reviewer, when: {outcome: findings}}
-      - {from: [backlog, in-review], to: obsolete, trigger: obsoleted,
-         roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, human]}
-      - {from: [backlog, in-review], to: cancelled, trigger: cancelled, roles: human}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-    stages:
-      - state: backlog
-        role: architect
-        projection: [Description]
-        output-schema: schemas/spike-backlog.json
-        output:
-          resolves: review-pass
-          sections: {answer: Answer}
-      - state: in-review
-        role: spec-reviewer
-        projection: [Description, Answer]
-        output-schema: schemas/spec-review.json
-        review: {feedback: activity-records}
+      all:
+        actions:
+          obsoleted:
+          cancelled: {roles: human, to: cancelled}
+      backlog:
+        context: {sections: [Description]}
+        actions:
+          claim: {roles: architect}
+          ask: {roles: architect}
+          drafted:
+            roles: architect
+            to: in-review
+            guards: {sections-present: Description}
+            output:
+              schema: schemas/spike-backlog.json
+              resolves: review-pass
+              sections: {answer: Answer}
+      in-review:
+        context: {sections: [Description, Answer]}
+        output: {schema: schemas/spec-review.json, feedback: activity-records}
+        actions:
+          claim: {roles: spec-reviewer}
+          ask: {roles: spec-reviewer}
+          approved: {roles: spec-reviewer, to: done, when: {outcome: clean}}
+          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+      cancelled: {kind: terminal}
 
   task:
     id-suffix: T
     file-scope: true
     initial: backlog
     states:
-      - backlog
-      - {name: in-review, satisfies-siblings: true}
-      - {name: done, kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
-      - {name: obsolete, kind: terminal}
-      - {name: awaiting-human, kind: park}
-    transitions:
-      - {from: backlog, to: in-review, trigger: submitted, roles: dev,
-         run: [{command: lint}, {command: run-tests}]}
-      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,
-         when: {outcome: clean},
-         run: [{command: merge-branch, with: {ref: "{branch}"}}]}
-      - {from: in-review, to: backlog, trigger: changes-requested, roles: code-reviewer,
-         when: {outcome: findings}}
-      - {from: [backlog, in-review], to: obsolete, trigger: obsoleted,
-         roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, human]}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-    stages:
-      - {state: backlog, role: dev, parent-states: in-progress,
-         parent-projection: [Technical Direction, Test Plan],
-         output-schema: schemas/task-backlog.json,
-         output: {resolves: review-pass, sections: {commit: Commit}}}
-      - {state: in-review, role: code-reviewer,
-         output-schema: schemas/task-in-review.json,
-         review: {feedback: activity-records}}
+      all:
+        actions:
+          obsoleted:
+      backlog:
+        context: {parent: [Technical Direction, Test Plan]}
+        actions:
+          claim: {roles: dev, guards: {parent-in: in-progress}}
+          ask: {roles: dev}
+          submitted:
+            roles: dev
+            to: in-review
+            before: [lint, run-tests]
+            output:
+              schema: schemas/task-backlog.json
+              resolves: review-pass
+              sections: {commit: Commit}
+      in-review:
+        satisfies-siblings: true
+        output:
+          schema: schemas/task-in-review.json
+          feedback: activity-records
+        actions:
+          claim: {roles: code-reviewer}
+          ask: {roles: code-reviewer}
+          approved:
+            roles: code-reviewer
+            to: done
+            when: {outcome: clean}
+            before: [{command: merge-branch, with: {ref: "{branch}"}}]
+          changes-requested: {roles: code-reviewer, to: backlog, when: {outcome: findings}}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+      obsolete: {kind: terminal}
 
   # Verification is the owning review's re-review, so a fix is terminal.
   finding:
     id-suffix: R
     initial: open
     states:
-      - open
-      - {name: fixed, kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
-      - {name: wont-fix, kind: terminal}
-      - {name: awaiting-human, kind: park}
-    transitions:
-      - {from: open, to: fixed, trigger: fixed, roles: dev}
-      - {from: open, to: wont-fix, trigger: wont-fix, roles: human}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-    stages:
-      - {state: open, role: dev}
+      open:
+        actions:
+          claim: {roles: dev}
+          ask: {roles: dev}
+          fixed: {roles: dev, to: fixed}
+          wont-fix: {roles: human, to: wont-fix}
+      awaiting-decision:
+        actions:
+          resume:
+      fixed: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+      wont-fix: {kind: terminal}
 
   # Review types: one per reviewer role; bodies identical except id-suffix and reviewer
   # (the reader rejects YAML aliases). A review with findings reopens once they are all
@@ -218,66 +243,85 @@ types:
     id-suffix: CR
     initial: pending
     states:
-      - pending
-      - changes-requested
-      - {name: passed, kind: terminal, satisfies-dependencies: true}
-      - {name: obsolete, kind: terminal}
-      - {name: awaiting-human, kind: park}
-    transitions:
-      - {from: pending, to: passed, trigger: approved, roles: code-reviewer,
-         when: {outcome: clean}}
-      - {from: pending, to: changes-requested, trigger: changes-requested, roles: code-reviewer,
-         when: {outcome: findings}}
-      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}
-      - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
-         roles: [code-reviewer, security-reviewer, architect, human]}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-    stages:
-      - {state: pending, role: code-reviewer, parent-states: in-review,
-         parent-projection: Acceptance Criteria,
-         output-schema: schemas/review-pending.json,
-         review: {feedback: child-items}}
+      all:
+        actions:
+          obsoleted: {roles: reviewers}
+      pending:
+        context: {parent: Acceptance Criteria}
+        output:
+          schema: schemas/review-pending.json
+          feedback: child-items
+        actions:
+          claim: {roles: code-reviewer, guards: {parent-in: in-review}}
+          ask: {roles: code-reviewer}
+          approved: {roles: code-reviewer, to: passed, when: {outcome: clean}}
+          changes-requested: {roles: code-reviewer, to: changes-requested, when: {outcome: findings}}
+      changes-requested:
+        actions:
+          findings-resolved: {roles: system, to: pending}
+      awaiting-decision:
+        actions:
+          resume:
+      passed: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
 
   security-review:
     id-suffix: SR
     initial: pending
     states:
-      - pending
-      - changes-requested
-      - {name: passed, kind: terminal, satisfies-dependencies: true}
-      - {name: obsolete, kind: terminal}
-      - {name: awaiting-human, kind: park}
-    transitions:
-      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,
-         when: {outcome: clean}}
-      - {from: pending, to: changes-requested, trigger: changes-requested, roles: security-reviewer,
-         when: {outcome: findings}}
-      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}
-      - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
-         roles: [code-reviewer, security-reviewer, architect, human]}
-      - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
-    stages:
-      - {state: pending, role: security-reviewer, parent-states: in-review,
-         parent-projection: Acceptance Criteria,
-         output-schema: schemas/review-pending.json,
-         review: {feedback: child-items}}
+      all:
+        actions:
+          obsoleted: {roles: reviewers}
+      pending:
+        context: {parent: Acceptance Criteria}
+        output:
+          schema: schemas/review-pending.json
+          feedback: child-items
+        actions:
+          claim: {roles: security-reviewer, guards: {parent-in: in-review}}
+          ask: {roles: security-reviewer}
+          approved: {roles: security-reviewer, to: passed, when: {outcome: clean}}
+          changes-requested: {roles: security-reviewer, to: changes-requested, when: {outcome: findings}}
+      changes-requested:
+        actions:
+          findings-resolved: {roles: system, to: pending}
+      awaiting-decision:
+        actions:
+          resume:
+      passed: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
 
-  flag:                    # no stage: not claimable, no park
+  decision:
+    id-suffix: D
+    initial: open
+    states:
+      all:
+        actions:
+          obsoleted: {roles: human}
+      open:
+        actions:
+          answer: {roles: human, to: answered, output: {sections: {answer: Answer}}}
+      answered: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+
+  flag:                    # no claim: not claimable
     id-suffix: F
     initial: open
     states:
-      - open
-      - {name: resolved, kind: terminal, satisfies-dependencies: true}
-      - {name: superseded, kind: terminal}
-    transitions:
-      - {from: open, to: resolved, trigger: resolved, roles: human}
-      - {from: open, to: superseded, trigger: superseded, roles: human}
+      open:
+        actions:
+          resolved: {roles: human, to: resolved}
+          superseded: {roles: human, to: superseded}
+      resolved: {kind: terminal, satisfies-dependencies: true}
+      superseded: {kind: terminal}
 
 children:
-  - {parent: story, child: [task, finding, code-review, security-review]}
-  - {parent: task, child: finding}
-  - {parent: code-review, child: finding}
-  - {parent: security-review, child: finding}
+  - {parent: story, child: [task, finding, code-review, security-review, decision]}
+  - {parent: task, child: [finding, decision]}
+  - {parent: spike, child: decision}
+  - {parent: finding, child: decision}
+  - {parent: code-review, child: [finding, decision]}
+  - {parent: security-review, child: [finding, decision]}
   - {parent: "*", child: flag}
 
 rollups:
@@ -300,3 +344,9 @@ rollups:
        trigger: findings-resolved}
     - {child: finding, states: {class: terminal}, parent: security-review,
        trigger: findings-resolved}
+    - {child: decision, states: {class: terminal}, parent: story, trigger: resume}
+    - {child: decision, states: {class: terminal}, parent: spike, trigger: resume}
+    - {child: decision, states: {class: terminal}, parent: task, trigger: resume}
+    - {child: decision, states: {class: terminal}, parent: finding, trigger: resume}
+    - {child: decision, states: {class: terminal}, parent: code-review, trigger: resume}
+    - {child: decision, states: {class: terminal}, parent: security-review, trigger: resume}

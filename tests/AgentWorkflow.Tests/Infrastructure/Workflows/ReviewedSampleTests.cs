@@ -31,10 +31,9 @@ public class ReviewedSampleTests
     [InlineData("plan-review")]
     public void Review_state_is_owned_by_spec_reviewer_and_files_activity_records(string state)
     {
-        var stage = Story.StageAt(new StateName(state)).ShouldNotBeNull();
-
-        stage.Role.ShouldBe(SpecReviewer);
-        stage.Review.ShouldBe(new ReviewSettings(FeedbackMode.ActivityRecords.Instance));
+        Story.ClaimAt(new StateName(state)).ShouldNotBeNull().Roles.ShouldBe([SpecReviewer]);
+        Story.Transitions.Single(t => t.From == new StateName(state) && t.Trigger == new TriggerName("approved"))
+            .Review.ShouldBe(new ReviewSettings(FeedbackMode.ActivityRecords.Instance));
     }
 
     [Theory]
@@ -53,7 +52,8 @@ public class ReviewedSampleTests
     [InlineData("defined")]
     [InlineData("architected")]
     public void Producer_stage_resolves_review_findings(string state) =>
-        Story.StageAt(new StateName(state))!.Output.Resolves.ShouldContain(new ResolveRule(ActivityKind.ReviewPass));
+        Story.Transitions.Single(t => t.From == new StateName(state) && t.Trigger == new TriggerName("drafted"))
+            .Output.Resolves.ShouldContain(new ResolveRule(ActivityKind.ReviewPass));
 
     [Fact]
     public void Every_open_story_state_can_be_obsoleted_by_spec_reviewer()
@@ -74,7 +74,7 @@ public class ReviewedSampleTests
         bypass.Trigger.Value.ShouldBe("closed-no-change");
         bypass.Roles.Select(r => r.Value).ShouldBe(["human"]);
         toDone.Count.ShouldBe(2);
-        Story.StageAt(new StateName("merging")).ShouldNotBeNull().Output.Activities.ShouldBe([ActivityKind.Merge]);
+        toDone.Single(t => t.From == new StateName("merging")).Output.Activities.ShouldBe([ActivityKind.Merge]);
     }
 
     [Fact]

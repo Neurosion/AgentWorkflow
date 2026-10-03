@@ -50,10 +50,10 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     public void Uncompilable_output_schema_fails_load(string schema)
     {
         File.WriteAllText(Path.Combine(_dir, "bad.json"), schema);
-        var yaml = Mutate(Minimal, "{state: open, role: dev}", "{state: open, role: dev, output-schema: bad.json}");
+        var yaml = Mutate(Minimal, "finish: {roles: dev, to: done}", "finish: {roles: dev, to: done, output: {schema: bad.json}}");
 
         var violation = Failures(Parse(yaml, _dir)).ShouldHaveSingleItem();
-        violation.Target.ShouldBe("types.story.stages[0].output-schema");
+        violation.Target.ShouldBe("types.story.states.open.actions.finish.output");
     }
 
     // TP-55
@@ -129,10 +129,10 @@ public sealed class DefinitionLoadFailureTests : IDisposable
         var inner = Directory.CreateDirectory(Path.Combine(_dir, "defs")).FullName;
         var outside = Path.Combine(_dir, "out.json");
         File.WriteAllText(outside, """{"type": "object"}""");
-        var yaml = Mutate(Minimal, "{state: open, role: dev}", $"{{state: open, role: dev, output-schema: '{(reference == "ABSOLUTE" ? outside : reference)}'}}");
+        var yaml = Mutate(Minimal, "finish: {roles: dev, to: done}", $"finish: {{roles: dev, to: done, output: {{schema: '{(reference == "ABSOLUTE" ? outside : reference)}'}}}}");
 
         var violation = Failures(Parse(yaml, inner)).ShouldHaveSingleItem();
-        violation.Target.ShouldBe("types.story.stages[0].output-schema");
+        violation.Target.ShouldBe("types.story.states.open.actions.finish.output");
         violation.Message.ShouldContain("outside");
     }
 
