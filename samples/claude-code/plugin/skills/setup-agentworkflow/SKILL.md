@@ -65,7 +65,7 @@ Create a distinct list of workflow options by
 - include option to create a new workflow with the text: `Create a workflow`
 - format: '#. <workflow name> (<workflow path>) where # is the option sequence and workflow name is the id from the workflow file
 
-If the user selects to create a workflow, guide them through creation (e.g. types, states, transitions, stages)
+If the user selects to create a workflow, guide them through creation (e.g. roles, types, states, actions)
 
 When the workflow is selected or created, get its file path and store it in the `WORKFLOW_PATH`.
 

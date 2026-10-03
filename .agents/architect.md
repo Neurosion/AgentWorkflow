@@ -17,7 +17,7 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Task = one reviewable, single-purpose change. Scope globs as narrow as possible.
 - Tasks with overlapping scopes: chain via `depends-on`. Never leave them parallel.
 - Every AC covered by ≥ 1 task. Note which.
-- Open design questions: `ask_decision`, don't bury them.
+- Open design questions: `submit(item, {"children": {"decision": [{"title": "<question>"}]}}, "ask")`, don't bury them.
 
 ## Don't
 - Write implementation code. Signatures only.

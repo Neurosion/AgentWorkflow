@@ -11,7 +11,7 @@ Spec and history: `docs/work-items/AGENTWF-US-001.md` (Technical Direction). Ope
 | Layer | References | Holds |
 |---|---|---|
 | Domain | nothing (no packages) | Primitives, `WorkItem` aggregate, definition model + invariants, `WorkflowPolicy` (pure; takes `now`), persistence ports |
-| Application | Domain | Use cases (one class per tool), `ItemContextLoader`, role → tools, ports `IWorkflowRuntime`, `IActorContext`; `TimeProvider` clock |
+| Application | Domain | Use cases (one class per tool), `ItemContextLoader`, role → tools, command expansion (`TransitionCommands`), `WorktreeLayout`, ports `IWorkflowRuntime`, `IActorContext`; `TimeProvider` clock |
 | Infrastructure | Application, Domain | Adapters: YAML loader + JSON Schema, command catalog + process runner, JsonLogic, Obsidian transport/reader/writer/id allocator, glob matcher |
 | Mcp | Application; Infrastructure only in `Program.cs` + `Composition/` | Stdio host, tool classes, per-role filter, hook CLI verb |
 
@@ -43,27 +43,31 @@ Fitness tests (`tests/AgentWorkflow.Tests/Architecture/`):
 ```
 src/AgentWorkflow.Domain/
   Primitives/      value objects, Outcome<T>, Violation, ViolationCode
-  WorkItems/       WorkItem aggregate + records (activity, decision, transition, finding)
-  Workflows/       WorkflowDefinition, types/states/transitions/stages/gates/advances/effects, invariants
+  WorkItems/       WorkItem aggregate + records (activity, transition, finding, origin)
+  Workflows/       WorkflowDefinition, types/states/transitions (compiled actions)/claims/gates/advances/effects, invariants
   Policy/          WorkflowPolicy, Readiness, Reconciliation, Rollups, OutputApplier, EffectPlanner, guards
   Persistence/     IReader/IWorkItemReader, IWriter, IChildIdAllocator, specifications, ProviderCapabilities
   FileScope/       FileScopePolicy, RepoPath, IGlobMatcher
 src/AgentWorkflow.Application/
-  Reading/ Reporting/ Enforcement/{Claiming,Submitting,Decisions,Flags,Assignment}/ FileScope/ Ids/ Context/
+  Reading/ Reporting/ Enforcement/{Claiming,Submitting,Flags,Assignment}/ Commands/ Worktrees/ FileScope/ Ids/ Context/
   RoleTools.cs ToolNames.cs Session.cs
 src/AgentWorkflow.Infrastructure/
-  Workflows/       YAML → DTO → Domain (workflow.schema.json embedded), GuardResolver, JsonLogic compiler
+  Workflows/       YAML → Domain (workflow.schema.json embedded), GuardResolver, JsonLogic compiler
+  Commands/        catalog loader, CommandHost (availability), process runner
+  Yaml/            YAML reader helpers
   Obsidian/        Transport (HTTP, pinning, temp notes), Reading, Writing, Ids, Legacy/Parsing
   FileScope/       GlobMatcher (Microsoft.Extensions.FileSystemGlobbing)
 src/AgentWorkflow.Mcp/
   Program.cs  Composition/  Tools/  Cli/ (hook, mint-token verbs)  ToolAccess.cs  ToolResults.cs
 tests/AgentWorkflow.Tests/   mirrors src; Architecture/, Integration/, Samples/
-samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
+samples/                     kanban.{basic,reviewed,advanced,commands}.workflow.yaml, commands.yaml, schemas/, claude-code/
 ```
 
 ## Key flows
 
 **Startup**: only options binding/validation runs eagerly (`Workflows:` registry shape, Obsidian/Hierarchy/token secret options) — any failure: exit 1, stderr; no host, no transport. No workflow definition loads and no session starts at this point: identity (role/actor/workflow id) resolves per call now, not once at process start.
+
+**Definition load** (`YamlWorkflowDefinitionReader`): YAML → `YamlTree` (aliases rejected) → `DefinitionSchema.Check` against `workflow.schema.json` (shape only; fails fast with YAML paths) → `TreeDto` → `TreeCompiler` (expands role sets, `actions` templates/`uses`, the `all` state, per-role `as` and keyed guards into the flat `WorkflowDto`; nothing downstream knows the tree exists) → `StageSchemas` (compiles each `output.schema`, relative to the YAML) → `DefinitionMapper` (guard resolution, lease values, command availability via `ICommandCatalog`) → `WorkflowDefinition.Create` (Domain invariants). A file that fails any later check returns every violation found, not the first.
 
 **Tool call**: `TokenFilters.DecodeForCall` reads the `token` tool-call argument, verifies it (`ITokenValidator`), and stashes a `RequestContext` in the call's DI scope; `ScopedWorkflowRuntime`/`ScopedActorContext` resolve the workflow definition (via `Workflows:<id>:Path`) and `Session.Start(role, actor)` from it, lazily, per call. `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, a `JsonException` from SDK argument binding (e.g. a malformed `DateTimeOffset` arg) → `rejected`, anything else (including a missing/bad token, or a missing/invalid definition for the token's workflow id) → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
 
@@ -71,16 +75,17 @@ samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 
 **Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
 
-**Claim** (`ClaimNext`): query `(type, stage state)` per owned stage → order (held, assigned, stage order, priority, natural id) → first whose `claim` is accepted gets a lease. Each stage loads with a synthesized `claim` action (a self-loop for the stage role that takes the lease and records no transition); `ClaimNext` submits it through `Submit`, which checks `Readiness` for it. One token-checked save of that item only.
+**Claim** (`ClaimNext`): `CandidateScan` first sweeps expired leases (`ExpireLeases.SweepAsync`, only states that have a `lease: expired` system action), then queries `(type, claim state)` per claim the role holds → order (held, assigned, claim definition order, priority, natural id) → each candidate's claim action is submitted through `Submit` with the claim's trigger; the first `Submit` accepts and takes the lease. `Readiness` is checked as for any submit (claim guards, dependencies). A claim with no `to` is a self-loop; one that records no transition is not special-cased. One token-checked save of that item only. `ListReadyWork` shares `CandidateScan`.
 
 **Submit** (`Submit`):
 
 1. Parse output; reject blanks. Load context with a `TokenLedger` (records each read's token).
-2. Reconcile blocking → fail. Choose trigger (explicit, `when` match, single forward move).
-3. `WorkflowPolicy.Evaluate` (role, lease, guards incl. the stage `output-schema`, gates) → `OutputApplier.Apply` (sections, activities, relations, children, review) → transition + lease release → `Effects.PlanAsync` (evaluate every effect, then apply) → `CascadePlanner.PlanAsync`: the rest of the cascade in memory (effect-moved items fire their own effects; each parent whose advance now holds advances as `system`, with its effects), over one instance per item (`TokenLedger`). Each item changes state at most once (`cascade-cycle`); total steps ≤ the workflow's `cascade.max-steps` (`cascade-limit`). Any failure → all violations, nothing written. `dry_run` stops here and returns the steps.
+2. Reconcile blocking → fail. Choose trigger (explicit, `when` match, single forward move; claims, `ask`, `answer`, abandon moves never inferred).
+3. `WorkflowPolicy.Evaluate` (role, lease, guards incl. the action's `output.schema`, gates) → `OutputApplier.Apply` (sections, activities, relations, children, review) → `before` commands (a failure rejects) → transition + lease release (unless `keep-lease`) → `Effects.PlanAsync` (evaluate every effect, then apply) → `CascadePlanner.PlanAsync`: the rest of the cascade in memory (effect-moved items fire their own effects; each parent whose advance now holds advances as `system`, with its effects), over one instance per item (`TokenLedger`). Each item changes state at most once (`cascade-cycle`); total steps ≤ the workflow's `cascade.max-steps` (`cascade-limit`). Any failure → all violations, nothing written. `dry_run` stops here and returns the steps.
 4. Write order: reserve child ids on the item (parent token t0 → t1) → create new children → updated children + effect targets (`OrderedWrites`: children, siblings, parent) → **item last** (commit marker; `status` is its last PATCH).
-5. Advances: `CascadePlanner.PlanAdvancesAsync` re-reads the moved items' parents (so the later of two racing sibling commits sees both) and `Submit` saves each advance in order, targets before the parent. Not atomic: a failed write stops the remaining advances and comes back in `unfired`, and as `unfired-rollup` on read; the submit stays committed.
-6. Partial failure: commit failed → `uncommitted-child` / `uncommitted-effect` naming what was written; reconcile marks orphans via the operation id (`origin.op`) the item never recorded.
+5. `after` commands run once the item is committed; a failure goes to `unfired`.
+6. Advances: `CascadePlanner.PlanAdvancesAsync` re-reads the moved items' parents (so the later of two racing sibling commits sees both) and `Submit` saves each advance in order, targets before the parent. Not atomic: a failed write stops the remaining advances and comes back in `unfired`, and as `unfired-rollup` on read; the submit stays committed.
+7. Partial failure: commit failed → `uncommitted-child` / `uncommitted-effect` naming what was written; reconcile marks orphans via the operation id (`origin.op`) the item never recorded.
 
 ```mermaid
 sequenceDiagram
@@ -126,7 +131,6 @@ origin: {"op":"...","stage":"defined"}
 depends-on: ["[[AW-US-1-T1]]"]
 activities: [...]
 transitions: [...]
-decisions: [...]
 next-child: {"R":2}
 ---
 # AW-US-1-T2
@@ -147,12 +151,12 @@ next-child: {"R":2}
 - **Guard**: implement `IGuard` (`Name`, `Check(GuardContext)`, `ReadsOutput=false` if judged on the stored item) in Domain/Policy (or Infrastructure if it needs a package) → add to `GuardResolver.TryResolve`.
 - **Effect operator**: add to `JsonLogicExpressionCompiler.Supported` (allowlist; evaluation is the JsonLogic library's) → `EffectLoadingTests`, `JsonLogicDifferentialTests`.
 - **Store adapter**: implement `IWorkItemReader` (+ honest `ProviderCapabilities`: never narrow an unsupported spec), `IWriter<WorkItemId, WorkItem>` (token-checked; `null` token = create-if-absent), `IChildIdAllocator`; register in `ServerComposition` instead of `AddObsidianReader`. Mirror `WriterContractTests`.
-- **Command**: catalog YAML only (`samples/commands.yaml`); no code. Schema `Infrastructure/Commands/commands.schema.json`, checks in `CommandSpecValidator`, expansion in `Application/Commands/TransitionCommands`, process in `ProcessCommandRunner`.
-- **Definition field**: `workflow.schema.json` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow` view.
+- **Command**: catalog YAML only (`samples/commands.yaml`); no code. Schema `Infrastructure/Commands/commands.schema.json`, checks in `CommandSpecValidator`, availability in `CommandHost`, expansion in `Application/Commands/TransitionCommands`, process in `ProcessCommandRunner`. A workflow names it in an action's `before`/`after`.
+- **Definition field**: `workflow.schema.json` → `TreeDto` / `TreeCompiler` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow` view.
 
 ## Testing
 
-- `dotnet build`, `dotnet test` (xUnit v3 on Microsoft.Testing.Platform). Current: 2908 tests, 8 skipped (symlink tests need a privilege Windows CI doesn't grant; casing test needs a case-insensitive FS).
+- `dotnet build`, `dotnet test` (xUnit v3 on Microsoft.Testing.Platform). Skipped tests: symlink tests need a privilege Windows CI doesn't grant; the casing test needs a case-insensitive FS.
 - Shouldly assertions, NSubstitute fakes, AutoFixture (+ `AutoFixture.Xunit3`), `FakeTimeProvider`.
 - `FakeVault` (`Infrastructure/Obsidian/Reading/`): in-memory Local REST API (search via JsonLogic, token-checked PATCH, POST/MOVE/DELETE, fault injection).
 - `Integration/Pipeline.cs`: every role's MCP session + the hook verb over one `FakeVault`, production composition. `PipelineFlowTests` runs the sample end to end.
@@ -196,5 +200,3 @@ update these by hand on every release, same version string in all:
 - Custom item fields (only `status`, `assignee`, `priority` are settable by effects).
 - F-9: live plugin behaviour unverified (PATCH version, heading targets, MOVE semantics, permanent delete).
 - F-10: per-subagent MCP scoping unverified; one session per role.
-- No tool returns an item's pending decision question.
-- Submits from stage states need a lease, so human-only triggers there (sample: finding `wont-fix`, early story `cancelled`) can't be fired.

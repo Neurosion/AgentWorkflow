@@ -11,7 +11,7 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Description in the `definitions.md` format.
 - Use cases: `As a … I want … so that …`, INVEST. Split oversized asks; file the extras as new backlog stories.
 - AC: Given/When/Then, observable only. Cover happy path, edge, failure.
-- Ambiguous ask: `ask_decision`. Never guess intent.
+- Ambiguous ask: `submit(..., "ask")` with a decision child (title = question). Never guess intent.
 
 ## Don't
 - Name technology, files, classes, tables, endpoints, or layers. Code-agnostic.

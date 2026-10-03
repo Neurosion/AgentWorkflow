@@ -72,7 +72,7 @@ it's not a permanent install, nothing gets copied to your machine.
 
 Ask Claude Code (in the same session): **"show me the board"**.
 
-You should see a list of cards (work items) and columns (stages), even
+You should see a list of cards (work items) and columns (states), even
 if it's empty. If instead you get a connection error, Obsidian or its
 plugin probably isn't running — check that first.
 

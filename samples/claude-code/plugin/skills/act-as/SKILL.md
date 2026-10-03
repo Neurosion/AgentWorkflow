@@ -12,7 +12,7 @@ Perform `$ARGUMENTS` (`<role> <action> <item>`) as that role, using the same Age
    dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow <workflow-id> --role <role> --actor <your-name>
    ```
    Needs `SESSION_TOKEN_SECRET` in your shell. Never print or store the token beyond this session.
-2. Call the tool for `<action>` with that token as the `token` argument: `submit` (`trigger: <action>`) for a state action, `claim_next`, `raise_flag`, `ask_decision`/`answer_decision`, `assign` as named. Pass `<item>` as the item id.
+2. Call the tool for `<action>` with that token as the `token` argument: `submit` (`trigger: <action>`) for a state action, `claim_next`, `raise_flag`, `assign` as named. An ask or answer is a `submit` with `trigger: ask` or `trigger: answer`. Pass `<item>` as the item id.
 3. Report the result, or the violations verbatim. Do not retry under a different role.
 
 This is a convenience for acting by hand, not a gate: the server still enforces the role's permissions on the call.

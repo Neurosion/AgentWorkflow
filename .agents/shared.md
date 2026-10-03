@@ -7,7 +7,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 - Never read or edit vault notes. Workflow tools only.
 
 ## Loop
-`claim_next(role)` → `get_context(item, stage)` → work → `workflow_state(item)` (read `requires`) → `submit(item, output)`.
+`claim_next(role)` → `get_context(item, stage)` → work → `workflow_state(item)` (read `requires`) → `submit(item, output, trigger)`.
 
 ## Before working
 1. `get_work_item`: state terminal or obsolete → stop.
@@ -27,7 +27,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 
 ## Escalation
 - Out of scope, upstream defect, broken build: `raise_flag(item, category, text)`, then continue other work.
-- Human judgement needed: `ask_decision`. Never guess.
+- Human judgement needed: `submit(item, {"children": {"decision": [{"title": "<question>"}]}}, "ask")`; the item waits until a human answers. Never guess.
 - Categories: `scope-question` `design-gap` `goal-deviation` `not-ready` `test-gap` `build-failure` `security-concern` `tooling`.
 - Never fire `obsoleted` or `cancelled` unless told.
 - Never skip hooks (`--no-verify`) without explicit prior human approval for that exact bypass.
@@ -35,6 +35,6 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 ## Shell and worktrees
 - `git -C <path> ...`. Never `cd <path> && git ...`. No `cd` at all.
 - Code work only in the claim's worktree `agents/worktrees/<task-id>`, branch `task/<task-id>`. Edit only `fileScope` paths; `check_file_scope` when unsure.
-- Create it with `open_worktree(item)` after claiming. Never `git worktree add` by hand.
+- After claiming, create it: `git -C <repo> worktree add -b task/<task-id> agents/worktrees/<task-id>` (no `open_worktree` tool; skip if the workflow's claim already opened it).
 - Same shell sequence 3+ times → `raise_flag(tooling, "repeated: <command>")`. It's a tool candidate.
 - Merge only at a `merging` stage (dev). Never push or remove worktrees; human does.

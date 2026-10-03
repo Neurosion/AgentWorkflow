@@ -1,8 +1,8 @@
 # Command examples
 
-Transition `run` steps, one concern each. Catalog entries go in the YAML at `Commands:Path`; the workflow names them. Full catalog: `samples/commands.yaml`. All together: `samples/kanban.commands.workflow.yaml`. Syntax and safety rules: `docs/user-guide.md` ("Run a command on a transition").
+Action `before`/`after` steps, one concern each. Catalog entries go in the YAML at `Commands:Path`; the workflow names them. Full catalog: `samples/commands.yaml`. All together: `samples/kanban.commands.workflow.yaml`. Syntax and safety rules: `docs/user-guide.md` ("Run a command around an action").
 
-Common: a failed command rejects the transition and writes nothing; `records` adds an activity on success; `env` lists the only variables the child sees.
+Common: `before` runs ahead of the commit, so a failed command rejects the submit and writes nothing; `after` runs once the item is committed and a failure only lands in `unfired`; `records` adds an activity on success; `env` lists the only variables the child sees.
 
 ## Lint gate
 
@@ -16,7 +16,7 @@ lint:
 ```
 
 ```yaml
-- {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: lint}]}
+submitted: {roles: dev, to: in-review, before: [lint]}      # in task `backlog`.actions
 ```
 
 ## Test run with a record, optional filter
@@ -36,7 +36,7 @@ run-tests:
 ```
 
 ```yaml
-- {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: run-tests}]}
+submitted: {roles: dev, to: in-review, before: [run-tests]}  # in task `backlog`.actions
 ```
 
 Pair with a derived rule on `{activity: test-run, outcome: clean}` to label items as tested.
@@ -64,8 +64,11 @@ merge-branch:
 ```
 
 ```yaml
-- {from: in-review, to: done, trigger: approved, roles: code-reviewer, when: {outcome: clean},
-   run: [{command: merge-branch, with: {ref: "{branch}"}}]}
+approved:                                                    # in task `in-review`.actions
+  roles: code-reviewer
+  to: done
+  when: {outcome: clean}
+  before: [{command: merge-branch, with: {ref: "{branch}"}}]
 ```
 
 ## Pull request
@@ -95,8 +98,10 @@ open-pr:
 ```
 
 ```yaml
-- {from: in-progress, to: in-review, trigger: submitted, roles: dev,
-   run: [{command: open-pr, with: {head: "{branch}", title: "{output.title}"}}]}
+submitted:
+  roles: dev
+  to: in-review
+  before: [{command: open-pr, with: {head: "{branch}", title: "{output.title}"}}]
 ```
 
 The PR command fails if a PR already exists, so a retry after a later failure needs a guard command or a different step order.
@@ -114,20 +119,33 @@ push:
 ```
 
 ```yaml
-- {from: merging, to: done, trigger: landed, roles: dev, run: [{command: push}]}
+landed: {roles: dev, to: done, before: [push]}               # in story `merging`.actions
 ```
 
 ## Composite
 
 `samples/kanban.commands.workflow.yaml`:
 
-| Transition | Runs | Effect |
+| Action | Runs (`before`) | Effect |
 |---|---|---|
 | task `submitted` | `lint`, `run-tests` | Rejected until format and tests pass; `test-run` recorded |
 | task `approved` (code-reviewer) | `merge-branch` | Task branch merged; `merge` recorded |
-| story `landed` (dev) | `push` | Pushed; `merge` recorded, so the story is `landed` and reaches `done` |
+| story `landed` (dev, from `merging`) | `push` | Pushed; `merge` recorded, which the story's done gate needs |
 
-Order inside `run` matters: later commands don't run after a failure.
+Order inside `before` matters: later commands don't run after a failure.
+
+## Worktree per task
+
+The server has no `open_worktree` tool; a command does it. `open-worktree` is idempotent (`unless: {exists: "{worktree}/.git"}` skips it when the worktree is there) and needs `Worktree:RepoRoot`. Open it on the claim so the lease holder has a checkout, remove it when the work is done. `kanban.commands.workflow.yaml` runs lint/tests/merge in `{worktree}` but does not open it, so add this (or create it by hand) before using it.
+
+```yaml
+backlog:                                       # task states
+  actions:
+    claim: {roles: dev, before: [open-worktree], guards: {parent-in: in-progress}}
+    submitted: {roles: dev, to: in-review, before: [lint, run-tests], after: [remove-worktree]}
+```
+
+A `before` on a claim that fails makes the claim fail (the item stays unclaimed). `remove-worktree` in `after` removes it only once the submit is committed; if the review bounces the task back to `backlog` the next claim reopens it. Variables: `{branch}` from `Worktree:BranchPattern` (default `task/{id}`), `{worktree}` from `Worktree:PathPattern` (default `agents/worktrees/{id}`, under `Worktree:RepoRoot`).
 
 ## Other ideas
 

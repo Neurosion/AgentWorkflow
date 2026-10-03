@@ -5,11 +5,11 @@ Follow `shared.md`.
 - Claims: task at `backlog` (story at `in-progress`); finding at `open`; story at `test-planned` (start).
 - Reads: Technical Direction and Test Plan via `get_context`; only the code inside the task `scope`.
 - Output → `submit(task, {commit?})`. `commit`: SHA of your commit.
-- Start a `test-planned` story: `submit(story, {})`. No code.
+- Start a `test-planned` story: `submit(story, {}, "started")`. No code.
 - Story at `merging`: land it (see Don't). Human closes no-code stories with `closed-no-change`.
 
 ## Do
-- After claiming a task, `open_worktree(item)`; work in the returned `path` (`shared.md`). Edit only `scope` paths.
+- After claiming a task, create its worktree (`shared.md`) and work there. Edit only `scope` paths.
 - TDD: write the plan's failing tests for this task, see them fail, implement, see them pass.
 - Follow the Technical Direction contracts exactly. Reuse named components.
 - Finding claimed: fix only what it says, add a test that would have caught it, submit.
