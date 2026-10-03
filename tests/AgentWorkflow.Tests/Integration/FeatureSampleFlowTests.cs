@@ -71,4 +71,50 @@ public sealed class FeatureSampleFlowTests
             .ShouldContain("guard-failed");
         (await p.Stored("AW-ST-1")).State.Value.ShouldBe("defined");
     }
+
+    [Fact]
+    public async Task Cancelling_a_story_obsoletes_its_open_tasks()
+    {
+        await using var p = For("06-effects");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "in-progress"));
+        p.Vault.Add("AW-T-1", Notes.Typed("task", "backlog", "parent: \"[[AW-ST-1]]\""));
+        p.Vault.Add("AW-T-2", Notes.Typed("task", "done", "parent: \"[[AW-ST-1]]\""));
+        await using var human = await p.Session("human", "jo");
+
+        await Pipeline.Ok(human.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "cancelled", ["output"] = new Dictionary<string, object?>() }));
+
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("cancelled");
+        (await p.Stored("AW-T-1")).State.Value.ShouldBe("obsolete");
+        (await p.Stored("AW-T-2")).State.Value.ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task An_answered_decision_resumes_the_asking_story()
+    {
+        await using var p = For("09-ask-and-answer");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "backlog"));
+        await using (var dev = await p.Session("dev", "d1"))
+        {
+            await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
+            await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new()
+            {
+                ["item"] = "AW-ST-1",
+                ["trigger"] = "ask",
+                ["output"] = new Dictionary<string, object?> { ["children"] = new Dictionary<string, object?> { ["decision"] = new[] { new { title = "Which one?" } } } },
+            }));
+        }
+
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("awaiting-decision");
+        await using var human = await p.Session("human", "jo");
+        var open = await Pipeline.Ok(human.CallAsync(ToolNames.QueryWorkItems, new() { ["fields"] = new Dictionary<string, string?> { ["type"] = "decision", ["status"] = "open" } }));
+        var decision = open.GetProperty("items").EnumerateArray().ShouldHaveSingleItem().GetProperty("id").GetString()!;
+        await Pipeline.Ok(human.CallAsync(ToolNames.Submit, new()
+        {
+            ["item"] = decision,
+            ["trigger"] = "answer",
+            ["output"] = new Dictionary<string, object?> { ["answer"] = "The first." },
+        }));
+
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("backlog");
+    }
 }
