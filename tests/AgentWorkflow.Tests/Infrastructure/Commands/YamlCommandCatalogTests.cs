@@ -27,6 +27,13 @@ public class YamlCommandCatalogTests
             .Violations.Select(v => v.Message).ToList();
 
     [Fact]
+    public void Unless_exists_is_read_as_the_skip_path()
+    {
+        Loaded("executable: git\nunless:\n  exists: \"{worktree}/.git\"").SkipWhenExists.ShouldBe("{worktree}/.git");
+        Loaded("executable: git").SkipWhenExists.ShouldBeNull();
+    }
+
+    [Fact]
     public void A_string_executable_runs_with_no_arguments_and_defaults()
     {
         var spec = Loaded("executable: dotnet");

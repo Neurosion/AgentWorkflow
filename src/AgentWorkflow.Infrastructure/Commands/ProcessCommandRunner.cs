@@ -9,6 +9,8 @@ namespace AgentWorkflow.Infrastructure.Commands;
 // so server secrets (the token key, vault API key) never reach a command.
 public sealed class ProcessCommandRunner : ICommandRunner
 {
+    public bool Exists(string path) => File.Exists(path) || Directory.Exists(path);
+
     public async Task<CommandResult> RunAsync(CommandInvocation invocation, CancellationToken ct)
     {
         var info = new ProcessStartInfo(invocation.Executable)

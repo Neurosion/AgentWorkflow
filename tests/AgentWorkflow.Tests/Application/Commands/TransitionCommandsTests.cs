@@ -45,6 +45,26 @@ public class TransitionCommandsTests
     }
 
     [Fact]
+    public async Task A_command_whose_skip_path_exists_is_not_run()
+    {
+        _catalog.Find("merge").Returns(Merge() with { SkipWhenExists = "{worktree}/.git" });
+        _runner.Exists(Arg.Is<string>(p => p.Replace('\\', '/').EndsWith("AW-US-1-T1/.git", StringComparison.Ordinal))).Returns(true);
+
+        (await Go("{branch}")).ShouldBeOfType<Outcome<IReadOnlyList<CommandRecord>>.Ok>().Value.ShouldBeEmpty();
+
+        await _runner.DidNotReceive().RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_command_whose_skip_path_is_absent_runs()
+    {
+        _catalog.Find("merge").Returns(Merge() with { SkipWhenExists = "{worktree}/.git" });
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
+
+        (await Go("{branch}")).ShouldBeOfType<Outcome<IReadOnlyList<CommandRecord>>.Ok>().Value.ShouldHaveSingleItem();
+    }
+
+    [Fact]
     public async Task Nonzero_exit_fails_with_the_output()
     {
         _catalog.Find("merge").Returns(Merge());

@@ -34,6 +34,13 @@
           ]
         },
         "working-directory": { "$ref": "#/$defs/text" },
+        "unless": {
+          "$comment": "Skip the command when the path exists.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["exists"],
+          "properties": { "exists": { "$ref": "#/$defs/text" } }
+        },
         "inputs": {
           "type": "object",
           "additionalProperties": {

@@ -15,7 +15,7 @@ public sealed record ArgSpec(IReadOnlyList<string> Templates, ArgCondition? When
 // Literal Value, else the server variable From (default: Name) copied into the child.
 public sealed record EnvVar(string Name, string? Value, string? From);
 
-// One operator-approved command. Args are templates over the input names; each input value must match its
+// One operator-approved command. SkipWhenExists: a path template; the command is skipped when it exists. Args are templates over the input names; each input value must match its
 // pattern in full, and the runner never goes through a shell, so a value can't add arguments or operators.
 public sealed record CommandSpec(
     string Name,
@@ -26,4 +26,5 @@ public sealed record CommandSpec(
     TimeSpan Timeout,
     int MaxOutput,
     string? Records,
-    IReadOnlyList<EnvVar> Env);
+    IReadOnlyList<EnvVar> Env,
+    string? SkipWhenExists = null);

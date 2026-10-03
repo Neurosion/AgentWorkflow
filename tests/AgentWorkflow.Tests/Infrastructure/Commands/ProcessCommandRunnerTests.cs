@@ -13,6 +13,16 @@ public class ProcessCommandRunnerTests
         new("dotnet", args, null, timeout ?? TimeSpan.FromSeconds(60), max, []);
 
     [Fact]
+    public void Exists_is_true_for_a_file_or_directory_and_false_otherwise()
+    {
+        var runner = new ProcessCommandRunner();
+
+        runner.Exists(AppContext.BaseDirectory).ShouldBeTrue();
+        runner.Exists(Path.Combine(AppContext.BaseDirectory, "AgentWorkflow.Tests.dll")).ShouldBeTrue();
+        runner.Exists(Path.Combine(AppContext.BaseDirectory, "no-such-entry")).ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task Success_returns_exit_zero_and_the_output()
     {
         var result = await new ProcessCommandRunner().RunAsync(Dotnet(["--version"]), Ct);

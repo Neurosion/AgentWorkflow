@@ -94,7 +94,8 @@ public sealed partial class YamlCommandCatalog : ICommandCatalog
             c.TryGetProperty("timeout", out var t) ? Duration(t.GetString()!) : DefaultTimeout,
             c.TryGetProperty("max-output", out var max) ? max.GetInt32() : 4000,
             c.TryGetProperty("records", out var r) ? r.GetString() : null,
-            c.TryGetProperty("env", out var vars) ? vars.EnumerateArray().Select(Env).ToList() : []);
+            c.TryGetProperty("env", out var vars) ? vars.EnumerateArray().Select(Env).ToList() : [],
+            c.TryGetProperty("unless", out var unless) ? unless.GetProperty("exists").GetString() : null);
     }
 
     private static ArgSpec Arg(JsonElement a)

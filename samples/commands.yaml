@@ -5,6 +5,7 @@
 #   makes it optional. A value must match its pattern in full and may not start with '-'.
 # - env: the only variables the child sees. NAME = pass through; NAME: value = literal; NAME: {from: VAR} = remap.
 # - records: activity kind written (clean) when the command succeeds.
+# - unless: {exists: path}: skip the command when the path exists (makes it idempotent).
 commands:
   lint:
     executable:
@@ -46,6 +47,20 @@ commands:
       - SystemRoot
       - DOTNET_ROOT
       - DOTNET_NOLOGO: "1"
+
+  open-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, -b, "{branch}", "{worktree}"]
+    unless:
+      exists: "{worktree}/.git"
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  remove-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, remove, --force, "{worktree}"]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
 
   merge-branch:
     executable:

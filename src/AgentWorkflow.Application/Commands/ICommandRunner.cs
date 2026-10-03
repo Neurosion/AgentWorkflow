@@ -8,5 +8,7 @@ public sealed record CommandResult(int ExitCode, string Output, bool TimedOut);
 
 public interface ICommandRunner
 {
+    bool Exists(string path);
+
     Task<CommandResult> RunAsync(CommandInvocation invocation, CancellationToken ct);
 }
