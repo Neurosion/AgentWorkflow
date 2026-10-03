@@ -30,8 +30,8 @@ public partial class ProcessNeutralityFitnessTests
     public void Source_names_no_sample_process_value(string project)
     {
         var def = WorkflowYaml.Definition;
-        // Engine-owned names: the two triggers and the `resolved` submit field.
-        var reserved = new[] { WorkflowTriggers.Ask.Value, WorkflowTriggers.Answer.Value, OutputKeys.Resolved };
+        // Engine-owned names: the three triggers and the `resolved` submit field.
+        var reserved = new[] { WorkflowTriggers.Ask.Value, WorkflowTriggers.Answer.Value, WorkflowTriggers.Claim.Value, OutputKeys.Resolved };
         var sample = def.Types.Select(t => t.Name.Value)
             .Concat(def.Types.SelectMany(t => t.States).Select(s => s.Name.Value))
             .Concat(def.Types.SelectMany(t => t.Transitions).Select(t => t.Trigger.Value))

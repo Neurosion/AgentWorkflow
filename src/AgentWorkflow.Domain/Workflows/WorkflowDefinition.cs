@@ -92,7 +92,11 @@ public sealed class WorkflowDefinition
         IReadOnlyList<TransitionDefinition> transitions = type.Park is { } park
             ? [.. type.Transitions, .. stages.Select(stage => SynthesizeAsk(stage, park.Name))]
             : type.Transitions;
-        return type with { Stages = stages, Transitions = [.. transitions.Select(t => WithOutput(t, stages))] };
+        return type with
+        {
+            Stages = stages,
+            Transitions = [.. transitions.Select(t => WithOutput(t, stages)), .. stages.Select(SynthesizeClaim)],
+        };
     }
 
     // The stage owns its state's output for the role it belongs to; every other action out of the state takes none.
@@ -100,6 +104,13 @@ public sealed class WorkflowDefinition
         stages.FirstOrDefault(s => s.State == transition.From && transition.Roles.Contains(s.Role)) is { } stage
             ? transition with { Output = stage.Output, OutputSchema = stage.OutputSchema, Review = stage.Review }
             : transition;
+
+    // Claiming a stage is the stage role's self-loop; it carries no output.
+    private static TransitionDefinition SynthesizeClaim(StageDefinition stage) =>
+        new(stage.State, new TransitionTarget.State(stage.State), WorkflowTriggers.Claim, [stage.Role], null, [])
+        {
+            Lease = new LeaseSpec(stage.LeaseDuration),
+        };
 
     // Every stage state gets an ask for its own role, so "ask is always a way out" holds by construction.
     private static TransitionDefinition SynthesizeAsk(StageDefinition stage, StateName park) =>

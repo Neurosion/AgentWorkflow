@@ -43,7 +43,7 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
         type.Initial.Value,
         type.HasFileScope,
         [.. type.States.Select(s => new StateView(s.Name.Value, s.Kind.Value, [.. StateClass.All.Where(c => c.Includes(s)).Select(c => c.Value)]))],
-        [.. type.Transitions.Select(Describe)],
+        [.. type.Transitions.Where(t => !t.IsClaim).Select(Describe)],
         [.. type.Stages.Select(Describe)],
         [.. def.Gates.Where(g => g.ParentType == type.Name).Select(g => new GateView(
             Values(g.To), Values(g.ChildTypes), g.Quantifier.Value, Describe(g.Selector), g.Min))],

@@ -25,7 +25,7 @@ public class ClaimNextTests
         _writer.SaveAsync(default!, default, Ct).ReturnsForAnyArgs(Outcome.Ok(new ConcurrencyToken("v-next")));
 
     private ClaimNext Claim(string role = "dev", string actor = "dev-1") =>
-        new(_reader, _writer, new ItemContextLoader(_reader, HierarchyOptions.Default), Sample(), ActorSession(role, actor), _time);
+        ClaimFactory.Create(_reader, _writer, Sample(), ActorSession(role, actor), _time);
 
     private async Task<ClaimView> Ok(string role = "dev", string actor = "dev-1") =>
         (await Claim(role, actor).RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>().Value;

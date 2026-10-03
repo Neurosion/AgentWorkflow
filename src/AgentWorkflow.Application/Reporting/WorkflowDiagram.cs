@@ -19,7 +19,7 @@ public static class WorkflowDiagram
         }
 
         Line(text, $"[*] --> {Id(type.Initial)}");
-        foreach (var (from, to, t) in type.Transitions.SelectMany(t => Targets(type, t).Select(to => (t.From, to, t))))
+        foreach (var (from, to, t) in type.Transitions.Where(t => !t.IsClaim).SelectMany(t => Targets(type, t).Select(to => (t.From, to, t))))
         {
             Line(text, $"{Id(from)} --> {Id(to)} : {t.Trigger} ({string.Join(", ", t.Roles)})");
         }

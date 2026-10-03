@@ -130,7 +130,7 @@ public class DecisionTests
         saved.Lease.ShouldBe(Held);
         await _writer.ReceivedWithAnyArgs(1).SaveAsync(default!, default, Ct);
 
-        var claim = new ClaimNext(_reader, _writer, Loader, Sample(), ActorSession("dev", "dev-1"), _time);
+        var claim = ClaimFactory.Create(_reader, _writer, Sample(), ActorSession("dev", "dev-1"), _time);
         (await claim.RunAsync("dev", Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>().Value.Item.ShouldBe("S1-T1");
     }
 
@@ -143,7 +143,7 @@ public class DecisionTests
         await Answer("S1-T1");
         _time.Advance(TimeSpan.FromHours(2));
 
-        var claim = new ClaimNext(_reader, _writer, Loader, Sample(), ActorSession("dev", "dev-2"), _time);
+        var claim = ClaimFactory.Create(_reader, _writer, Sample(), ActorSession("dev", "dev-2"), _time);
         (await claim.RunAsync("dev", Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>().Value.Item.ShouldBe("S1-T1");
     }
 

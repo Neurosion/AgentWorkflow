@@ -445,7 +445,19 @@ public class WorkflowDefinitionTests
     public void Declared_transitions_are_kept_alongside_asks()
     {
         StoryOf(new DefinitionBuilder().BuildOk()).Transitions.Select(t => t.Trigger)
-            .ShouldBe([Submit, WorkflowTriggers.Answer, WorkflowTriggers.Ask]);
+            .ShouldBe([Submit, WorkflowTriggers.Answer, WorkflowTriggers.Ask, WorkflowTriggers.Claim]);
+    }
+
+    [Fact]
+    public void Each_stage_gets_a_claim_that_stays_in_its_state_and_takes_the_lease()
+    {
+        var claim = StoryOf(new DefinitionBuilder().BuildOk()).Transitions.Single(t => t.IsClaim);
+
+        claim.Trigger.ShouldBe(WorkflowTriggers.Claim);
+        claim.Target.ShouldBe(new TransitionTarget.State(claim.From));
+        claim.Roles.ShouldBe([Dev]);
+        claim.Lease.ShouldNotBeNull();
+        claim.OutputSchema.ShouldBeNull();
     }
 
     // TP-28

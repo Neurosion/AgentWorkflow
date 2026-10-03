@@ -19,6 +19,11 @@ public sealed record TransitionDefinition(
 
     public ReviewSettings? Review { get; init; }
 
+    // Set on a claim: a self-loop that takes the lease instead of moving the item.
+    public LeaseSpec? Lease { get; init; }
+
+    public bool IsClaim => Lease is not null;
+
     // Run in order before the transition commits; any failure rejects the submit.
     public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
 

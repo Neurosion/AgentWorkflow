@@ -63,8 +63,7 @@ public class SubmitTests
 
     private async Task Claim(string role, string actor)
     {
-        var reader = _vault.Reader();
-        (await new ClaimNext(reader, _vault.Writer(), new ItemContextLoader(reader, HierarchyOptions.Default), _runtime, ActorSession(role, actor), _time)
+        (await new ClaimNext(_vault.Reader(), Submitter(role, actor), _runtime, ActorSession(role, actor))
             .RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>();
     }
 
@@ -408,7 +407,7 @@ public class SubmitTests
         };
 
         var reader = _vault.Reader();
-        var loser = await new ClaimNext(reader, _vault.Writer(), new ItemContextLoader(reader, HierarchyOptions.Default), _runtime, ActorSession("dev", "dev-1"), _time)
+        var loser = await new ClaimNext(reader, Submitter("dev", "dev-1"), _runtime, ActorSession("dev", "dev-1"))
             .RunAsync("dev", Ct);
 
         loser.ShouldBeOfType<Outcome<ClaimView>.Failed>().Violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);

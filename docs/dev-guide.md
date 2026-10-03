@@ -71,7 +71,7 @@ samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 
 **Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
 
-**Claim** (`ClaimNext`): query `(type, stage state)` per owned stage → order (held, assigned, stage order, priority, natural id) → first with empty `Readiness` gets a lease; one token-checked save of that item only.
+**Claim** (`ClaimNext`): query `(type, stage state)` per owned stage → order (held, assigned, stage order, priority, natural id) → first whose `claim` is accepted gets a lease. Each stage loads with a synthesized `claim` action (a self-loop for the stage role that takes the lease and records no transition); `ClaimNext` submits it through `Submit`, which checks `Readiness` for it. One token-checked save of that item only.
 
 **Submit** (`Submit`):
 

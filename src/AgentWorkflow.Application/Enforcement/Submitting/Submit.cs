@@ -16,7 +16,7 @@ public sealed record StepView(string Item, string From, string To);
 // Steps = every state change the whole cascade plans, in order; with DryRun nothing was written.
 public sealed record SubmitView(
     string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired,
-    IReadOnlyList<StepView> Steps, bool DryRun);
+    IReadOnlyList<StepView> Steps, bool DryRun, DateTimeOffset? LeaseExpires = null);
 
 // Policy, output and the whole cascade (effects of effects, parent advances) are planned in memory first: every
 // reason at once, nothing written. Then: reserve ids on the item (t0 → t1), new children, updated children, effect
@@ -66,7 +66,7 @@ public sealed class Submit(
             return Outcome.Fail<SubmitView>(blocking);
         }
 
-        var planned = await PlanAsync(def, ctx, ledger, actor, stageOutput, trigger, now, ct);
+        var planned = await PlanAsync(def, ctx, loaded.Dependencies, ledger, actor, stageOutput, trigger, now, ct);
         if (planned is not Outcome<Planned>.Ok { Value: var (plan, cascaded, op, itemMoved) })
         {
             return Outcome.Fail<SubmitView>(((Outcome<Planned>.Failed)planned).Violations);
@@ -94,7 +94,8 @@ public sealed class Submit(
             [.. effectMoved.Concat(advanced.Moved).Select(m => m.Value)],
             ViolationView.Of(advanced.Skipped),
             steps,
-            false));
+            false,
+            plan.Item.Lease?.Expires));
     }
 
     // Re-read, so the later of two racing sibling commits sees both and a double fire loses on the parent token. A
@@ -127,7 +128,7 @@ public sealed class Submit(
     private sealed record Planned(SubmitPlan Plan, CascadePlan Cascade, OperationId Op, bool ItemMoved);
 
     private async Task<Outcome<Planned>> PlanAsync(
-        WorkflowDefinition def, ItemContext ctx, TokenLedger ledger, Actor actor, StageOutput output, string? trigger, DateTimeOffset now, CancellationToken ct)
+        WorkflowDefinition def, ItemContext ctx, IReadOnlyList<WorkItem> dependencies, TokenLedger ledger, Actor actor, StageOutput output, string? trigger, DateTimeOffset now, CancellationToken ct)
     {
         var item = ctx.Item;
         var type = ((Outcome<ItemTypeDefinition>.Ok)def.TypeOf(item.Type)).Value;
@@ -141,6 +142,12 @@ public sealed class Submit(
         if (evaluated is not Outcome<TransitionDefinition>.Ok { Value: var transition })
         {
             return Fail(evaluated);
+        }
+
+        if (transition.IsClaim
+            && workflow.Policy.CheckReadiness(def, type.StageAt(item.State)!, ctx, dependencies, actor, now) is { Count: > 0 } notReady)
+        {
+            return Outcome.Fail<Planned>(notReady);
         }
 
         var target = WorkflowPolicy.TargetOf(item, transition);
@@ -157,10 +164,17 @@ public sealed class Submit(
         }
 
         var from = item.State;
-        item.ApplyTransition(to, actor.Role, actor.Id, now, op);
-        if (item.Lease is not null)
+        if (transition.Lease is { } lease)
         {
-            item.Release();
+            item.Claim(new Lease(actor.Id, now + lease.Duration));
+        }
+        else
+        {
+            item.ApplyTransition(to, actor.Role, actor.Id, now, op);
+            if (item.Lease is not null)
+            {
+                item.Release();
+            }
         }
 
         var effects = await Effects.PlanAsync(workflow, ledger, transition, ctx, output, actor.Id, op, now, ct);
@@ -204,7 +218,7 @@ public sealed class Submit(
 
         var leaving = type.Transitions
             .Where(t => t.From == item.State && !t.Roles.All(WorkflowRoles.Reserved.Contains))
-            .Where(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer)
+            .Where(t => !t.IsClaim && t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer)
             .ToList();
         var own = leaving.Where(t => t.Roles.Contains(actor.Role)).ToList();
         var forward = leaving.Where(t => !Abandons(type, t)).ToList();

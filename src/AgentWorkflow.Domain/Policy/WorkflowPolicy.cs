@@ -14,7 +14,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
     public IReadOnlyList<TriggerName> PermittedTriggers(WorkflowDefinition def, ItemContext ctx, Actor actor, DateTimeOffset now) =>
         def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
             ? type.Transitions
-                .Where(t => t.From == ctx.Item.State)
+                .Where(t => t.From == ctx.Item.State && !t.IsClaim)
                 .Select(t => t.Trigger)
                 .Distinct()
                 .Where(trigger => Admit(def, type, ctx.Item, actor, trigger, now, checkLease: true) is { Violations.Count: 0 } admitted
@@ -156,7 +156,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     // Target resolution, then its gates: output-independent once the transition is chosen.
     private static IEnumerable<Violation> Landing(WorkflowDefinition def, ItemContext ctx, TransitionDefinition transition) =>
-        TargetOf(ctx.Item, transition) switch
+        transition.IsClaim ? [] : TargetOf(ctx.Item, transition) switch
         {
             Outcome<StateName>.Ok target => Rollups.GateViolations(def, ctx, target.Value),
             Outcome<StateName>.Failed unresolved => unresolved.Violations,
@@ -187,7 +187,8 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
         // Leases guard stage work only; humans can't claim, so human-only transitions need the role alone.
         var humanOnly = forRole.Count > 0 && forRole.All(t => t.Roles.All(r => !def.AgentRoles.Contains(r)));
-        if (checkLease && !humanOnly && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
+        // A claim takes the lease, so it can't require one; readiness judges a foreign holder.
+        if (checkLease && !humanOnly && !forRole.Any(t => t.IsClaim) && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
         {
             violations.Add(lease);
         }

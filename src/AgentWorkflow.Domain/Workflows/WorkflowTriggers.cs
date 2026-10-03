@@ -7,4 +7,5 @@ public static class WorkflowTriggers
 {
     public static readonly TriggerName Ask = new("ask");
     public static readonly TriggerName Answer = new("answer");
+    public static readonly TriggerName Claim = new("claim");
 }
