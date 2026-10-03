@@ -6,7 +6,7 @@ namespace AgentWorkflow.Domain.Workflows;
 public sealed record OutputMap(
     IReadOnlyDictionary<string, SectionName> Sections,
     IReadOnlyList<ActivityKind> Activities,
-    IReadOnlyList<ActivityKind> Resolves,
+    IReadOnlyList<ResolveRule> Resolves,
     IReadOnlyList<RelationKind> Relations,
     IReadOnlyList<ItemTypeName> Children)
 {

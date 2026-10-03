@@ -157,7 +157,7 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             new(
                 dto.Output.Sections.ToDictionary(p => p.Key, p => new SectionName(p.Value)),
                 [.. dto.Output.Activities.Select(a => new ActivityKind(a))],
-                [.. dto.Output.Resolves.Select(a => new ActivityKind(a))],
+                [.. dto.Output.Resolves.Select(a => new ResolveRule(new ActivityKind(a.Kind), a.Cite == "each"))],
                 [.. dto.Output.Relations.Select(r => new RelationKind(r))],
                 [.. dto.Output.Children.Select(c => new ItemTypeName(c))]),
             dto.Review is { } review ? new ReviewSettings(Feedback(review.Feedback), Name(review.ActivityKind, v => new ActivityKind(v))) : null);

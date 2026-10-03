@@ -26,6 +26,23 @@
   },
   "$defs": {
     "name": { "type": "string", "pattern": "\\S" },
+    "resolves": {
+      "$comment": "A bare kind clears every open record of it; {kind, cite: each} makes the submit name each one in `resolved`.",
+      "anyOf": [
+        { "$ref": "#/$defs/names" },
+        { "$ref": "#/$defs/resolveEntry" },
+        { "type": "array", "minItems": 1, "items": { "oneOf": [{ "$ref": "#/$defs/name" }, { "$ref": "#/$defs/resolveEntry" }] } }
+      ]
+    },
+    "resolveEntry": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "$ref": "#/$defs/name" },
+        "cite": { "const": "each" }
+      }
+    },
     "names": {
       "$comment": "Scalar-or-list: one name or a non-empty list of names.",
       "type": ["string", "array"],
@@ -156,7 +173,7 @@
       "properties": {
         "sections": { "type": "object", "additionalProperties": { "$ref": "#/$defs/name" } },
         "activities": { "$ref": "#/$defs/names" },
-        "resolves": { "$ref": "#/$defs/names" },
+        "resolves": { "$ref": "#/$defs/resolves" },
         "relations": { "$ref": "#/$defs/names" },
         "children": { "$ref": "#/$defs/names" }
       }

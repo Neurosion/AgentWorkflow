@@ -62,6 +62,55 @@ public class OutputApplierTests
         ]);
     }
 
+    private static StageDefinition CitingStage { get; } = Stage(
+        InProgress, Dev, new OutputMap(new Dictionary<string, SectionName>(), [], [new ResolveRule(new ActivityKind("decision.answered"), CiteEach: true)], [], []));
+
+    private static Activity Answered(string @ref) =>
+        new(new ActivityKind("decision.answered"), new ActivityOutcome("answered"), null, HumanActor.Id, Now.AddHours(-1), Ref: new ActivityRef(@ref));
+
+    [Fact]
+    public void Cite_each_resolves_only_the_named_refs_when_every_open_record_is_named()
+    {
+        var d1 = Answered("D1");
+        var d2 = Answered("D2");
+        var item = Item(InProgress, activities: [d1, d2]);
+
+        Value(Apply(CitingStage, item, """{"resolved":["D1","D2"]}"""));
+
+        item.PendingChanges.ShouldBe([new ActivityResolved(0, d1 with { ResolvedAt = Now }), new ActivityResolved(1, d2 with { ResolvedAt = Now })]);
+    }
+
+    [Fact]
+    public void Cite_each_rejects_an_omitted_open_ref_and_an_unknown_ref()
+    {
+        var item = Item(InProgress, activities: [Answered("D1"), Answered("D2")]);
+
+        var failed = Apply(CitingStage, item, """{"resolved":["D1","D9"]}""").ShouldBeOfType<Outcome<WorkItem>.Failed>();
+
+        Pairs(failed.Violations).ShouldBe([(ViolationCode.SchemaInvalid, "resolved"), (ViolationCode.SchemaInvalid, "resolved")], ignoreOrder: true);
+        item.PendingChanges.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Cite_each_rejects_a_submit_with_no_resolved_field_while_records_are_open()
+    {
+        var item = Item(InProgress, activities: [Answered("D1")]);
+
+        Apply(CitingStage, item, "{}").ShouldBeOfType<Outcome<WorkItem>.Failed>();
+    }
+
+    [Fact]
+    public void Cite_each_with_nothing_open_needs_no_citation()
+    {
+        Value(Apply(CitingStage, Item(InProgress), "{}"));
+    }
+
+    [Fact]
+    public void Resolved_is_unknown_to_a_stage_with_no_cite_each_rule()
+    {
+        Apply(DevStage, Item(InProgress), """{"resolved":["D1"]}""").ShouldBeOfType<Outcome<WorkItem>.Failed>();
+    }
+
     [Fact]
     public void Review_stage_activities_append()
     {

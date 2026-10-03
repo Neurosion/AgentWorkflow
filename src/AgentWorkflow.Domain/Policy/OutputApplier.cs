@@ -29,7 +29,7 @@ public static class OutputApplier
 
         var plan = new Plan(def, stage, ctx, op);
         UnknownKeys(type, stage, output, plan);
-        Resolves(stage, ctx.Item, now, plan);
+        Resolves(stage, ctx.Item, output, now, plan);
         SectionFields(stage, output, plan);
         ActivityEntries(stage, output, actor, now, plan);
         RelationEntries(stage, output, plan);
@@ -61,6 +61,11 @@ public static class OutputApplier
         {
             OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children,
         };
+        if (stage.Output.Resolves.Any(r => r.CiteEach))
+        {
+            known.Add(OutputKeys.Resolved);
+        }
+
         if (stage.Review is not null)
         {
             known.UnionWith([OutputKeys.Outcome, OutputKeys.Findings]);
@@ -73,16 +78,67 @@ public static class OutputApplier
     }
 
     // Before appends, so this submit's own activities are never resolved by it.
-    private static void Resolves(StageDefinition stage, WorkItem item, DateTimeOffset now, Plan plan)
+    private static void Resolves(StageDefinition stage, WorkItem item, StageOutput output, DateTimeOffset now, Plan plan)
     {
+        var cited = new List<int>();
         for (var i = 0; i < item.Activities.Count; i++)
         {
             var a = item.Activities[i];
-            if (!a.IsResolved && stage.Output.Resolves.Contains(a.Kind))
+            if (a.IsResolved || stage.Output.Resolves.FirstOrDefault(r => r.Kind == a.Kind) is not { } rule)
+            {
+                continue;
+            }
+
+            if (rule.CiteEach)
+            {
+                cited.Add(i);
+            }
+            else
             {
                 var index = i;
                 plan.Commands.Add(() => item.ResolveActivity(index, now));
             }
+        }
+
+        if (stage.Output.Resolves.Any(r => r.CiteEach))
+        {
+            ResolveCited(item, cited, output, now, plan);
+        }
+    }
+
+    // Every open record must be named and every name must be an open record; nothing resolves otherwise.
+    private static void ResolveCited(WorkItem item, List<int> open, StageOutput output, DateTimeOffset now, Plan plan)
+    {
+        var named = new List<string>();
+        if (Part(output, OutputKeys.Resolved, declared: true, JsonValueKind.Array, plan) is { } list)
+        {
+            if (list.EnumerateArray().Any(e => e.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(e.GetString())))
+            {
+                plan.Fail($"'{OutputKeys.Resolved}' must be a list of refs.", OutputKeys.Resolved);
+                return;
+            }
+
+            named.AddRange(list.EnumerateArray().Select(e => e.GetString()!));
+        }
+        else if (output.TryGet(OutputKeys.Resolved, out _))
+        {
+            return;
+        }
+
+        var openRefs = open.ToDictionary(i => i, i => item.Activities[i].Ref?.Value);
+        foreach (var (index, @ref) in openRefs.Where(p => p.Value is null || !named.Contains(p.Value)))
+        {
+            plan.Fail($"Open {item.Activities[index].Kind} '{@ref ?? "(no ref)"}' must be named in '{OutputKeys.Resolved}'.", OutputKeys.Resolved);
+        }
+
+        foreach (var unknown in named.Where(n => !openRefs.ContainsValue(n)))
+        {
+            plan.Fail($"'{unknown}' is not an open record this stage resolves.", OutputKeys.Resolved);
+        }
+
+        foreach (var index in open.Where(i => openRefs[i] is { } r && named.Contains(r)))
+        {
+            plan.Commands.Add(() => item.ResolveActivity(index, now));
         }
     }
 

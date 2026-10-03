@@ -77,7 +77,7 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
         new OutputKeysView(
             [.. s.Output.Sections.Keys.Order(StringComparer.Ordinal)],
             Values(s.Output.Activities),
-            Values(s.Output.Resolves),
+            Values([.. s.Output.Resolves.Select(r => r.Kind)]),
             Values(s.Output.Relations),
             Values(s.Output.Children)),
         s.Review is not null);

@@ -101,7 +101,7 @@ internal static class Kanban
             [],
             []).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
 
-    private static StageDefinition Stage(StateName state, RoleName role, OutputMap output) =>
+    public static StageDefinition Stage(StateName state, RoleName role, OutputMap output) =>
         new(state, role, TimeSpan.FromHours(1), [], [], [], null, output);
 
     public static TransitionTarget To(StateName state) => new TransitionTarget.State(state);

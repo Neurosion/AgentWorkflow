@@ -53,7 +53,7 @@ public class ReviewedSampleTests
     [InlineData("defined")]
     [InlineData("architected")]
     public void Producer_stage_resolves_review_findings(string state) =>
-        Story.StageAt(new StateName(state))!.Output.Resolves.ShouldContain(ActivityKind.ReviewPass);
+        Story.StageAt(new StateName(state))!.Output.Resolves.ShouldContain(new ResolveRule(ActivityKind.ReviewPass));
 
     [Fact]
     public void Every_open_story_state_can_be_obsoleted_by_spec_reviewer()

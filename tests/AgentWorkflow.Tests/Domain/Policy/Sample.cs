@@ -247,7 +247,7 @@ internal sealed class Sample
     public static OutputMap Output(
         IReadOnlyDictionary<string, SectionName>? sections = null,
         IReadOnlyList<ActivityKind>? activities = null,
-        IReadOnlyList<ActivityKind>? resolves = null,
+        IReadOnlyList<ResolveRule>? resolves = null,
         IReadOnlyList<RelationKind>? relations = null,
         IReadOnlyList<ItemTypeName>? children = null) =>
         new(sections ?? new Dictionary<string, SectionName>(), activities ?? [], resolves ?? [], relations ?? [], children ?? []);

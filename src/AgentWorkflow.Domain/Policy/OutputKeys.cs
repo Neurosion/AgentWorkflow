@@ -6,6 +6,7 @@ public static class OutputKeys
     public const string Activities = "activities";
     public const string Relations = "relations";
     public const string Children = "children";
+    public const string Resolved = "resolved";
     public const string Outcome = "outcome";
     public const string Findings = "findings";
     public const string Kind = "kind";

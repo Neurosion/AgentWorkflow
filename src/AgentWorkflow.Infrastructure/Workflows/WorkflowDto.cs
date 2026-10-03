@@ -136,8 +136,8 @@ internal sealed class OutputDto
     [JsonConverter(typeof(NamesConverter))]
     public IReadOnlyList<string> Activities { get; init; } = [];
 
-    [JsonConverter(typeof(NamesConverter))]
-    public IReadOnlyList<string> Resolves { get; init; } = [];
+    [JsonConverter(typeof(ResolvesConverter))]
+    public IReadOnlyList<ResolveDto> Resolves { get; init; } = [];
 
     [JsonConverter(typeof(NamesConverter))]
     public IReadOnlyList<string> Relations { get; init; } = [];
@@ -244,6 +244,34 @@ internal interface IQuantified
 // States of one type, or a state class.
 [JsonConverter(typeof(SelectorConverter))]
 internal sealed record SelectorDto(IReadOnlyList<string>? States, string? Class);
+
+internal sealed record ResolveDto(string Kind, string? Cite = null);
+
+// A bare kind, one {kind, cite} entry, or a list of either.
+internal sealed class ResolvesConverter : JsonConverter<IReadOnlyList<ResolveDto>>
+{
+    public override IReadOnlyList<ResolveDto> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray)
+        {
+            return [One(ref reader, options)];
+        }
+
+        var entries = new List<ResolveDto>();
+        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
+        {
+            entries.Add(One(ref reader, options));
+        }
+
+        return entries;
+    }
+
+    private static ResolveDto One(ref Utf8JsonReader reader, JsonSerializerOptions options) =>
+        reader.TokenType == JsonTokenType.String ? new(reader.GetString()!) : JsonSerializer.Deserialize<ResolveDto>(ref reader, options)!;
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<ResolveDto> value, JsonSerializerOptions options) =>
+        throw new NotSupportedException();
+}
 
 internal sealed class NamesConverter : JsonConverter<IReadOnlyList<string>>
 {

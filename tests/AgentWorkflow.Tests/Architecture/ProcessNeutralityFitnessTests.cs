@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
+using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using Shouldly;
@@ -29,7 +30,8 @@ public partial class ProcessNeutralityFitnessTests
     public void Source_names_no_sample_process_value(string project)
     {
         var def = WorkflowYaml.Definition;
-        var reserved = new[] { WorkflowTriggers.Ask, WorkflowTriggers.Answer }.Select(t => t.Value);
+        // Engine-owned names: the two triggers and the `resolved` submit field.
+        var reserved = new[] { WorkflowTriggers.Ask.Value, WorkflowTriggers.Answer.Value, OutputKeys.Resolved };
         var sample = def.Types.Select(t => t.Name.Value)
             .Concat(def.Types.SelectMany(t => t.States).Select(s => s.Name.Value))
             .Concat(def.Types.SelectMany(t => t.Transitions).Select(t => t.Trigger.Value))
