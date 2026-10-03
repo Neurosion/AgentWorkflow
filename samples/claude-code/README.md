@@ -84,7 +84,7 @@ can do.
 3. Copy `mcp.json` into the project. One server entry (`workflow`), no
    `--role`/`--actor` args: the process serves whoever's token rides
    with the call.
-4. Mint one token per persona you'll use in this session:
+4. Mint one token per persona you'll use in this session (needs `Session__TokenSecret` set in the shell, the same value the server uses):
    ```sh
    dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow default --role dev --actor dev-1
    ```

@@ -9,7 +9,7 @@ description: For an orchestrator spawning role subagents - mint one AgentWorkflo
    dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow <workflow-id> --roles dev,qa,code-reviewer --actor <run-id>
    ```
    Each token's actor is `<run-id>-<role>`, so leases never collide across roles.
-3. Spawn each subagent with its own token in its prompt, with the instruction to pass it as `token` on every AgentWorkflow call. Never put another role's token, or `SESSION_TOKEN_SECRET`, in a subagent prompt.
+3. Spawn each subagent with its own token in its prompt, with the instruction to pass it as `token` on every AgentWorkflow call. Never put another role's token, or `Session__TokenSecret`, in a subagent prompt.
 4. Keep the JSON in the orchestrator only; do not write it to a file or a commit.
 
-Caveat: this runs `mint-token` in the orchestrator's shell, so that shell holds the secret. Subagents that inherit the orchestrator's environment hold it too; run them with an environment that omits `SESSION_TOKEN_SECRET`.
+Caveat: this runs `mint-token` in the orchestrator's shell, so that shell holds the secret. Subagents that inherit the orchestrator's environment hold it too; run them with an environment that omits `Session__TokenSecret`.
