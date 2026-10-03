@@ -166,7 +166,9 @@ internal sealed class TypeInvariants
             yield return Rejected($"Transition '{t.From}' --{t.Trigger}--> of {Name} has no roles.", t.Trigger.Value);
         }
 
-        if (t.Trigger == WorkflowTriggers.Ask)
+        // The park mechanism owns `ask`, `answer` and return-to-origin; a state-tree type without parks declares its own.
+        var parked = _type.Stages.Count > 0 || _kinds.ContainsValue(StateKind.Park);
+        if (t.Trigger == WorkflowTriggers.Ask && parked)
         {
             yield return Rejected($"'{WorkflowTriggers.Ask}' transitions are synthesized and may not be declared ({Name}).", t.Trigger.Value);
         }
@@ -178,7 +180,7 @@ internal sealed class TypeInvariants
             yield return Rejected($"Terminal state '{t.From}' of {Name} may be left only by a transition whose roles are exactly ['{WorkflowRoles.System}'].", t.From.Value);
         }
 
-        var isAnswer = t.Trigger == WorkflowTriggers.Answer;
+        var isAnswer = t.Trigger == WorkflowTriggers.Answer && parked;
         if (fromKind == StateKind.Park && !isAnswer)
         {
             yield return Rejected($"Park state '{t.From}' of {Name} may be left only by '{WorkflowTriggers.Answer}'.", t.Trigger.Value);
@@ -195,7 +197,7 @@ internal sealed class TypeInvariants
             yield return Rejected($"'{WorkflowTriggers.Answer}' of {Name} must target return-to-origin.", t.Trigger.Value);
         }
 
-        if (!isAnswer && returns)
+        if (!isAnswer && returns && parked)
         {
             yield return Rejected($"Only '{WorkflowTriggers.Answer}' may target return-to-origin ({Name}).", t.Trigger.Value);
         }

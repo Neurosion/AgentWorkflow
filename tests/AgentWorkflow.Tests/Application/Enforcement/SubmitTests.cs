@@ -608,6 +608,74 @@ public class SubmitTests
         (await Stored("J1")).Lease.ShouldBeNull();
     }
 
+    private const string AskTree = """
+        id: Asks
+        flag-type: flag
+        roles: [dev, human]
+        actions:
+          claim: {roles: dev, lease: true}
+          ask: {roles: claimers, to: awaiting-decision, keep-lease: true, output: {children: [decision]}}
+        types:
+          job:
+            id-suffix: J
+            initial: open
+            states:
+              open:
+                actions:
+                  claim: {to: working}
+              working:
+                actions:
+                  ask:
+                  finish: {roles: dev, to: done}
+                  reclaim: {roles: system, to: open, when: {lease: expired}}
+              awaiting-decision:
+                actions:
+                  resume: {roles: system, to: origin, keep-lease: true}
+              done: {kind: terminal, satisfies-dependencies: true}
+          decision:
+            id-suffix: D
+            initial: pending
+            states:
+              pending:
+                actions:
+                  answer: {roles: human, to: answered, output: {sections: {answer: Answer}}}
+              answered: {kind: terminal, satisfies-dependencies: true}
+          flag:
+            id-suffix: F
+            initial: open
+            states:
+              open:
+                actions:
+                  resolve: {roles: human, to: closed}
+              closed: {kind: terminal}
+        children:
+          - {parent: job, child: decision}
+          - {parent: "*", child: flag}
+        rollups:
+          advances:
+            - {child: decision, states: {class: terminal}, parent: job, trigger: resume}
+        """;
+
+    // Asking is a declared action that files a decision child and parks the holder; the answer resumes the parent where it was.
+    [Fact]
+    public async Task An_ask_files_a_decision_child_and_its_answer_resumes_the_parent_in_the_state_it_left()
+    {
+        _runtime = Runtime(AskTree);
+        Note("J1", "job", "open");
+        await Claim("dev", "dev-1");
+
+        var asked = Ok(await Run("J1", "dev", "dev-1", """{"children": {"decision": [{"title": "Which store?"}]}}""", "ask"));
+
+        asked.Created.ShouldBe(["J1-D1"]);
+        var parked = await Stored("J1");
+        (parked.State.Value, parked.Lease?.Owner.Value).ShouldBe(("awaiting-decision", "dev-1"));
+
+        Ok(await Run("J1-D1", "human", "human-1", """{"answer": "Postgres"}""", "answer")).Moved.ShouldBe(["J1"]);
+
+        var resumed = await Stored("J1");
+        (resumed.State.Value, resumed.Lease?.Owner.Value).ShouldBe(("working", "dev-1"));
+    }
+
     private static IWorkflowRuntime Runtime(string yaml, ICommandCatalog? commands = null)
     {
         var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml, commands: commands));
