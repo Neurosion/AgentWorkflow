@@ -41,6 +41,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
             FindingType = tree.FindingType,
             Types = types,
             Cascade = tree.Cascade,
+            Fields = tree.Fields,
             Children = tree.Children,
             Rollups = tree.Rollups,
         };

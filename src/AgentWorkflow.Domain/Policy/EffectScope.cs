@@ -104,13 +104,23 @@ public sealed record EffectScope
         [OutputRoot] = JsonNode.Parse(Output.Root.GetRawText()),
     };
 
-    private static JsonNode Project(WorkItem i) => new JsonObject
+    // Custom fields sit beside the built-ins; their names can't collide (FieldDefinition.Reserved).
+    private static JsonNode Project(WorkItem i)
     {
-        [ItemField.Id.Value] = i.Id.Value,
-        [ItemField.Type.Value] = i.Type.Value,
-        [ItemField.Status.Value] = i.State.Value,
-        [ItemField.Assignee.Value] = i.Assignee?.Value,
-        [ItemField.Priority.Value] = i.Priority,
-        [ItemField.Parent.Value] = i.Parent?.Value,
-    };
+        var projected = new JsonObject
+        {
+            [ItemField.Id.Value] = i.Id.Value,
+            [ItemField.Type.Value] = i.Type.Value,
+            [ItemField.Status.Value] = i.State.Value,
+            [ItemField.Assignee.Value] = i.Assignee?.Value,
+            [ItemField.Priority.Value] = i.Priority,
+            [ItemField.Parent.Value] = i.Parent?.Value,
+        };
+        foreach (var (name, value) in i.Fields)
+        {
+            projected[name] = value.ToJson();
+        }
+
+        return projected;
+    }
 }

@@ -1,6 +1,7 @@
 using System.Reflection;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
 using Shouldly;
 using static AgentWorkflow.Domain.WorkItems.WorkItemChange;
 
@@ -15,6 +16,7 @@ public class WorkItemChangeTests
         ("Retitle", w => w.Retitle("Renamed"), [typeof(TitleSet)]),
         ("Assign", w => w.Assign(Given.Role), [typeof(AssigneeSet)]),
         ("SetPriority", w => w.SetPriority(1), [typeof(PrioritySet)]),
+        ("SetField", w => w.SetField("team", new FieldValue(FieldType.Text, "platform")), [typeof(FieldSet)]),
         ("SetScope", w => w.SetScope(new FileScope(["src/**"])), [typeof(ScopeSet)]),
         ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, new OperationId("op-1")), [typeof(TransitionAppended), typeof(StateSet)]),
         ("AppendActivity", w => w.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now), [typeof(ActivityAppended)]),
@@ -61,7 +63,7 @@ public class WorkItemChangeTests
             .Where(t => t.IsSubclassOf(typeof(WorkItemChange)))
             .Select(t => t.Name)
             .ShouldBe(
-                ["Created", "LeaseSet", "StateSet", "AssigneeSet", "PrioritySet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
+                ["Created", "LeaseSet", "StateSet", "AssigneeSet", "PrioritySet", "TitleSet", "ScopeSet", "FieldSet", "TransitionAppended", "ActivityAppended",
                  "ActivityResolved", "SectionReplaced", "RelationsReplaced"],
                 ignoreOrder: true);
 

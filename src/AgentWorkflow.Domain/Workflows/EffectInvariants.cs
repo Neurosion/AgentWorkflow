@@ -6,7 +6,7 @@ using static AgentWorkflow.Domain.Workflows.Invalid;
 namespace AgentWorkflow.Domain.Workflows;
 
 // Transition effects: targets resolve, fields are settable, and a literal status has an effect transition from every selected state.
-internal sealed class EffectInvariants(DefinitionScope scope)
+internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<FieldDefinition> custom)
 {
     public IEnumerable<Violation> Check() =>
         scope.Types.SelectMany(type => type.Transitions.SelectMany(t => Transition(type, t))).ToList();
@@ -35,8 +35,9 @@ internal sealed class EffectInvariants(DefinitionScope scope)
             ? []
             : new[] { Rejected($"{what}: 'relation' goes with target '{EffectTarget.Related}' and only there.", effect.Target.Value) };
         var fields = effect.Set.Keys
-            .Where(f => !f.IsSettable)
-            .Select(f => Rejected($"{what}: '{f}' is not settable; settable fields are [{string.Join(", ", ItemField.Settable)}].", f.Value));
+            .Where(f => !f.IsSettable && custom.All(c => c.Name != f.Value))
+            .Select(f => Rejected(
+                $"{what}: '{f}' is not settable; settable fields are [{string.Join(", ", ItemField.Settable.Select(s => s.Value).Concat(custom.Select(c => c.Name)))}].", f.Value));
         if (effect.Target == EffectTarget.Self)
         {
             // The fired transition itself sets the item's status.

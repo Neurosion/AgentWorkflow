@@ -29,6 +29,20 @@ public class WorkItemNoteMapperTests
     }
 
     [Fact]
+    public void Scalar_frontmatter_keys_become_typed_custom_fields()
+    {
+        var (item, _) = Map("---\ntype: task\nstatus: backlog\nestimate: 3\nurgent: true\nteam: platform\nquoted: \"7\"\nlist: [a, b]\nBad Key: x\n---\n");
+
+        item.Fields.ToDictionary(f => f.Key, f => (f.Value.Type, f.Value.Text)).ShouldBe(new Dictionary<string, (AgentWorkflow.Domain.Workflows.FieldType, string)>
+        {
+            ["estimate"] = (AgentWorkflow.Domain.Workflows.FieldType.Number, "3"),
+            ["urgent"] = (AgentWorkflow.Domain.Workflows.FieldType.Flag, "true"),
+            ["team"] = (AgentWorkflow.Domain.Workflows.FieldType.Text, "platform"),
+            ["quoted"] = (AgentWorkflow.Domain.Workflows.FieldType.Text, "7"),
+        }, ignoreOrder: true);
+    }
+
+    [Fact]
     public void Typed_note_maps_every_field()
     {
         var (item, store) = Map(Notes.Full);

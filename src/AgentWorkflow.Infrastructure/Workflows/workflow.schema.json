@@ -33,6 +33,19 @@
         "$ref": "#/$defs/child-rule"
       }
     },
+    "fields": {
+      "type": "object",
+      "propertyNames": {
+        "pattern": "^\\S+$"
+      },
+      "additionalProperties": {
+        "enum": [
+          "text",
+          "number",
+          "flag"
+        ]
+      }
+    },
     "cascade": {
       "type": "object",
       "additionalProperties": false,

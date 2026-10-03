@@ -10,7 +10,8 @@ internal sealed class DefinitionInvariants(
     ItemTypeName? flagType,
     ItemTypeName? findingType,
     IReadOnlyList<GateRule> gates,
-    IReadOnlyList<AdvanceRule> advances)
+    IReadOnlyList<AdvanceRule> advances,
+    IReadOnlyList<FieldDefinition> fields)
 {
     public IReadOnlyList<Violation> Check()
     {
@@ -19,11 +20,32 @@ internal sealed class DefinitionInvariants(
         return
         [
             .. Types(),
+            .. Fields(),
             .. scope.Types.SelectMany(t => new TypeInvariants(t, agentRoles).Check()),
             .. new HierarchyInvariants(scope, declaredRules, flagType, findingType).Check(),
             .. new RuleInvariants(scope, gates, advances).Check(),
-            .. new EffectInvariants(scope).Check(),
+            .. new EffectInvariants(scope, fields).Check(),
         ];
+    }
+
+    private IEnumerable<Violation> Fields()
+    {
+        foreach (var field in fields)
+        {
+            if (!FieldDefinition.IsValidName(field.Name))
+            {
+                yield return Rejected($"Field '{field.Name}' must be lowercase letters, digits and '-', starting with a letter.", field.Name);
+            }
+            else if (FieldDefinition.Reserved.Contains(field.Name))
+            {
+                yield return Rejected($"Field '{field.Name}' is a name the engine or store owns.", field.Name);
+            }
+        }
+
+        foreach (var dup in fields.GroupBy(f => f.Name).Where(g => g.Count() > 1))
+        {
+            yield return Rejected($"Field '{dup.Key}' is declared more than once.", dup.Key);
+        }
     }
 
     private IEnumerable<Violation> Types()

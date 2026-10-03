@@ -20,6 +20,7 @@ For a full process, read the big samples (`samples/kanban.*.workflow.yaml`). For
 | Run lint, tests, merge or push around a move | [10-commands](../samples/features/10-commands.workflow.yaml) | `before`, `after`, `command`, `with` |
 | Land work as a pull request | [11-pull-request](../samples/features/11-pull-request.workflow.yaml) | `before` (push, open PR), `output.schema` guarding a command input |
 | Stop an endless review loop and hand it to a human | [12-bounce-cap](../samples/features/12-bounce-cap.workflow.yaml) | `max-entries`, `min-entries` |
+| Track extra data on every item (estimate, team, urgent) | [13-custom-fields](../samples/features/13-custom-fields.workflow.yaml) | `fields`, `set` on a declared field, field filter in `query_work_items` |
 
 Every sample header names the keys it shows and carries comments on the why.
 

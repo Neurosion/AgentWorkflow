@@ -25,7 +25,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
 | Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `system`. Runs after every commit, cascading up. |
 | Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Conditions: latest activity outcome, child quantifier, `lease: held\|free`. Read via `get_derived_state` → `{state, status, derived[]}`; `status` = first rule that holds in YAML order (null = show `state`). Informational, never moves anything. |
-| Effect | Action `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`; or `record` an activity (target `related`). Values: literal or JsonLogic. Target's lease is released. |
+| Effect | Action `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`; or `record` an activity (target `related`). Also `set` any field the workflow declares under `fields:`. Values: literal or JsonLogic. Target's lease is released. |
 | Hooks | `before:` commands run before the commit; a failure rejects the submit. `after:` run after it; a failure goes to `unfired`. Commands come from the catalog (`Commands:Path`). |
 | Review | Output `feedback: child-items \| activity-records \| {child-items: <type>}` on a state. Output `{outcome: clean\|findings, findings: [...]}`; findings become finding-type child items or activity records on the item. Records an activity (`review-pass` default). |
 | Finding | `finding-type` child from a `child-items` review. Must reach terminal before parent gates pass (reviewed sample). |
@@ -363,6 +363,13 @@ Keyed map on an action: `guards: {sections-present: Description, no-unresolved: 
 | `output-schema` | one schema path | Output validates against it. `output.schema` adds it automatically; declare it only to name it explicitly. |
 
 Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an item whose claim guards fail, and `claimBlockers` says why.
+
+### Custom fields
+
+- `fields:` at the workflow root maps a name to `text`, `number` or `flag`. Names: lowercase letters, digits, `-`; built-in keys (`status`, `priority`, `lease`, ...) are refused.
+- Stored as scalar frontmatter keys. An effect `set`s one (`{target: self, set: {urgent: false}}`); the value must match the type, else the submit is refused and nothing is written.
+- Read in JsonLogic as `{var: item.<name>}` / `{var: target.<name>}`; filter with `query_work_items` `fields: {team: platform}` (equality, matched in memory after the store's search).
+- Not settable on child creation (`output.children`); use an effect. Sample: `samples/features/13-custom-fields.workflow.yaml`.
 
 ### How to
 

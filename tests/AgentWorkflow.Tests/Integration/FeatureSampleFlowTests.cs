@@ -141,4 +141,30 @@ public sealed class FeatureSampleFlowTests
 
         (await p.Stored("AW-T-1")).State.Value.ShouldBe("needs-human");
     }
+
+    [Fact]
+    public async Task Custom_fields_are_set_by_effects_cleared_on_the_item_and_queryable()
+    {
+        await using var p = For("13-custom-fields");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "backlog"));
+        p.Vault.Add("AW-ST-1-T-1", Notes.Typed("task", "backlog", "parent: \"[[AW-ST-1]]\"\nurgent: true\nestimate: 3"));
+        p.Vault.Add("AW-ST-1-T-2", Notes.Typed("task", "backlog", "parent: \"[[AW-ST-1]]\""));
+        await using var dev = await p.Session("dev", "d1");
+        var none = new Dictionary<string, object?>();
+
+        await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "started", ["output"] = none }));
+
+        var kept = await p.Stored("AW-ST-1-T-1");
+        var defaulted = await p.Stored("AW-ST-1-T-2");
+        kept.Fields["estimate"].Text.ShouldBe("3");
+        defaulted.Fields["estimate"].Text.ShouldBe("1");
+        defaulted.Fields["team"].Text.ShouldBe("platform");
+        var platform = await Pipeline.Ok(dev.CallAsync(ToolNames.QueryWorkItems, new() { ["fields"] = new Dictionary<string, string?> { ["team"] = "platform" } }));
+        platform.GetProperty("items").GetArrayLength().ShouldBe(2);
+
+        var claimed = (await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }))).GetProperty("item").GetString()!;
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = claimed, ["trigger"] = "finish", ["output"] = none }));
+        (await p.Stored(claimed)).Fields["urgent"].Text.ShouldBe("false");
+    }
 }

@@ -31,6 +31,8 @@ public abstract record WorkItemChange
 
     public sealed record PrioritySet(int? Priority) : WorkItemChange;
 
+    public sealed record FieldSet(string Name, FieldValue? Value) : WorkItemChange;
+
     public sealed record TitleSet(string Title) : WorkItemChange;
 
     public sealed record ScopeSet(FileScope Scope) : WorkItemChange;

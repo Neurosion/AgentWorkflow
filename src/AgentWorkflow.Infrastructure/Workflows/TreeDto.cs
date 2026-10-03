@@ -24,6 +24,9 @@ internal sealed class TreeDto
 
     public CascadeDto? Cascade { get; init; }
 
+    // name → text | number | flag
+    public Dictionary<string, string> Fields { get; init; } = [];
+
     public List<ChildRuleDto> Children { get; init; } = [];
 
     public RollupsDto Rollups { get; init; } = new();

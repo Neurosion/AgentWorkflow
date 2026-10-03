@@ -154,8 +154,31 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
             return priority == target.Priority ? null : () => target.SetPriority(priority);
         }
 
+        if (request.Def.Field(field.Value) is { } declared)
+        {
+            return Custom(target, declared, value, violations);
+        }
+
         violations.Add(Reject(target, field, "the field is not settable."));
         return null;
+    }
+
+    private static Action? Custom(WorkItem target, FieldDefinition declared, JsonNode? value, List<Violation> violations)
+    {
+        FieldValue? next = null;
+        if (value is not null)
+        {
+            if (FieldValue.From(declared, value) is not Outcome<FieldValue>.Ok ok)
+            {
+                violations.Add(Reject(target, new ItemField(declared.Name), $"{Show(value)} is not a valid {declared.Type.ToString().ToLowerInvariant()}."));
+                return null;
+            }
+
+            next = ok.Value;
+        }
+
+        target.Fields.TryGetValue(declared.Name, out var current);
+        return next == current ? null : () => target.SetField(declared.Name, next);
     }
 
     private Action? Status(

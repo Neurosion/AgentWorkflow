@@ -12,6 +12,7 @@ public sealed class WorkItem
     private readonly List<Activity> _activities;
     private readonly List<TransitionRecord> _transitions;
     private readonly List<WorkItemChange> _changes = [];
+    private readonly Dictionary<string, FieldValue> _fields;
 
     public WorkItem(
         WorkItemId id,
@@ -29,7 +30,8 @@ public sealed class WorkItem
         IEnumerable<Activity>? activities = null,
         IEnumerable<TransitionRecord>? transitions = null,
         int? priority = null,
-        RoleName? assignee = null)
+        RoleName? assignee = null,
+        IEnumerable<KeyValuePair<string, FieldValue>>? fields = null)
     {
         Id = id ?? throw new ArgumentNullException(nameof(id));
         Type = type ?? throw new ArgumentNullException(nameof(type));
@@ -47,6 +49,7 @@ public sealed class WorkItem
         _sections = new(sections ?? []);
         _activities = [.. activities ?? []];
         _transitions = [.. transitions ?? []];
+        _fields = new(fields ?? [], StringComparer.Ordinal);
     }
 
     public WorkItemId Id { get; }
@@ -76,6 +79,9 @@ public sealed class WorkItem
     public RoleName? Assignee { get; private set; }
 
     public IReadOnlyList<string> Tags { get; }
+
+    // Workflow-declared fields that hold a value; an unset field is absent.
+    public IReadOnlyDictionary<string, FieldValue> Fields => _fields.AsReadOnly();
 
     public IReadOnlyList<Relation> Relations => _relations.AsReadOnly();
 
@@ -154,6 +160,21 @@ public sealed class WorkItem
     {
         Priority = priority;
         _changes.Add(new PrioritySet(priority));
+    }
+
+    public void SetField(string name, FieldValue? value)
+    {
+        Require.NonBlank(name, nameof(name));
+        if (value is null)
+        {
+            _fields.Remove(name);
+        }
+        else
+        {
+            _fields[name] = value;
+        }
+
+        _changes.Add(new FieldSet(name, value));
     }
 
     public void SetScope(FileScope scope)

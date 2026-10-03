@@ -1,5 +1,8 @@
 using AgentWorkflow.Domain.Primitives;
+using System.Globalization;
 using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
+using YamlDotNet.Core;
 using YamlDotNet.RepresentationModel;
 using K = AgentWorkflow.Infrastructure.Obsidian.Reading.NoteKeys;
 
@@ -47,7 +50,46 @@ public static class WorkItemNoteMapper
             read.Activities(),
             read.Transitions(),
             note.Get(K.Priority).Integer(),
-            note.Get(K.Assignee).NonBlank() is { } assignee ? new RoleName(assignee) : null);
+            note.Get(K.Assignee).NonBlank() is { } assignee ? new RoleName(assignee) : null,
+            CustomFields(note, relations));
+    }
+
+    // Any other scalar frontmatter key is a candidate custom field: the workflow definition, not the store, says which
+    // are declared, and a plain `5` or `true` reads as a number or flag while a quoted one stays text.
+    private static IEnumerable<KeyValuePair<string, FieldValue>> CustomFields(MarkdownNote note, IReadOnlySet<RelationKind> relations)
+    {
+        foreach (var (key, value) in note.Frontmatter.Children)
+        {
+            if (key is YamlScalarNode { Value: { } name }
+                && FieldDefinition.IsValidName(name)
+                && !K.Reserved.Contains(name)
+                && !FieldDefinition.Reserved.Contains(name)
+                && !relations.Any(r => r.Value == name)
+                && value is YamlScalarNode scalar
+                && !scalar.IsNull())
+            {
+                yield return KeyValuePair.Create(name, Typed(scalar));
+            }
+        }
+    }
+
+    private static FieldValue Typed(YamlScalarNode scalar)
+    {
+        var text = scalar.Value!;
+        if (scalar.Style is ScalarStyle.Plain or ScalarStyle.Any)
+        {
+            if (text is "true" or "false")
+            {
+                return new(FieldType.Flag, text);
+            }
+
+            if (decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+            {
+                return new(FieldType.Number, number.ToString(CultureInfo.InvariantCulture));
+            }
+        }
+
+        return new(FieldType.Text, text);
     }
 
     private static IEnumerable<WorkItemId> References(string body) =>

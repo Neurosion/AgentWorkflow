@@ -22,6 +22,8 @@ internal sealed class WorkflowDto
 
     public CascadeDto? Cascade { get; init; }
 
+    public Dictionary<string, string> Fields { get; init; } = [];
+
     public List<ChildRuleDto> Children { get; init; } = [];
 
     public RollupsDto Rollups { get; init; } = new();

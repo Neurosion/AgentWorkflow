@@ -1,0 +1,67 @@
+# Feature: custom item fields. The workflow declares extra fields; items store them as frontmatter keys.
+# Keys shown: fields (text, number, flag), and `set` on a declared field.
+# A declared field can be set by an effect, read in an effect's JsonLogic (`{var: item.<name>}`), and used as a
+# query_work_items field filter. Names are lowercase letters, digits and '-', and may not shadow a built-in key
+# (id, type, parent, title, status, lease, priority, assignee, scope, tags, ...). Values are scalars: a text
+# field takes a string, number a number, flag true or false; anything else is refused and nothing is written.
+id: Custom fields
+flag-type: flag
+
+roles: [dev, human]
+
+fields:
+  estimate: number
+  team: text
+  urgent: flag
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          started:
+            roles: dev
+            to: in-progress
+            effects:
+              # Give every waiting task a default estimate and the story's team.
+              - target: children
+                types: [task]
+                states: backlog
+                set:
+                  estimate: {if: [{"==": [{var: target.estimate}, null]}, 1, {var: target.estimate}]}
+                  team: platform
+      in-progress:
+        actions:
+          finished: {roles: dev, to: done}
+      done: {kind: terminal}
+  task:
+    id-suffix: T
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish:
+            roles: dev
+            to: done
+            # Clear the flag on the item itself as it finishes.
+            effects: [{target: self, set: {urgent: false}}]
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: story, child: task}
+  - {parent: "*", child: flag}

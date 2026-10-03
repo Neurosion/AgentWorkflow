@@ -1,9 +1,12 @@
+using AgentWorkflow.Application;
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Tests.Application.Context;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using NSubstitute;
 using Shouldly;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
 using static AgentWorkflow.Tests.Application.Context.Items;
 
 namespace AgentWorkflow.Tests.Application.Reading;
@@ -11,6 +14,8 @@ namespace AgentWorkflow.Tests.Application.Reading;
 public class QueryWorkItemsTests
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
+
+    private static readonly IWorkflowRuntime Workflow = Sample();
 
     private readonly InMemoryReader _reader = new InMemoryReader().Add(
         Item("S1"),
@@ -21,10 +26,30 @@ public class QueryWorkItemsTests
     private static Dictionary<string, string> Fields(params (string Key, string Value)[] pairs) => pairs.ToDictionary(p => p.Key, p => p.Value);
 
     private async Task<IReadOnlyList<WorkItemSummary>> Ok(WorkItemFilter filter) =>
-        (await new QueryWorkItems(_reader).RunAsync(filter, Ct)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Ok>().Value;
+        (await new QueryWorkItems(_reader, Workflow).RunAsync(filter, Ct)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Ok>().Value;
 
     private async Task<IReadOnlyList<Violation>> Failed(WorkItemFilter filter) =>
-        (await new QueryWorkItems(_reader).RunAsync(filter, Ct)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Failed>().Violations;
+        (await new QueryWorkItems(_reader, Workflow).RunAsync(filter, Ct)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Failed>().Violations;
+
+    [Fact]
+    public async Task Declared_custom_fields_filter_in_memory_and_undeclared_ones_stay_unsupported()
+    {
+        var b = new AgentWorkflow.Tests.Domain.Workflows.DefinitionBuilder();
+        var withField = AgentWorkflow.Domain.Workflows.WorkflowDefinition.Create(
+            new("wf"), b.Types, b.FlagType, null, b.Children, b.Gates, b.Advances,
+            fields: [new("team", AgentWorkflow.Domain.Workflows.FieldType.Text)]);
+        var runtime = Substitute.For<IWorkflowRuntime>();
+        runtime.Definition.Returns(((Outcome<AgentWorkflow.Domain.Workflows.WorkflowDefinition>.Ok)withField).Value);
+        var tagged = Item("S3");
+        tagged.SetField("team", new(AgentWorkflow.Domain.Workflows.FieldType.Text, "platform"));
+        var reader = new InMemoryReader().Add(Item("S1"), tagged);
+
+        var hits = (await new QueryWorkItems(reader, runtime).RunAsync(new(Fields(("team", "platform"))), Ct))
+            .ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Ok>().Value;
+
+        hits.Select(i => i.Id).ShouldBe(["S3"]);
+        (await Failed(new(Fields(("colour", "x"))))).ShouldHaveSingleItem().Target.ShouldBe("field:colour");
+    }
 
     // TP-80
     [Theory]
@@ -94,7 +119,7 @@ public class QueryWorkItemsTests
             .Add("AW-US-1-T2-R1", Notes.Typed("finding", "open", "parent: \"[[AW-US-1-T2]]\""))
             .Add("AW-US-1-R1", Notes.Typed("finding", "open", "parent: \"[[AW-US-1]]\""));
 
-        var outcome = await new QueryWorkItems(vault.Reader()).RunAsync(new(Fields(("parent", "AW-US-1"))), Ct);
+        var outcome = await new QueryWorkItems(vault.Reader(), Workflow).RunAsync(new(Fields(("parent", "AW-US-1"))), Ct);
 
         outcome.ShouldBeOfType<Outcome<IReadOnlyList<WorkItemSummary>>.Ok>().Value
             .Select(i => $"{i.Id}:{i.Type}").ShouldBe(["AW-US-1-T1:task", "AW-US-1-T2:task", "AW-US-1-R1:finding"], ignoreOrder: true);
