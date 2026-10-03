@@ -64,14 +64,14 @@ Derived from the definition per role (`RoleTools`); a tool a role can't use is n
 
 | Tool | Who gets it |
 |---|---|
-| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `get_role_tools`, `list_ready_work` | every role |
+| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `get_role_tools`, `list_ready_work`, `get_roles` | every role |
 | `claim_next` | roles holding ≥ 1 claim |
 | `submit` | roles on any action (asking and answering are submits) |
 | `raise_flag` | roles with no `answer` action (agents) |
 | `assign` | roles with an `answer` action (humans) |
 | `check_file_scope` | roles holding a claim on a `file-scope` type |
 
-Sample (verified by starting the server): `dev` and `code-reviewer` get read tools + `claim_next`, `submit`, `raise_flag`, `check_file_scope`; `business-analyst`, `architect`, `qa` and `security-reviewer` the same without `check_file_scope`; `human` gets read tools + `submit`, `assign`. Asks and answers are `submit` calls; there are no `ask_decision`, `answer_decision` or `open_worktree` tools. (`get_roles` is registered but granted to no role.)
+Sample (verified by starting the server): `dev` and `code-reviewer` get read tools + `claim_next`, `submit`, `raise_flag`, `check_file_scope`; `business-analyst`, `architect`, `qa` and `security-reviewer` the same without `check_file_scope`; `human` gets read tools + `submit`, `assign`. Asks and answers are `submit` calls; there are no `ask_decision`, `answer_decision` or `open_worktree` tools.
 
 ## Setup
 

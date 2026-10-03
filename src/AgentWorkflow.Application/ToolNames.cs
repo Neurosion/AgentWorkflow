@@ -21,5 +21,5 @@ public static class ToolNames
     public const string GetWorkflowDiagram = "get_workflow_diagram";
 
     public static IReadOnlyList<string> Read { get; } =
-        [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, GetRoleTools, ListReadyWork];
+        [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, GetRoleTools, ListReadyWork, GetRoles];
 }

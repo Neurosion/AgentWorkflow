@@ -1,4 +1,4 @@
-# Command catalog: the allowlist of what a workflow `run:` step may execute. Point Commands__Path at this file.
+# Command catalog: the allowlist of what a workflow `before:` or `after:` step may execute. Point Commands__Path at this file.
 # - executable: a bare name (no arguments) or {name, args}. Never a shell. Arguments are an ordered list;
 #   {if: input} / {unless: input} / {if: {input, equals}} include a group of arguments conditionally.
 # - inputs: what the workflow supplies via `with:`. A bare pattern is required; {pattern, required: false, default}
