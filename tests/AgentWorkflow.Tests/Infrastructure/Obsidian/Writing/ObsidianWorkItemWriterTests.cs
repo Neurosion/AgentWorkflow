@@ -177,6 +177,17 @@ public class ObsidianWorkItemWriterTests
         patches.Single(p => Target(p) == "scope")["value"]!.AsArray().Select(v => (string)v!).ShouldBe(["src/Writing/**"]);
     }
 
+    [Fact]
+    public async Task An_activity_ref_is_written_to_the_note()
+    {
+        var read = await Seeded();
+        read.Value.AppendActivity(new ActivityKind("decision.answered"), new ActivityOutcome("answered"), null, Dev, Now, @ref: new ActivityRef("AW-US-1-D1"));
+
+        await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
+
+        Patches().Single(p => Target(p) == "activities")["value"]!.AsArray().Last()!["ref"]!.GetValue<string>().ShouldBe("AW-US-1-D1");
+    }
+
     // TP-95
     [Theory]
     [InlineData("depends-on")]

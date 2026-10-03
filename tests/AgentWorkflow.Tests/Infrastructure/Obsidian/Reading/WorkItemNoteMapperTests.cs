@@ -53,7 +53,7 @@ public class WorkItemNoteMapperTests
             ]),
             i => i.Activities.ShouldHaveSingleItem().ShouldBe(new Activity(
                 ActivityKind.ReviewPass, ActivityOutcome.Findings, "two issues", new ActorId("reviewer-1"), Nine.AddHours(1), Nine.AddHours(2),
-                [new FindingRecord("Naming", "Rename it.")])),
+                [new FindingRecord("Naming", "Rename it.")], new ActivityRef("AW-US-9-D1"))),
             i => i.Transitions.ShouldBe(
             [
                 new TransitionRecord(new StateName("backlog"), new StateName("in-progress"), new RoleName("dev"), new ActorId("dev-1"), Nine),

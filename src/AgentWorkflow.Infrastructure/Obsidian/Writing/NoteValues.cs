@@ -30,6 +30,7 @@ internal static class NoteValues
         (K.Note, a.Note),
         (K.Actor, a.Actor.Value),
         (K.At, Time(a.At)),
+        (K.Ref, a.Ref?.Value),
         (K.ResolvedAt, a.ResolvedAt is { } resolved ? Time(resolved) : null),
         (K.Findings, a.Findings.Count == 0 ? null : new JsonArray([.. a.Findings.Select(f => Entry((K.Title, f.Title), (K.Text, f.Text)))]))))]);
 

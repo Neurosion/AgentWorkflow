@@ -239,7 +239,7 @@ public static class WorkItemNoteMapper
                 }
             }
 
-            return new Activity(new ActivityKind(kind), new ActivityOutcome(outcome), e.Get(K.Note).Text(), new ActorId(actor), at, resolved, records);
+            return new Activity(new ActivityKind(kind), new ActivityOutcome(outcome), e.Get(K.Note).Text(), new ActorId(actor), at, resolved, records, e.Get(K.Ref).NonBlank() is { } r ? new ActivityRef(r) : null);
         });
 
         public List<TransitionRecord> Transitions() => Entries(K.Transitions, e =>

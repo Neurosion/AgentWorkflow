@@ -186,9 +186,10 @@ public sealed class WorkItem
         string? note,
         ActorId actor,
         DateTimeOffset now,
-        IEnumerable<FindingRecord>? findings = null)
+        IEnumerable<FindingRecord>? findings = null,
+        ActivityRef? @ref = null)
     {
-        var activity = new Activity(kind, outcome, note, actor, now, Findings: [.. findings ?? []]);
+        var activity = new Activity(kind, outcome, note, actor, now, Findings: [.. findings ?? []], Ref: @ref);
         _activities.Add(activity);
         _changes.Add(new ActivityAppended(activity));
         return Outcome.Ok(activity);

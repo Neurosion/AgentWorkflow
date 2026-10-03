@@ -19,7 +19,7 @@
     <PackageId>AgentWorkflow.Mcp</PackageId>
     <PackageVersion>0.1.0-beta</PackageVersion>
     <PackageTags>AI; MCP; server; stdio</PackageTags>
-    <Description>Enforces a YAML-defined kanban workflow over work items stored as Obsidian notes.</Description>
+    <Description>Enforces a YAML-defined process workflow for work items.</Description>
   </PropertyGroup>
 
   <!-- Include additional files for browsing the MCP server. -->

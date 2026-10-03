@@ -9,7 +9,8 @@ public sealed record Activity(
     ActorId Actor,
     DateTimeOffset At,
     DateTimeOffset? ResolvedAt = null,
-    IReadOnlyList<FindingRecord>? Findings = null)
+    IReadOnlyList<FindingRecord>? Findings = null,
+    ActivityRef? Ref = null)
 {
     public IReadOnlyList<FindingRecord> Findings { get; init => field = ValueList<FindingRecord>.From(value ?? []); } =
         ValueList<FindingRecord>.From(Findings ?? []);

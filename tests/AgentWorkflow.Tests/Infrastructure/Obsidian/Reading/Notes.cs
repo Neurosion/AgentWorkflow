@@ -27,6 +27,7 @@ internal static class Notes
             note: two issues
             actor: reviewer-1
             at: 2026-09-26T10:00:00Z
+            ref: AW-US-9-D1
             resolved-at: 2026-09-26T11:00:00Z
             findings:
               - title: Naming

@@ -27,6 +27,7 @@ public static class NoteKeys
     public const string Note = "note";
     public const string Actor = "actor";
     public const string At = "at";
+    public const string Ref = "ref";
     public const string ResolvedAt = "resolved-at";
     public const string Findings = "findings";
     public const string Text = "text";
