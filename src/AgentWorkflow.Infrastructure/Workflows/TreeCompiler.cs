@@ -301,10 +301,10 @@ internal sealed class TreeCompiler(YamlTree yaml)
                 return [];
             case JsonValueKind.String:
                 return [value.GetString()!];
-            case JsonValueKind.Array when value.EnumerateArray().All(e => e.ValueKind == JsonValueKind.String):
-                return [.. value.EnumerateArray().Select(e => e.GetString()!)];
+            case JsonValueKind.Array when value.EnumerateArray().All(e => e.ValueKind is JsonValueKind.String or JsonValueKind.Number):
+                return [.. value.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.String ? e.GetString()! : e.GetRawText())];
             default:
-                _violations.Add(yaml.At(path, ViolationCode.Rejected, "Guard arguments are names: a list, one name, or nothing."));
+                _violations.Add(yaml.At(path, ViolationCode.Rejected, "Guard arguments are names or counts: a list, one name, or nothing."));
                 return [];
         }
     }

@@ -19,6 +19,7 @@ For a full process, read the big samples (`samples/kanban.*.workflow.yaml`). For
 | Let an agent ask a human and resume | [09-ask-and-answer](../samples/features/09-ask-and-answer.workflow.yaml) | `ask`, `answer`, `resume`, `to: origin` |
 | Run lint, tests, merge or push around a move | [10-commands](../samples/features/10-commands.workflow.yaml) | `before`, `after`, `command`, `with` |
 | Land work as a pull request | [11-pull-request](../samples/features/11-pull-request.workflow.yaml) | `before` (push, open PR), `output.schema` guarding a command input |
+| Stop an endless review loop and hand it to a human | [12-bounce-cap](../samples/features/12-bounce-cap.workflow.yaml) | `max-entries`, `min-entries` |
 
 Every sample header names the keys it shows and carries comments on the why.
 

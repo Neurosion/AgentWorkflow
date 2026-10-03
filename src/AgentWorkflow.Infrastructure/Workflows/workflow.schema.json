@@ -530,7 +530,14 @@
           "object"
         ],
         "items": {
-          "$ref": "#/$defs/name"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/name"
+            },
+            {
+              "type": "integer"
+            }
+          ]
         },
         "maxProperties": 1
       }

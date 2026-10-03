@@ -358,6 +358,7 @@ Keyed map on an action: `guards: {sections-present: Description, no-unresolved: 
 | `fields-present` | output field names | Output carries the fields. |
 | `no-unresolved` | activity kinds (none = any kind) | Item has no open activity of those kinds; one violation per open record, targeting its ref or kind. Evaluated on submit; not yet in claim readiness. |
 | `parent-in` | state name or list (any of) | Parent is in one of the states. On a claim it is checked in readiness (item not claimable otherwise). |
+| `max-entries` / `min-entries` | `[state, count]` (count is a number) | Item has entered `state` fewer than / at least `count` times, from its transition history. Cap a review loop with `max-entries` on the bounce and `min-entries` on an escalation action (`samples/features/12-bounce-cap.workflow.yaml`). |
 | `output-schema` | one schema path | Output validates against it. `output.schema` adds it automatically; declare it only to name it explicitly. |
 
 Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an item whose claim guards fail, and `claimBlockers` says why.

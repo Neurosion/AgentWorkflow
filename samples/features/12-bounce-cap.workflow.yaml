@@ -1,0 +1,44 @@
+# Feature: cap a review loop, then hand the item to a human.
+# Keys shown: guards max-entries and min-entries, each [<state>, <count>]: how many times the item has entered a state.
+# The reviewer may send work back while the item has entered in-review fewer than 3 times; on the third review
+# only `escalated` is open (min-entries), which parks the item with a human.
+id: Bounce cap
+flag-type: flag
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  task:
+    id-suffix: T
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted: {roles: dev, to: in-review}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {roles: reviewer, to: done}
+          changes-requested: {roles: reviewer, to: backlog, guards: {max-entries: [in-review, 3]}}
+          escalated: {roles: reviewer, to: needs-human, guards: {min-entries: [in-review, 3]}}
+      needs-human:
+        actions:
+          # The human decides: ship it, or send it back for another round.
+          accepted: {roles: human, to: done}
+          reopened: {roles: human, to: backlog}
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

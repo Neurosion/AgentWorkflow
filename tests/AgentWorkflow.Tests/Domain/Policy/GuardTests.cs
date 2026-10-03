@@ -104,4 +104,30 @@ public class GuardTests
         Failures(StageOutput.Create(element)).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.SchemaInvalid);
         Should.Throw<ArgumentException>(() => StageOutput.Parse("[1]"));
     }
+
+    private static WorkItem Entered(int times) =>
+        Item(InReview, transitions: Enumerable.Range(0, times).Select(_ => Moved(Backlog, InReview)));
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    [InlineData(4, false)]
+    public void Max_entries_passes_only_below_the_cap(int entered, bool passes) =>
+        (new EntriesGuard(InReview, 3, cap: true).Check(Context(Entered(entered))).Count == 0).ShouldBe(passes);
+
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    [InlineData(5, true)]
+    public void Min_entries_passes_only_at_or_above_the_count(int entered, bool passes) =>
+        (new EntriesGuard(InReview, 3, cap: false).Check(Context(Entered(entered))).Count == 0).ShouldBe(passes);
+
+    [Fact]
+    public void Entries_count_only_the_named_state()
+    {
+        var item = Item(InReview, transitions: [Moved(Backlog, Architected), Moved(Architected, Backlog), Moved(Backlog, InReview)]);
+
+        new EntriesGuard(InReview, 2, cap: true).Check(Context(item)).ShouldBeEmpty();
+    }
 }

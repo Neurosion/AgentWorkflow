@@ -117,4 +117,28 @@ public sealed class FeatureSampleFlowTests
 
         (await p.Stored("AW-ST-1")).State.Value.ShouldBe("backlog");
     }
+
+    private const string Held = "lease:\n  owner: {0}\n  expires: 2099-01-01T00:00:00Z";
+
+    // Three entries into in-review with two bounces between: the history must stay contiguous.
+    private static string ThirdReview =>
+        "transitions:\n" + string.Concat(Enumerable.Range(0, 5).Select(i =>
+            i % 2 == 0
+                ? "  - {from: backlog, to: in-review, role: dev, actor: d1, at: 2030-01-01T00:00:00Z}\n"
+                : "  - {from: in-review, to: backlog, role: reviewer, actor: r1, at: 2030-01-01T00:00:00Z}\n"));
+
+    [Fact]
+    public async Task The_third_review_must_escalate_instead_of_bouncing()
+    {
+        await using var p = For("12-bounce-cap");
+        p.Vault.Add("AW-T-1", Notes.Typed("task", "in-review", string.Format(Held, "r1") + "\n" + ThirdReview));
+        await using var reviewer = await p.Session("reviewer", "r1");
+        var none = new Dictionary<string, object?>();
+
+        (await Pipeline.Errors(reviewer.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-T-1", ["trigger"] = "changes-requested", ["output"] = none })))
+            .ShouldContain("guard-failed");
+        await Pipeline.Ok(reviewer.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-T-1", ["trigger"] = "escalated", ["output"] = none }));
+
+        (await p.Stored("AW-T-1")).State.Value.ShouldBe("needs-human");
+    }
 }
