@@ -25,7 +25,7 @@ public class CommandSamplesTests
         var loaded = WorkflowYaml.Loaded(WorkflowYaml.Reader(commands: Catalog).Read(Composite));
 
         loaded.Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Runs).Select(r => r.Command).Distinct()
-            .ShouldBe(["lint", "run-tests", "merge-branch", "push"], ignoreOrder: true);
+            .ShouldBe(["open-worktree", "lint", "run-tests", "merge-branch", "push"], ignoreOrder: true);
     }
 
     [Fact]

@@ -1,6 +1,7 @@
 # kanban.reviewed.workflow.yaml with the server doing the mechanical work through `before:`.
 # Needs Commands:Path = samples/commands.yaml and Worktree:RepoRoot; docs/command-examples.md
 # shows each piece on its own.
+#   task   backlog claim          open the task's worktree (idempotent)
 #   task   backlog -> in-review   lint, then tests, in the task's worktree; a failure rejects the submit
 #   task   in-review -> done      merge the task branch into the repo's checked-out branch, records `merge`
 #   story  merging -> done        push, records `merge` (the record that gates `done`); the dev submits `{}`
@@ -189,7 +190,7 @@ types:
       backlog:
         context: {parent: [Technical Direction, Test Plan]}
         actions:
-          claim: {roles: dev, guards: {parent-in: in-progress}}
+          claim: {roles: dev, guards: {parent-in: in-progress}, before: [open-worktree]}
           ask: {roles: dev}
           submitted:
             roles: dev

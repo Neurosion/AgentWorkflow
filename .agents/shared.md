@@ -35,6 +35,6 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 ## Shell and worktrees
 - `git -C <path> ...`. Never `cd <path> && git ...`. No `cd` at all.
 - Code work only in the claim's worktree `agents/worktrees/<task-id>`, branch `task/<task-id>`. Edit only `fileScope` paths; `check_file_scope` when unsure.
-- After claiming, create it: `git -C <repo> worktree add -b task/<task-id> agents/worktrees/<task-id>` (no `open_worktree` tool; skip if the workflow's claim already opened it).
+- The claim opens it (`before: [open-worktree]`). Only if the workflow's claim does not, create it by hand: `git -C <repo> worktree add -b task/<task-id> agents/worktrees/<task-id>`.
 - Same shell sequence 3+ times → `raise_flag(tooling, "repeated: <command>")`. It's a tool candidate.
 - Merge only at a `merging` stage (dev). Never push or remove worktrees; human does.

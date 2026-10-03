@@ -136,7 +136,7 @@ Order inside `before` matters: later commands don't run after a failure.
 
 ## Worktree per task
 
-The server has no `open_worktree` tool; a command does it. `open-worktree` is idempotent (`unless: {exists: "{worktree}/.git"}` skips it when the worktree is there) and needs `Worktree:RepoRoot`. Open it on the claim so the lease holder has a checkout, remove it when the work is done. `kanban.commands.workflow.yaml` runs lint/tests/merge in `{worktree}` but does not open it, so add this (or create it by hand) before using it.
+The server has no `open_worktree` tool; a command does it. `open-worktree` is idempotent (`unless: {exists: "{worktree}/.git"}` skips it when the worktree is there) and needs `Worktree:RepoRoot`. Open it on the claim so the lease holder has a checkout, remove it when the work is done. `kanban.commands.workflow.yaml` opens it on the dev's task claim (`before: [open-worktree]`) and runs lint/tests/merge in it; no sample removes it.
 
 ```yaml
 backlog:                                       # task states
