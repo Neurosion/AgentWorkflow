@@ -1,14 +1,12 @@
 {
   "name": "agentworkflow",
-  "owner": { "name": "James Winter" },
+  "owner": {
+    "name": "James Winter"
+  },
   "plugins": [
     {
       "name": "agentworkflow",
-      "source": {
-        "source": "git-subdir",
-        "url": "Neurosion/AgentWorkflow",
-        "path": "samples/claude-code/plugin"
-      }
+      "source": "./samples/claude-code/plugin"
     }
   ]
 }
