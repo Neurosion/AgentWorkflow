@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using AgentWorkflow.Infrastructure.Security;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -20,6 +22,41 @@ public static class TokenFilters
     // every tool class's declared parameters (item, item_id, stage, path, role, question, answer, category,
     // text) - no collision.
     public const string TokenArgumentKey = "token";
+
+    // A client builds its tool call from the listed schema and may drop an undeclared argument, so every tool declares
+    // the token it needs. Required, because every call fails without it.
+    public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> DeclareToken(
+        McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) =>
+        async (request, ct) =>
+        {
+            var listed = await next(request, ct);
+            foreach (var tool in listed.Tools)
+            {
+                tool.InputSchema = WithToken(tool.InputSchema);
+            }
+
+            return listed;
+        };
+
+    private static JsonElement WithToken(JsonElement schema)
+    {
+        var node = JsonNode.Parse(schema.GetRawText())!.AsObject();
+        var properties = node["properties"] as JsonObject ?? [];
+        properties[TokenArgumentKey] = new JsonObject
+        {
+            ["type"] = "string",
+            ["description"] = "Your identity token; pass it on every call.",
+        };
+        node["properties"] = properties;
+        var required = node["required"] as JsonArray ?? [];
+        if (!required.Any(r => r?.GetValue<string>() == TokenArgumentKey))
+        {
+            required.Add(TokenArgumentKey);
+        }
+
+        node["required"] = required;
+        return JsonSerializer.SerializeToElement(node);
+    }
 
     // Registered inside ToolAccess.Contained, so a bad token here is caught there and turned into a Violation.
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> DecodeForCall(

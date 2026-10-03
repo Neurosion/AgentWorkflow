@@ -126,6 +126,10 @@ dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default -
 
 Prints an HMAC-signed token (same secret as `Session:TokenSecret`) to stdout. The token carries `workflowId`/`role`/`actor` as claims; the server verifies it server-side, so it's unforgeable — but it rides as a normal, visible tool-call argument (`token`), not a hidden channel, since no MCP client (including Claude Code's) lets an agent attach custom per-call metadata. **The agent must be told, in its own instructions, to pass its token as the `token` argument on every call** (see [agent-instructions.md](agent-instructions.md)); nothing forwards it automatically, and nothing server-side stops an agent from using the wrong persona's token if its instructions don't tell it not to (the persona-file-read guard that would close that gap isn't built yet).
 
+Every listed tool declares `token` as a required string, so a client building a call from the schema includes it.
+
+To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --actor run1` prints a JSON object `role -> token`; each token's actor is `<actor>-<role>`. Minting is never an MCP tool (an agent that could call it could mint any role): it is the CLI, the user-only `/act-as <role> <action> <item>` skill, and the `mint-role-tokens` skill for an orchestrator that gives each subagent only its own token. Whoever runs the CLI needs `Session:TokenSecret`, so keep it out of subagent environments.
+
 `ListTools` is the one exception: the MCP protocol's `ListToolsRequestParams` carries no per-call argument at all (only a pagination cursor), so no token can ride on it either — a server with no default identity lists no tools until a `CallTool` with a valid token succeeds.
 
 ### 3. Claude Code

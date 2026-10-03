@@ -31,6 +31,22 @@ public class ToolSurfaceTests
         listed.ShouldBe(Registered, ignoreOrder: true);
     }
 
+    [Fact]
+    public async Task Every_listed_tool_declares_a_required_token()
+    {
+        await using var server = await TestServer.StartAsync("dev");
+
+        var tools = (await server.Client.ListToolsAsync(new ModelContextProtocol.Protocol.ListToolsRequestParams(), TestContext.Current.CancellationToken)).Tools;
+
+        tools.ShouldNotBeEmpty();
+        foreach (var tool in tools)
+        {
+            var schema = tool.InputSchema;
+            schema.GetProperty("properties").GetProperty("token").GetProperty("type").GetString().ShouldBe("string", tool.Name);
+            schema.GetProperty("required").EnumerateArray().Select(e => e.GetString()).ShouldContain("token", tool.Name);
+        }
+    }
+
     // TP-87
     [Fact]
     public async Task Build_registers_read_claim_flag_decision_submit_and_scope_tools_only()

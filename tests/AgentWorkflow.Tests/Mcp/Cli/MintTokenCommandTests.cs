@@ -60,6 +60,26 @@ public sealed class MintTokenCommandTests
     }
 
     [Fact]
+    public async Task Roles_mints_one_token_per_role_with_its_own_actor()
+    {
+        var stdout = new StringWriter();
+
+        var exit = await MintTokenCommand.RunAsync(
+            () => BuildHost(["--workflow", "default", "--roles", "dev,qa", "--actor", "run1"]), stdout, new StringWriter());
+
+        exit.ShouldBe(0);
+        var minted = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(stdout.ToString())!;
+        minted.Keys.ShouldBe(["dev", "qa"], ignoreOrder: true);
+        var validator = new HmacTokenValidator(Options.Create(new TokenOptions { TokenSecret = Secret }));
+        foreach (var (role, token) in minted)
+        {
+            var claims = validator.Validate(token);
+            claims.Role.ShouldBe(role);
+            claims.Actor.ShouldBe($"run1-{role}");
+        }
+    }
+
+    [Fact]
     public async Task Missing_workflow_fails_without_starting_the_host()
     {
         var stdout = new StringWriter();

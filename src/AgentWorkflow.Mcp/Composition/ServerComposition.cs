@@ -115,6 +115,7 @@ public static class ServerComposition
             .WithTools<FileScopeTools>()
             .WithTools<WorktreeTools>()
             .WithRequestFilters(filters => filters
+                .AddListToolsFilter(TokenFilters.DeclareToken)
                 // Contained wraps everything after it, including a bad-token throw from DecodeForCall, into the same internal-error Violation as a tool failure.
                 .AddCallToolFilter(ToolAccess.Contained)
                 .AddCallToolFilter(TokenFilters.DecodeForCall)
