@@ -2,7 +2,6 @@ using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Enforcement.Claiming;
 using AgentWorkflow.Application.Enforcement.Assignment;
-using AgentWorkflow.Application.Enforcement.Decisions;
 using AgentWorkflow.Application.Enforcement.Flags;
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Application.Reporting;
@@ -18,7 +17,6 @@ using AgentWorkflow.Infrastructure.Security;
 using AgentWorkflow.Infrastructure.Workflows;
 using AgentWorkflow.Mcp.Tools.Enforcement.Assignment;
 using AgentWorkflow.Mcp.Tools.Enforcement.Claiming;
-using AgentWorkflow.Mcp.Tools.Enforcement.Decisions;
 using AgentWorkflow.Mcp.Tools.Enforcement.Flags;
 using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
@@ -94,9 +92,6 @@ public static class ServerComposition
         services.AddScoped<ClaimNext>();
         services.AddScoped<ListReadyWork>();
         services.AddScoped<RaiseFlag>();
-        services.AddScoped<DecisionWrite>();
-        services.AddScoped<AskDecision>();
-        services.AddScoped<AnswerDecision>();
         services.AddScoped<Assign>();
         services.AddOptions<ReportingOptions>().Bind(config.GetSection(ReportingSection))
             .Validate(o => o.MaxItems >= 1, $"{ReportingSection}:{nameof(ReportingOptions.MaxItems)} must be at least 1.")
@@ -110,7 +105,6 @@ public static class ServerComposition
             .WithTools<ReportTools>()
             .WithTools<ClaimTools>()
             .WithTools<FlagTools>()
-            .WithTools<DecisionTools>()
             .WithTools<SubmitTools>()
             .WithTools<AssignTools>()
             .WithTools<FileScopeTools>()

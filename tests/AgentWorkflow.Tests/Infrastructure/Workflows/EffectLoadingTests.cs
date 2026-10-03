@@ -16,14 +16,15 @@ public class EffectLoadingTests
 
     // Re-review `all` (F-55 as an F-56 effect): a reopened review sends every passed sibling review back to pending.
     public static string ReReviewAll { get; } = Mutate(
-        SampleText,
-        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}",
-        """
-              - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system,
-                 effects: [{target: siblings, types: [code-review, security-review],
-                            states: {class: satisfies-dependencies}, set: {status: pending}}]}
-              - {from: passed, to: pending, trigger: rereview, roles: system}
-        """.TrimEnd());
+        Mutate(
+            SampleText,
+            "          findings-resolved: {roles: system, to: pending}",
+            "          findings-resolved:\n"
+            + "            roles: system\n"
+            + "            to: pending\n"
+            + "            effects: [{target: siblings, types: [code-review, security-review], states: {class: satisfies-dependencies}, set: {status: pending}}]"),
+        "      passed: {kind: terminal, satisfies-dependencies: true}",
+        "      passed:\n        kind: terminal\n        satisfies-dependencies: true\n        actions:\n          rereview: {roles: system, to: pending}");
 
     private static string SelfPriority(string rule) =>
         Mutate(Minimal, MinimalFinish, $"- {{from: open, to: done, trigger: finish, roles: dev, effects: [{{target: self, set: {{priority: {rule}}}}}]}}");

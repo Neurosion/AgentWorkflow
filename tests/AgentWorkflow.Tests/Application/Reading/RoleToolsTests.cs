@@ -10,9 +10,9 @@ namespace AgentWorkflow.Tests.Application.Reading;
 
 public class RoleToolsTests
 {
-    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, GetRoleTools, ListReadyWork, RaiseFlag, AskDecision];
+    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, GetRoleTools, ListReadyWork, RaiseFlag];
 
-    // TP-84: sample roles. check_file_scope: dev and code-reviewer own stages on the file-scoped task type.
+    // TP-84: sample roles. check_file_scope: dev and code-reviewer claim states on the file-scoped task type.
     public static TheoryData<string, string[]> SampleRoles => new()
     {
         { "business-analyst", [.. AgentBase, ClaimNext, Submit] },
@@ -21,7 +21,7 @@ public class RoleToolsTests
         { "dev", [.. AgentBase, ClaimNext, Submit, CheckFileScope, OpenWorktree] },
         { "code-reviewer", [.. AgentBase, ClaimNext, Submit, CheckFileScope, OpenWorktree] },
         { "security-reviewer", [.. AgentBase, ClaimNext, Submit] },
-        { "human", [.. ToolNames.Read, Submit, AnswerDecision, Assign] },
+        { "human", [.. ToolNames.Read, Submit, Assign] },
     };
 
     [Theory]
@@ -41,18 +41,16 @@ public class RoleToolsTests
         foreach (var role in RoleTools.Roles(Definition))
         {
             var tools = RoleTools.For(Definition, role);
-            var stages = Definition.Types.Where(t => t.Stages.Any(s => s.Role == role)).ToList();
+            var stages = Definition.Types.Where(t => t.Claims.Any(c => c.Roles.Contains(role))).ToList();
             var transitions = Definition.Types.SelectMany(t => t.Transitions).Where(t => t.Roles.Contains(role)).ToList();
             var answers = transitions.Any(t => t.Trigger == WorkflowTriggers.Answer);
 
             tools.Contains(ClaimNext).ShouldBe(stages.Count > 0, role.Value);
-            tools.Contains(Submit).ShouldBe(transitions.Any(t => t.Trigger != WorkflowTriggers.Ask && t.Trigger != WorkflowTriggers.Answer), role.Value);
+            tools.Contains(Submit).ShouldBe(transitions.Count > 0, role.Value);
             tools.Contains(CheckFileScope).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
             tools.Contains(OpenWorktree).ShouldBe(stages.Any(t => t.HasFileScope), role.Value);
-            tools.Contains(AnswerDecision).ShouldBe(answers, role.Value);
             tools.Contains(Assign).ShouldBe(answers, role.Value);
             tools.Contains(RaiseFlag).ShouldBe(!answers, role.Value);
-            tools.Contains(AskDecision).ShouldBe(!answers, role.Value);
             ToolNames.Read.ShouldBeSubsetOf(tools);
         }
     }

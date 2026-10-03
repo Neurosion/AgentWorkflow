@@ -191,9 +191,8 @@ public class SubmitTests
     public async Task Record_effect_writes_an_activity_onto_each_related_item_in_the_same_operation()
     {
         _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText,
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev}",
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev,\n"
-            + "         effects: [{target: related, relation: blocks, record: {kind: dev-note, outcome: upstream-submitted}}]}"));
+            Submitted,
+            SubmittedWith("effects: [{target: related, relation: blocks, record: {kind: dev-note, outcome: upstream-submitted}}]")));
         Note(Story, "story", "in-progress")
             .Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"), "blocks: [\"[[AW-US-1-T2]]\"]")
             .Note("AW-US-1-T2", "task", "backlog", Parent(Story));
@@ -212,8 +211,8 @@ public class SubmitTests
     public async Task Omitted_trigger_never_picks_an_abandoning_transition()
     {
         _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText,
-            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: human}",
-            "      - {from: open, to: wont-fix, trigger: wont-fix, roles: [human, dev], when: {note: drop}}"));
+            "          wont-fix: {roles: human, to: wont-fix}",
+            "          wont-fix: {roles: [human, dev], to: wont-fix, when: {note: drop}}"));
         Note(Story, "story", "in-review")
             .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
             .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"));
@@ -247,8 +246,8 @@ public class SubmitTests
     {
         _runtime = Runtime(WorkflowYaml.Mutate(
             EffectLoadingTests.ReReviewAll,
-            "      - {from: passed, to: pending, trigger: rereview, roles: system}",
-            "      - {from: passed, to: pending, trigger: rereview, roles: system, effects: [{target: parent, set: {priority: 5}}]}"));
+            "          rereview: {roles: system, to: pending}",
+            "          rereview: {roles: system, to: pending, effects: [{target: parent, set: {priority: 5}}]}"));
         Note(Story, "story", "in-review")
             .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
             .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
@@ -283,11 +282,14 @@ public class SubmitTests
     private static readonly string ReReviewOnPass = WorkflowYaml.Mutate(
         WorkflowYaml.Mutate(
             WorkflowYaml.SampleText,
-            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n",
-            "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n"
-            + "         effects: [{target: siblings, types: [code-review], states: {class: satisfies-dependencies}, set: {status: pending}}],\n"),
-        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}",
-        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}\n      - {from: passed, to: pending, trigger: rereview, roles: system}");
+            "          approved: {roles: security-reviewer, to: passed, when: {outcome: clean}}",
+            "          approved:\n"
+            + "            roles: security-reviewer\n"
+            + "            to: passed\n"
+            + "            when: {outcome: clean}\n"
+            + "            effects: [{target: siblings, types: [code-review], states: {class: satisfies-dependencies}, set: {status: pending}}]"),
+        "      passed: {kind: terminal, satisfies-dependencies: true}",
+        "      passed:\n        kind: terminal\n        satisfies-dependencies: true\n        actions:\n          rereview: {roles: system, to: pending}");
 
     private const string Clean = """{"outcome": "clean", "findings": []}""";
 
@@ -450,11 +452,10 @@ public class SubmitTests
         _runtime = Runtime(WorkflowYaml.Mutate(
             WorkflowYaml.Mutate(
                 WorkflowYaml.SampleText,
-                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: system }",
-                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: system,\n"
-                +"         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
-            "      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n",
-            "      - {from: done, to: in-review, trigger: reopened, roles: system}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
+                "          tasks-complete: {roles: system, to: in-review}",
+                "          tasks-complete:\n            roles: system\n            to: in-review\n            effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]"),
+            "      done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}\n      obsolete: {kind: terminal}\n\n  # Verification",
+            "      done:\n        kind: terminal\n        satisfies-dependencies: true\n        satisfies-siblings: true\n        actions:\n          reopened: {roles: system, to: in-review}\n      obsolete: {kind: terminal}\n\n  # Verification"));
         Note(Story, "story", "in-progress")
             .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
             .Note("AW-US-1-T2", "task", "done", Parent(Story));
@@ -467,14 +468,15 @@ public class SubmitTests
         (await Stored("AW-US-1-T2")).State.Value.ShouldBe("done");
     }
 
-    private const string Submitted = "      - {from: backlog, to: in-review, trigger: submitted, roles: dev}";
+    private const string Submitted = "          submitted:\n            roles: dev\n";
+
+    private static string SubmittedWith(string extra) => Submitted + $"            {extra}\n";
 
     private void WithMergeCommand(string records)
     {
         _catalog.Find("check").Returns(new CommandSpec(
             "check", "dotnet", [new(["test", "{item.id}"], null)], new Dictionary<string, InputSpec>(), null, TimeSpan.FromSeconds(5), 1000, records, []));
-        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check}]}"), _catalog);
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith("before: [{command: check}]")), _catalog);
         Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
     }
 
@@ -506,8 +508,8 @@ public class SubmitTests
     {
         _catalog.Find("check").Returns(new CommandSpec(
             "check", "dotnet", [new(["test", "{item.id}"], null)], new Dictionary<string, InputSpec>(), null, TimeSpan.FromSeconds(5), 1000, null, []));
-        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
-            $"      - {{from: backlog, to: in-review, trigger: submitted, roles: dev, after: [{{command: check}}]{extra}}}"), _catalog);
+        var body = string.Join("\n            ", new[] { "after: [{command: check}]", extra }.Where(line => line != ""));
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith(body)), _catalog);
         Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
     }
 
@@ -538,7 +540,7 @@ public class SubmitTests
     [Fact]
     public async Task A_transition_that_keeps_its_lease_leaves_the_holder_in_place()
     {
-        WithAfterCommand(", keep-lease: true");
+        WithAfterCommand("keep-lease: true");
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
 
         Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
@@ -550,8 +552,7 @@ public class SubmitTests
     public void An_after_command_that_records_an_activity_fails_to_load()
     {
         WithMergeCommand("test-run");
-        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, after: [{command: check}]}");
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith("after: [{command: check}]"));
 
         WorkflowYaml.Failures(WorkflowYaml.Parse(yaml, commands: _catalog)).ShouldContain(v => v.Code == ViolationCode.CommandFailed && v.Message.Contains("after"));
     }
@@ -559,8 +560,7 @@ public class SubmitTests
     [Fact]
     public void A_workflow_naming_an_unconfigured_command_fails_to_load()
     {
-        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check}]}");
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith("before: [{command: check}]"));
 
         WorkflowYaml.Failures(WorkflowYaml.Parse(yaml)).ShouldContain(v => v.Code == ViolationCode.CommandFailed && v.Message.Contains("not configured"));
     }
@@ -570,8 +570,7 @@ public class SubmitTests
     {
         _catalog.Find("check").Returns(new CommandSpec(
             "check", "dotnet", [new(["{ref}"], null)], new Dictionary<string, InputSpec> { ["ref"] = new("[a-z]+", true, null) }, null, TimeSpan.FromSeconds(5), 1000, null, []));
-        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
-            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: check, with: {other: x}}]}");
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith("before: [{command: check, with: {other: x}}]"));
 
         WorkflowYaml.Failures(WorkflowYaml.Parse(yaml, commands: _catalog)).ShouldContain(v => v.Message.Contains("missing [ref]"));
     }
@@ -655,6 +654,45 @@ public class SubmitTests
           advances:
             - {child: decision, states: {class: terminal}, parent: job, trigger: resume}
         """;
+
+    private const string Question = """{"children": {"decision": [{"title": "Which store?"}]}}""";
+
+    // Every claimed stage state of every sample type, asked by its holder.
+    [Theory]
+    [InlineData("story", "backlog", "business-analyst", false)]
+    [InlineData("story", "defined", "architect", false)]
+    [InlineData("story", "architected", "qa", false)]
+    [InlineData("task", "backlog", "dev", true)]
+    [InlineData("task", "in-review", "code-reviewer", true)]
+    [InlineData("finding", "open", "dev", true)]
+    [InlineData("code-review", "pending", "code-reviewer", true)]
+    [InlineData("security-review", "pending", "security-reviewer", true)]
+    public async Task A_holder_asks_from_any_claimed_stage_and_the_item_parks_on_a_decision(string type, string state, string role, bool underStory)
+    {
+        var id = underStory ? $"{Story}-X1" : Story;
+        if (underStory)
+        {
+            Note(Story, "story", "in-progress");
+        }
+
+        Note(id, type, state, underStory ? Parent(Story) : "", Leased("agent-1"));
+
+        var asked = Ok(await Run(id, role, "agent-1", Question, "ask"));
+
+        asked.State.ShouldBe("awaiting-decision");
+        asked.Created.ShouldBe([$"{id}-D1"]);
+        var parked = await Stored(id);
+        (parked.State.Value, parked.Lease?.Owner.Value).ShouldBe(("awaiting-decision", "agent-1"));
+    }
+
+    [Fact]
+    public async Task An_agent_cannot_answer_a_decision()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", Question, "ask"));
+
+        Failed(await Run("AW-US-1-T1-D1", "dev", "dev-1", """{"answer": "x"}""", "answer")).ShouldContain(v => v.Code == ViolationCode.RoleDenied);
+    }
 
     // Asking is a declared action that files a decision child and parks the holder; the answer resumes the parent where it was.
     [Fact]

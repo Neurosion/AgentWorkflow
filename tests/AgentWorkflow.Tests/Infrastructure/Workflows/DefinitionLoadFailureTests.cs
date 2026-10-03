@@ -25,10 +25,10 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     [Fact]
     public void Unknown_guard_fails_load()
     {
-        var yaml = Mutate(SampleText, "{name: sections-present, args: Description}", "{name: no-such-guard, args: Description}");
+        var yaml = Mutate(SampleText, "guards: {sections-present: Description}", "guards: {no-such-guard: Description}");
 
         var violation = Failures(Parse(yaml)).ShouldHaveSingleItem();
-        violation.Target.ShouldBe("types.story.transitions[1].guards[0]");
+        violation.Target.ShouldBe("types.story.states.defined.actions.architected.guards[0]");
         violation.Message.ShouldContain("no-such-guard");
     }
 
@@ -36,10 +36,10 @@ public sealed class DefinitionLoadFailureTests : IDisposable
     [Fact]
     public void Unresolvable_output_schema_fails_load()
     {
-        var yaml = Mutate(SampleText, "output-schema: schemas/story-backlog.json", "output-schema: schemas/missing.json");
+        var yaml = Mutate(SampleText, "schema: schemas/story-backlog.json", "schema: schemas/missing.json");
 
         var violation = Failures(Parse(yaml)).ShouldHaveSingleItem();
-        violation.Target.ShouldBe("types.story.stages[0].output-schema");
+        violation.Target.ShouldBe("types.story.states.backlog.actions.defined.output");
         violation.Message.ShouldContain("missing.json");
     }
 
@@ -138,9 +138,9 @@ public sealed class DefinitionLoadFailureTests : IDisposable
 
     private static readonly (string Code, string From, string To)[] Broken =
     [
-        ("illegal-child", "  - {parent: \"*\", child: flag}", "  - {parent: story, child: flag}\n  - {parent: task, child: flag}\n  - {parent: finding, child: flag}\n  - {parent: code-review, child: flag}\n  - {parent: security-review, child: flag}"),
-        ("illegal-child", "review: {feedback: activity-records}", "review: {feedback: {child-items: story}}"),
-        ("rejected", "trigger: tasks-complete, roles: system }", "trigger: tasks-complete, roles: human }"),
+        ("illegal-child", "  - {parent: \"*\", child: flag}", "  - {parent: story, child: flag}\n  - {parent: task, child: flag}\n  - {parent: finding, child: flag}\n  - {parent: code-review, child: flag}\n  - {parent: security-review, child: flag}\n  - {parent: decision, child: flag}"),
+        ("illegal-child", "children: [task, code-review, security-review]", "children: [task, code-review, security-review, story]"),
+        ("rejected", "tasks-complete: {roles: system, to: in-review}", "tasks-complete: {roles: human, to: in-review}"),
         ("illegal-child", "{parent: story, to: done, child: finding,", "{parent: story, to: done, child: story,"),
     ];
 

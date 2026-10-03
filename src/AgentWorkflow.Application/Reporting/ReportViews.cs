@@ -63,7 +63,8 @@ public sealed record TransitionView(
     IReadOnlyList<string> Roles,
     WhenView? When,
     IReadOnlyList<GuardView> Guards,
-    IReadOnlyList<EffectView> Effects);
+    IReadOnlyList<EffectView> Effects,
+    OutputKeysView Output);
 
 public sealed record OutputKeysView(
     IReadOnlyList<string> Sections,
@@ -72,15 +73,15 @@ public sealed record OutputKeysView(
     IReadOnlyList<string> Relations,
     IReadOnlyList<string> Children);
 
-public sealed record StageView(
+// To is the claimed state, equal to State for a claim that only takes the lease.
+public sealed record ClaimView(
     string State,
-    string Role,
+    string To,
+    IReadOnlyList<string> Roles,
     string Lease,
     IReadOnlyList<string> Projection,
     IReadOnlyList<string> ParentProjection,
-    IReadOnlyList<string> ParentStates,
-    OutputKeysView Output,
-    bool Review);
+    IReadOnlyList<GuardView> Guards);
 
 public sealed record GateView(IReadOnlyList<string> To, IReadOnlyList<string> Children, string Quantifier, SelectorView States, int Min);
 
@@ -95,7 +96,7 @@ public sealed record TypeView(
     bool FileScope,
     IReadOnlyList<StateView> States,
     IReadOnlyList<TransitionView> Transitions,
-    IReadOnlyList<StageView> Stages,
+    IReadOnlyList<ClaimView> Claims,
     IReadOnlyList<GateView> Gates,
     IReadOnlyList<AdvanceView> Advances,
     IReadOnlyList<DerivedView> Derived,

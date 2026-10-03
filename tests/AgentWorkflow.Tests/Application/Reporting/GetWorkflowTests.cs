@@ -10,20 +10,20 @@ public class GetWorkflowTests
     private const string TaskDiagram = """
         stateDiagram-v2
             state "in-review" as in_review
-            state "awaiting-human" as awaiting_human
+            state "awaiting-decision" as awaiting_decision
             [*] --> backlog
+            backlog --> awaiting_decision : ask (dev)
             backlog --> in_review : submitted (dev)
+            backlog --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
+            in_review --> awaiting_decision : ask (code-reviewer)
             in_review --> done : approved (code-reviewer)
             in_review --> backlog : changes-requested (code-reviewer)
-            backlog --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
             in_review --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
-            awaiting_human --> backlog : answer (human)
-            awaiting_human --> in_review : answer (human)
-            backlog --> awaiting_human : ask (dev)
-            in_review --> awaiting_human : ask (code-reviewer)
+            awaiting_decision --> backlog : resume (system)
+            awaiting_decision --> in_review : resume (system)
+            awaiting_decision --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
             done --> [*]
             obsolete --> [*]
-            note right of awaiting_human : park
 
         """;
 
@@ -43,19 +43,22 @@ public class GetWorkflowTests
             .ShouldBe(Definition.Types.Select(t => t.Name.Value));
 
     [Fact]
-    public void Json_describes_states_transitions_stages_and_rules()
+    public void Json_describes_states_transitions_claims_and_rules()
     {
         var story = Ok(_sut.RunJson("story")).Types.ShouldHaveSingleItem();
 
         story.Initial.ShouldBe("backlog");
         story.States.Single(s => s.Name == "done").Classes.ShouldBe(["terminal", "satisfies-dependencies"]);
-        story.States.Single(s => s.Name == "awaiting-human").Kind.ShouldBe("park");
         var architected = story.Transitions.Single(t => t.Trigger == "architected");
         architected.Guards.Select(g => g.Name).ShouldBe(["sections-present", "output-schema"]);
-        story.Transitions.Single(t => t.Trigger == "answer").ReturnToOrigin.ShouldBeTrue();
-        story.Stages.Single(s => s.State == "defined").Output.Children.ShouldBe(["task", "code-review", "security-review"]);
+        story.Transitions.Single(t => t.Trigger == "resume").ReturnToOrigin.ShouldBeTrue();
+        architected.Output.Children.ShouldBe(["task", "code-review", "security-review"]);
+        var claim = story.Claims.Single(c => c.State == "defined");
+        (claim.To, claim.Lease).ShouldBe(("defined", "01:00:00"));
+        claim.Roles.ShouldBe(["architect"]);
+        claim.Projection.ShouldBe(["Description", "Use Cases", "Acceptance Criteria"]);
         story.Gates.ShouldContain(g => g.To.Contains("done") && g.Children.Contains("task") && g.States.Class == "satisfies-dependencies");
-        story.Advances.ShouldHaveSingleItem().Trigger.ShouldBe("tasks-complete");
+        story.Advances.Select(a => a.Trigger).ShouldBe(["tasks-complete", "resume"]);
         story.Derived.Select(d => d.Name).ShouldContain("reviewed");
         story.Children.ShouldContain("flag");
     }

@@ -12,7 +12,7 @@ public class ToolSurfaceTests
 {
     private static readonly string[] Registered =
     [
-        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.AskDecision, ToolNames.AnswerDecision, ToolNames.Submit,
+        .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.Submit,
         ToolNames.Assign, ToolNames.CheckFileScope, ToolNames.OpenWorktree, ToolNames.GetRoles,
     ];
 
@@ -67,7 +67,6 @@ public class ToolSurfaceTests
 
     // TP-85: rejected by the filter, before any tool code touches the store.
     [Theory]
-    [InlineData("dev", ToolNames.AnswerDecision)]
     [InlineData("dev", ToolNames.Assign)]
     [InlineData("human", ToolNames.ClaimNext)]
     [InlineData("human", ToolNames.RaiseFlag)]

@@ -44,7 +44,7 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
         type.HasFileScope,
         [.. type.States.Select(s => new StateView(s.Name.Value, s.Kind.Value, [.. StateClass.All.Where(c => c.Includes(s)).Select(c => c.Value)]))],
         [.. type.Transitions.Where(t => !t.IsClaim).Select(Describe)],
-        [.. type.Stages.Select(Describe)],
+        [.. type.Claims.Select(DescribeClaim)],
         [.. def.Gates.Where(g => g.ParentType == type.Name).Select(g => new GateView(
             Values(g.To), Values(g.ChildTypes), g.Quantifier.Value, Describe(g.Selector), g.Min))],
         [.. def.Advances.Where(a => a.ParentType == type.Name).Select(a => new AdvanceView(a.ChildType.Value, Describe(a.Selector), a.Trigger.Value))],
@@ -65,22 +65,22 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
             e.States is { } states ? Describe(states) : null,
             e.Set.OrderBy(kv => kv.Key.Value, StringComparer.Ordinal).ToDictionary(
                 kv => kv.Key.Value,
-                kv => kv.Value is LiteralExpression literal ? literal.Value?.ToJsonString() ?? "null" : null)))]);
-
-    private static StageView Describe(StageDefinition s) => new(
-        s.State.Value,
-        s.Role.Value,
-        s.LeaseDuration.ToString("c", CultureInfo.InvariantCulture),
-        Values(s.Projection),
-        Values(s.ParentProjection),
-        Values(s.ParentStates),
+                kv => kv.Value is LiteralExpression literal ? literal.Value?.ToJsonString() ?? "null" : null)))],
         new OutputKeysView(
-            [.. s.Output.Sections.Keys.Order(StringComparer.Ordinal)],
-            Values(s.Output.Activities),
-            Values([.. s.Output.Resolves.Select(r => r.Kind)]),
-            Values(s.Output.Relations),
-            Values(s.Output.Children)),
-        s.Review is not null);
+            [.. t.Output.Sections.Keys.Order(StringComparer.Ordinal)],
+            Values(t.Output.Activities),
+            Values([.. t.Output.Resolves.Select(r => r.Kind)]),
+            Values(t.Output.Relations),
+            Values(t.Output.Children)));
+
+    private static ClaimView DescribeClaim(TransitionDefinition c) => new(
+        c.From.Value,
+        c.Target is TransitionTarget.State s ? s.Name.Value : c.From.Value,
+        Values(c.Roles),
+        c.Lease!.Duration.ToString("c", CultureInfo.InvariantCulture),
+        Values(c.Context?.Sections ?? []),
+        Values(c.Context?.Parent ?? []),
+        [.. c.Guards.Select(g => new GuardView(g.Name, g.Args))]);
 
     private static SelectorView Describe(StateSelector selector) => selector switch
     {

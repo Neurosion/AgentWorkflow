@@ -6,8 +6,6 @@ namespace AgentWorkflow.Application;
 // Role → tools, derived from the definition so a role never sees a tool it can't legally use.
 public static class RoleTools
 {
-    private static readonly TriggerName[] DedicatedTriggers = [WorkflowTriggers.Ask, WorkflowTriggers.Answer];
-
     // Every role the definition names; rollup is the server's own and never a session.
     public static IReadOnlySet<RoleName> Roles(WorkflowDefinition def)
     {
@@ -18,7 +16,7 @@ public static class RoleTools
             .ToHashSet();
     }
 
-    // Answer roles are humans: they answer parked items and assign work rather than raise flags or ask.
+    // Answer roles are humans: they answer asks through submit and assign work rather than raise flags.
     // Read tools go to every role: answering a decision needs the item.
     public static IReadOnlySet<string> For(WorkflowDefinition def, RoleName role)
     {
@@ -33,10 +31,10 @@ public static class RoleTools
         var transitions = def.Types.SelectMany(t => t.Transitions).Where(t => t.Roles.Contains(role)).ToList();
         var answers = transitions.Any(t => t.Trigger == WorkflowTriggers.Answer);
         var tools = new HashSet<string>(ToolNames.Read, StringComparer.Ordinal);
-        Add(tools, !answers, ToolNames.RaiseFlag, ToolNames.AskDecision);
-        Add(tools, answers, ToolNames.AnswerDecision, ToolNames.Assign);
+        Add(tools, !answers, ToolNames.RaiseFlag);
+        Add(tools, answers, ToolNames.Assign);
         Add(tools, owned.Count > 0, ToolNames.ClaimNext);
-        Add(tools, transitions.Any(t => !DedicatedTriggers.Contains(t.Trigger)), ToolNames.Submit);
+        Add(tools, transitions.Count > 0, ToolNames.Submit);
         Add(tools, owned.Any(t => t.HasFileScope), ToolNames.CheckFileScope, ToolNames.OpenWorktree);
         return tools;
     }

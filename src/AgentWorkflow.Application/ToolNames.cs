@@ -13,10 +13,8 @@ public static class ToolNames
     public const string ListReadyWork = "list_ready_work";
     public const string Submit = "submit";
     public const string RaiseFlag = "raise_flag";
-    public const string AskDecision = "ask_decision";
     public const string CheckFileScope = "check_file_scope";
     public const string OpenWorktree = "open_worktree";
-    public const string AnswerDecision = "answer_decision";
     public const string Assign = "assign";
     public const string WorkflowState = "workflow_state";
     public const string WorkflowSummary = "workflow_summary";

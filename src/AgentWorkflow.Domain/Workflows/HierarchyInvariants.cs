@@ -17,6 +17,7 @@ internal sealed class HierarchyInvariants(
         .. FlagEverywhere(),
         .. Suffixes(),
         .. scope.Types.SelectMany(t => t.Stages.SelectMany(s => Stage(t, s))),
+        .. scope.Types.Where(t => t.Stages.Count == 0).SelectMany(t => t.Transitions.SelectMany(tr => Action(t, tr))),
     ];
 
     private IEnumerable<Violation> SpecialTypes()
@@ -96,16 +97,36 @@ internal sealed class HierarchyInvariants(
         }
     }
 
-    private IEnumerable<Violation> Review(ItemTypeDefinition type, StageDefinition stage, string what)
+    private IEnumerable<Violation> Action(ItemTypeDefinition type, TransitionDefinition action)
     {
-        switch (stage.Review?.Feedback)
+        var what = $"Action '{action.Trigger}' from '{action.From}' of type '{type.Name}'";
+        foreach (var child in action.Output.Children)
+        {
+            foreach (var v in scope.Declared(child, $"{what} output child").Concat(scope.Allowed(type.Name, child, $"{what} output")))
+            {
+                yield return v;
+            }
+        }
+
+        foreach (var v in Review(type, action.Review, action.From, what))
+        {
+            yield return v;
+        }
+    }
+
+    private IEnumerable<Violation> Review(ItemTypeDefinition type, StageDefinition stage, string what) =>
+        Review(type, stage.Review, stage.State, what);
+
+    private IEnumerable<Violation> Review(ItemTypeDefinition type, ReviewSettings? review, StateName state, string what)
+    {
+        switch (review?.Feedback)
         {
             case FeedbackMode.ChildItems items:
                 return scope.Declared(items.FindingType, $"{what} finding type")
                     .Concat(scope.Allowed(type.Name, items.FindingType, $"{what} review"));
-            case null when stage.Review is not null && findingType is null:
-                return [Rejected($"{what} review has no feedback mode and no finding type is declared.", stage.State.Value)];
-            case null when stage.Review is not null:
+            case null when review is not null && findingType is null:
+                return [Rejected($"{what} review has no feedback mode and no finding type is declared.", state.Value)];
+            case null when review is not null:
                 return scope.Allowed(type.Name, findingType!, $"{what} review");
             default:
                 return [];

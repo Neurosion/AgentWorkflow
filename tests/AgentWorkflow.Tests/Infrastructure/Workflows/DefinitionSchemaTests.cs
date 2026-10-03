@@ -42,13 +42,12 @@ public class DefinitionSchemaTests
 
     // TP-57
     [Theory]
-    [InlineData("child", "{parent: task, child: finding}", "{parent: task, child: [finding]}")]
+    [InlineData("child", "{parent: finding, child: decision}", "{parent: finding, child: [decision]}")]
     [InlineData("to", "{parent: story, to: done, child: task,", "{parent: story, to: [done], child: task,")]
     [InlineData("gate child", "{parent: story, to: done, child: task,", "{parent: story, to: done, child: [task],")]
     [InlineData("all-in", "all-in: backlog, min: 1}", "all-in: [backlog], min: 1}")]
-    [InlineData("parent-states", "parent-states: in-progress,", "parent-states: [in-progress],")]
-    [InlineData("roles", "{from: backlog, to: in-review, trigger: submitted, roles: dev}", "{from: backlog, to: in-review, trigger: submitted, roles: [dev]}")]
-    [InlineData("from", "{from: backlog, to: in-review, trigger: submitted, roles: dev}", "{from: [backlog], to: in-review, trigger: submitted, roles: dev}")]
+    [InlineData("parent-in", "guards: {parent-in: in-progress}", "guards: {parent-in: [in-progress]}")]
+    [InlineData("roles", "ask: {roles: dev}", "ask: {roles: [dev]}")]
     [InlineData("states", "{child: task, states: {class: satisfies-dependencies}", "{child: task, states: [done]")]
     public void Scalar_and_one_element_list_load_identically(string field, string scalar, string list)
     {
@@ -75,9 +74,9 @@ public class DefinitionSchemaTests
     // TP-57, TP-260
     [Theory]
     [InlineData("all-in: {class: terminal}}\n    - {parent: story, to: [obsolete", "all-in: {class: finished}}\n    - {parent: story, to: [obsolete", "rollups.gates[1].all-in.class")]
-    [InlineData("{name: obsolete, kind: terminal}\n      - {name: cancelled", "{name: obsolete, kind: final}\n      - {name: cancelled", "types.story.states[7].kind")]
+    [InlineData("obsolete: {kind: terminal}", "obsolete: {kind: final}", "types.story.states.obsolete.kind")]
     [InlineData("{parent: story, to: done, child: task, all-in:", "{parent: story, to: done, child: task, some-in:", "rollups.gates[0].some-in")]
-    [InlineData("review: {feedback: activity-records}", "review: {feedback: records}", "types.task.stages[1].review.feedback")]
+    [InlineData("feedback: activity-records", "feedback: records", "types.task.states.in-review.output.feedback")]
     public void Unknown_closed_value_fails_load_naming_the_yaml_path(string from, string to, string path) =>
         Failures(Parse(Mutate(SampleText, from, to))).ShouldContain(v => v.Code == ViolationCode.SchemaInvalid && v.Target == path);
 
@@ -87,7 +86,7 @@ public class DefinitionSchemaTests
     {
         var story = TypeOf("story");
         story.StateOf(new("done"))!.Kind.ShouldBe(StateKind.Terminal);
-        story.StateOf(new("awaiting-human"))!.Kind.ShouldBe(StateKind.Park);
+        story.StateOf(new("awaiting-decision"))!.Kind.ShouldBe(StateKind.Normal);
         story.StateOf(new("backlog"))!.Kind.ShouldBe(StateKind.Normal);
         Definition.Gates.Select(g => g.Quantifier).ShouldAllBe(q => q == Quantifier.AllIn);
     }
@@ -95,16 +94,16 @@ public class DefinitionSchemaTests
     [Fact]
     public void Feedback_child_items_may_name_its_finding_type()
     {
-        var yaml = Mutate(SampleText, "review: {feedback: child-items}", "review: {feedback: {child-items: finding}}");
+        var yaml = Mutate(SampleText, "feedback: child-items", "feedback: {child-items: finding}");
 
         Loaded(Parse(yaml)).Definition.TypeOf(new("code-review")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
-            .StageAt(new("pending"))!.Review!.Feedback.ShouldBe(new FeedbackMode.ChildItems(new("finding")));
+            .Transitions.Single(t => t.Trigger == new TriggerName("approved")).Review!.Feedback.ShouldBe(new FeedbackMode.ChildItems(new("finding")));
     }
 
     [Fact]
     public void Stage_lease_is_iso_8601_and_defaults_from_options()
     {
-        TypeOf("story").Stages.ShouldAllBe(s => s.LeaseDuration == TimeSpan.FromHours(1));
+        TypeOf("story").Claims.ShouldAllBe(c => c.Lease!.Duration == TimeSpan.FromHours(1));
 
         var yaml = Mutate(Minimal, "{state: open, role: dev}", "{state: open, role: dev, lease: PT45M}");
         var stage = Loaded(Parse(yaml)).Definition.Types[0].Stages.ShouldHaveSingleItem();

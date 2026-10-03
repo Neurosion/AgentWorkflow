@@ -28,7 +28,9 @@ public class ClaimNextTests
         ClaimFactory.Create(_reader, _writer, Sample(), ActorSession(role, actor), _time);
 
     private async Task<ClaimView> Ok(string role = "dev", string actor = "dev-1") =>
-        (await Claim(role, actor).RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>().Value;
+        (await Claim(role, actor).RunAsync(role, Ct)) is var outcome && outcome is Outcome<ClaimView>.Failed f
+            ? throw new ShouldAssertException(string.Join("; ", f.Violations.Select(v => $"{v.Code} {v.Target}: {v.Message}")))
+            : outcome.ShouldBeOfType<Outcome<ClaimView>.Ok>().Value;
 
     private async Task<IReadOnlyList<Violation>> Failed(string role = "dev", string actor = "dev-1") =>
         (await Claim(role, actor).RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Failed>().Violations;

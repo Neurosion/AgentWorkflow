@@ -63,10 +63,17 @@ internal sealed class TreeCompiler(YamlTree yaml)
         return sets;
     }
 
-    private static IEnumerable<TreeActionDto> Actions(TreeDto tree) =>
-        tree.Actions.Values
-            .Concat(tree.Types.Values.SelectMany(t => t.States.Values).Where(s => s is not null).SelectMany(s => s!.Actions.Values))
+    // Every action as it will merge with its template, so a claim that only names its roles still counts as leasing.
+    private static IEnumerable<TreeActionDto> Actions(TreeDto tree)
+    {
+        var declared = tree.Actions.Values.OfType<TreeActionDto>();
+        var used = tree.Types.Values.SelectMany(t => t.States.Values).Where(s => s is not null)
+            .SelectMany(s => s!.Actions)
+            .Select(pair => (Body: pair.Value, Template: tree.Actions.GetValueOrDefault(pair.Value?.Uses ?? pair.Key)))
+            .Select(pair => pair.Body is null ? pair.Template : pair.Template is null ? pair.Body : Overlay(pair.Template, pair.Body))
             .OfType<TreeActionDto>();
+        return declared.Concat(used);
+    }
 
     private ItemTypeDto Type(string name, TreeTypeDto type)
     {
@@ -130,7 +137,8 @@ internal sealed class TreeCompiler(YamlTree yaml)
         }
 
         var roles = Roles(merged.Roles, path);
-        if (merged.To is null)
+        // A claim with no `to` only takes the lease where the item already is.
+        if (merged.To is null && merged.Lease is null)
         {
             _violations.Add(yaml.At(path, ViolationCode.Rejected, $"Action '{action}' has no 'to'."));
             return [];
@@ -139,7 +147,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
         // Output comes from the state unless the action says otherwise; a claim and the `all` actions take none.
         var inherits = !shared && merged.Lease is null;
         return roles
-            .GroupBy(role => Resolve(merged, role, state, inherits))
+            .GroupBy(role => Resolve(merged, role, from, state, inherits))
             .Select(group => Emit(type, from, action, group.Key, [.. group], state, path))
             .ToList();
     }
@@ -195,11 +203,11 @@ internal sealed class TreeCompiler(YamlTree yaml)
             };
 
     // The most specific layer that sets a key wins: the action's `as` for the role, the action, the state's `as`, the state.
-    private static Resolved Resolve(TreeActionDto action, string role, TreeStateDto? state, bool inherits)
+    private static Resolved Resolve(TreeActionDto action, string role, string from, TreeStateDto? state, bool inherits)
     {
         var own = action.As.GetValueOrDefault(role);
         return new Resolved(
-            own?.To ?? action.To,
+            own?.To ?? action.To ?? from,
             own?.When ?? action.When,
             own?.Guards ?? action.Guards,
             own?.Output ?? action.Output ?? (inherits ? state?.As.GetValueOrDefault(role)?.Output ?? state?.Output : null),

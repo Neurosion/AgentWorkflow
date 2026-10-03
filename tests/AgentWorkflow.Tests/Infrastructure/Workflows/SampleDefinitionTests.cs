@@ -8,7 +8,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Workflows;
 
 public class SampleDefinitionTests
 {
-    private static readonly StateName Park = new("awaiting-human");
+    private static readonly StateName Park = new("awaiting-decision");
     private static readonly RoleName Human = new("human");
     private static readonly ItemTypeName FindingType = new("finding");
     private static readonly RoleName[] Reviewers = [new("code-reviewer"), new("security-reviewer")];
@@ -24,7 +24,7 @@ public class SampleDefinitionTests
     [Fact]
     public void Sample_declares_story_task_finding_reviews_flag_and_their_pairs()
     {
-        Definition.Types.Select(t => t.Name.Value).ShouldBe(["story", "task", "finding", "code-review", "security-review", "flag"]);
+        Definition.Types.Select(t => t.Name.Value).ShouldBe(["story", "task", "finding", "code-review", "security-review", "decision", "flag"]);
         Definition.FlagType.Value.ShouldBe("flag");
         Definition.FindingType!.Value.ShouldBe("finding");
         TypeOf("code-review").IdSuffix.ShouldBe("CR");
@@ -33,48 +33,63 @@ public class SampleDefinitionTests
         var pairs = Definition.ChildRules.Select(r => $"{r.Parent}>{r.Child}").ToList();
         pairs.ShouldBe(
         [
-            "story>task", "story>finding", "story>code-review", "story>security-review",
+            "story>task", "story>finding", "story>code-review", "story>security-review", "story>decision",
             "task>finding", "code-review>finding", "security-review>finding",
-            "story>flag", "task>flag", "finding>flag", "code-review>flag", "security-review>flag", "flag>flag",
+            "task>decision", "finding>decision", "code-review>decision", "security-review>decision",
+            "story>flag", "task>flag", "finding>flag", "code-review>flag", "security-review>flag", "decision>flag", "flag>flag",
         ], ignoreOrder: true);
     }
 
     // TP-50: story review runs in review children; task review keeps activity records.
     [Fact]
-    public void Story_has_no_review_stage_and_task_review_keeps_activity_records()
+    public void Story_has_no_review_claim_and_task_review_keeps_activity_records()
     {
-        TypeOf("story").StageAt(new("in-review")).ShouldBeNull();
-        TypeOf("task").StageAt(new("in-review"))!.Review.ShouldBe(new ReviewSettings(FeedbackMode.ActivityRecords.Instance));
+        TypeOf("story").ClaimAt(new("in-review")).ShouldBeNull();
+        var approved = TypeOf("task").Transitions.Single(t => t.From == new StateName("in-review") && t.Trigger == new TriggerName("approved"));
+        approved.Review.ShouldBe(new ReviewSettings(FeedbackMode.ActivityRecords.Instance));
     }
 
     // TP-50
     [Theory]
     [MemberData(nameof(ReviewTypes))]
-    public void Review_pending_stage_files_findings_as_its_children_once_the_story_is_in_review(string type, string reviewer)
+    public void Review_pending_claim_files_findings_as_its_children_once_the_story_is_in_review(string type, string reviewer)
     {
-        var stage = TypeOf(type).Stages.ShouldHaveSingleItem();
+        var review = TypeOf(type);
+        var claim = review.ClaimAt(new("pending")).ShouldNotBeNull();
+        var approved = review.Transitions.Single(t => t.Trigger == new TriggerName("approved"));
 
-        stage.State.ShouldBe(new StateName("pending"));
-        stage.Role.ShouldBe(new RoleName(reviewer));
-        stage.Review.ShouldBe(new ReviewSettings(new FeedbackMode.ChildItems(FindingType)));
-        stage.ParentStates.ShouldBe([new StateName("in-review")]);
-        stage.OutputSchema.ShouldBe(new SchemaRef("schemas/review-pending.json"));
+        claim.Roles.ShouldBe([new RoleName(reviewer)]);
+        claim.Guards.ShouldContain(g => g.Name == "parent-in" && g.Args.SequenceEqual(new[] { "in-review" }));
+        approved.Review.ShouldBe(new ReviewSettings(new FeedbackMode.ChildItems(FindingType)));
+        approved.OutputSchema.ShouldBe(new SchemaRef("schemas/review-pending.json"));
     }
 
-    // TP-50
+    // TP-50: a claim holder asks; the ask parks the item and only a human answers the decision child.
     [Theory]
     [InlineData("story")]
     [InlineData("task")]
     [InlineData("finding")]
     [InlineData("code-review")]
     [InlineData("security-review")]
-    public void Staged_type_parks_in_its_own_state_and_only_a_human_answers(string type)
+    public void Claimable_type_asks_into_its_park_and_resumes_to_where_it_was(string type)
     {
         var def = TypeOf(type);
-        def.Park!.Name.ShouldBe(Park);
-        var answer = def.Transitions.Where(t => t.Trigger == WorkflowTriggers.Answer).ShouldHaveSingleItem();
-        answer.From.ShouldBe(Park);
-        answer.Target.ShouldBe(TransitionTarget.ReturnToOrigin.Instance);
+        var asks = def.Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).ToList();
+
+        asks.Select(a => (a.From, a.Roles.Single())).ShouldBe(def.Claims.Select(c => (c.From, c.Roles.Single())));
+        asks.ShouldAllBe(a => a.Target == new TransitionTarget.State(Park) && a.KeepLease);
+        var resume = def.Transitions.Single(t => t.From == Park && t.Trigger == new TriggerName("resume"));
+        resume.Target.ShouldBe(TransitionTarget.ReturnToOrigin.Instance);
+        resume.IsEffectOnly.ShouldBeTrue();
+        resume.KeepLease.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Only_a_human_answers_a_decision()
+    {
+        var answer = TypeOf("decision").Transitions.Where(t => t.Trigger == WorkflowTriggers.Answer).ShouldHaveSingleItem();
+
+        answer.From.ShouldBe(new StateName("open"));
         answer.Roles.ShouldBe([Human]);
     }
 
@@ -99,19 +114,6 @@ public class SampleDefinitionTests
         rules[3].Conditions.ShouldBe([new DerivedCondition.Children(FindingType, Quantifier.AnyIn, new StateSelector.Class(StateClass.NonTerminal))]);
     }
 
-    // TP-50: asks come only from load-time synthesis, one per stage state.
-    [Fact]
-    public void Sample_declares_no_ask_and_every_stage_gets_one_to_its_park()
-    {
-        SampleText.ShouldNotContain($"trigger: {WorkflowTriggers.Ask}");
-        foreach (var type in Definition.Types)
-        {
-            var asks = type.Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).ToList();
-            asks.Select(a => (a.From, a.Roles.Single())).ShouldBe(type.Stages.Select(s => (s.State, s.Role)));
-            asks.ShouldAllBe(a => a.Target == new TransitionTarget.State(type.Park!.Name));
-        }
-    }
-
     // TP-56
     [Fact]
     public void Story_lookup_rejects_derived_names_and_other_types_states()
@@ -132,7 +134,7 @@ public class SampleDefinitionTests
     [InlineData("passed")]
     public void Story_transition_to_an_undeclared_state_fails_load(string target)
     {
-        var yaml = Mutate(SampleText, "to: done,         trigger: approved,       roles: human }", $"to: {target}, trigger: approved, roles: human }}");
+        var yaml = Mutate(SampleText, "          approved: {roles: human, to: done}", $"          approved: {{roles: human, to: {target}}}");
 
         var violation = Failures(Parse(yaml)).ShouldHaveSingleItem();
         violation.Code.ShouldBe(ViolationCode.UndeclaredState);
@@ -207,7 +209,7 @@ public class SampleDefinitionTests
     [Fact]
     public void Architect_plans_tasks_and_at_least_one_child_of_each_review_type()
     {
-        TypeOf("story").StageAt(new("defined"))!.Output.Children.Select(c => c.Value).ShouldBe(["task", "code-review", "security-review"]);
+        TypeOf("story").Transitions.Single(t => t.Trigger == new TriggerName("architected")).Output.Children.Select(c => c.Value).ShouldBe(["task", "code-review", "security-review"]);
 
         var planned = Definition.Gates.Where(g => g.To.Contains(new StateName("test-planned"))).ToList();
         planned.ShouldAllBe(g => g.ParentType == new ItemTypeName("story") && g.Quantifier == Quantifier.AllIn && g.Min == 1);
@@ -224,7 +226,7 @@ public class SampleDefinitionTests
         finding.StateOf(new("fixed")).ShouldBe(new StateDefinition(new("fixed"), StateKind.Terminal, true, true));
         finding.StateOf(new("wont-fix")).ShouldBe(new StateDefinition(new("wont-fix"), StateKind.Terminal));
         finding.IsDeclared(new("verified")).ShouldBeFalse();
-        finding.Stages.Select(s => $"{s.State}:{s.Role}").ShouldBe(["open:dev"]);
+        finding.Claims.Select(c => $"{c.From}:{string.Join(",", c.Roles)}").ShouldBe(["open:dev"]);
         Moves(finding, "fixed").ShouldBe([("open>fixed", "", "dev")]);
         Moves(finding, "wont-fix").ShouldBe([("open>wont-fix", "", Human.Value)]);
     }
@@ -264,11 +266,11 @@ public class SampleDefinitionTests
 
     // TP-59
     [Fact]
-    public void Task_dev_stage_waits_for_story_in_progress()
+    public void Task_dev_claim_waits_for_story_in_progress()
     {
-        var dev = TypeOf("task").StageAt(new("backlog")).ShouldNotBeNull();
-        dev.Role.ShouldBe(new RoleName("dev"));
-        dev.ParentStates.ShouldBe([new StateName("in-progress")]);
+        var dev = TypeOf("task").ClaimAt(new("backlog")).ShouldNotBeNull();
+        dev.Roles.ShouldBe([new RoleName("dev")]);
+        dev.Guards.ShouldContain(g => g.Name == "parent-in" && g.Args.SequenceEqual(new[] { "in-progress" }));
     }
 
     // TP-59
@@ -282,10 +284,10 @@ public class SampleDefinitionTests
 
     // TP-59
     [Fact]
-    public void Task_reaches_done_through_its_own_review_stage()
+    public void Task_reaches_done_through_its_own_review_claim()
     {
         var task = TypeOf("task");
-        var reviewer = task.StageAt(new("in-review")).ShouldNotBeNull().Role;
+        var reviewer = task.ClaimAt(new("in-review")).ShouldNotBeNull().Roles.Single();
         task.Transitions.ShouldContain(t =>
             t.From == new StateName("in-review")
             && t.Target == new TransitionTarget.State(new("done"))
@@ -305,10 +307,10 @@ public class SampleDefinitionTests
 
     // TP-262
     [Fact]
-    public void Only_task_dev_and_review_stages_project_parent_sections()
+    public void Only_task_dev_and_review_claims_project_parent_sections()
     {
         var projections = Definition.Types
-            .SelectMany(t => t.Stages.Select(s => ($"{t.Name}/{s.State}", string.Join("|", s.ParentProjection))))
+            .SelectMany(t => t.Claims.Select(c => ($"{t.Name}/{c.From}", string.Join("|", c.Context?.Parent ?? []))))
             .Where(p => p.Item2.Length > 0)
             .ToList();
 
@@ -322,19 +324,18 @@ public class SampleDefinitionTests
 
     // TP-263
     [Fact]
-    public void Flag_is_a_stageless_child_of_every_type_closed_only_by_a_human()
+    public void Flag_is_an_unclaimable_child_of_every_type_closed_only_by_a_human()
     {
         var flag = TypeOf("flag");
         Definition.Types.ShouldAllBe(t => Definition.IsAllowedChild(t.Name, flag.Name));
-        flag.Stages.ShouldBeEmpty();
-        flag.Park.ShouldBeNull();
+        flag.Claims.ShouldBeEmpty();
         flag.Transitions.Select(t => $"{t.From}>{((TransitionTarget.State)t.Target).Name}").ShouldBe(["open>resolved", "open>superseded"]);
         flag.Transitions.ShouldAllBe(t => t.Roles.SequenceEqual(new[] { Human }));
     }
 
-    // Stage schemas are enforced on every submit that leaves the stage.
+    // Output schemas are enforced on every submit that carries one.
     [Fact]
-    public void Transitions_leaving_a_stage_with_an_output_schema_carry_the_schema_guard()
+    public void Transitions_with_an_output_schema_carry_the_schema_guard()
     {
         var story = TypeOf("story");
         var guards = story.Transitions.Single(t => t.Trigger == new TriggerName("architected")).Guards;

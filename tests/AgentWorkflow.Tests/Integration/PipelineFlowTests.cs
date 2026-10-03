@@ -113,28 +113,6 @@ public sealed class PipelineFlowTests : IAsyncDisposable
         (await _p.Stored(Story)).State.Value.ShouldBe("done");
     }
 
-    // TP-143, TP-144: ask parks the item; only the human answers, returning it to its pre-ask state.
-    [Fact]
-    public async Task Decision_parks_the_item_and_the_answer_returns_it()
-    {
-        await PlanStory();
-        await using (var dev = await _p.Session("dev", "dev-1"))
-        {
-            await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
-            (await Pipeline.Ok(dev.CallAsync(ToolNames.AskDecision, new() { ["item"] = Task1, ["question"] = "Which store?" })))
-                .GetProperty("state").GetString().ShouldBe("awaiting-human");
-            (await Pipeline.Errors(dev.CallAsync(ToolNames.AnswerDecision, new() { ["item"] = Task1, ["answer"] = "vault" }))).ShouldContain("role-denied");
-        }
-
-        (await _p.As("human", "james", ToolNames.AnswerDecision, new() { ["item"] = Task1, ["answer"] = "vault" }))
-            .GetProperty("state").GetString().ShouldBe("backlog");
-
-        var task = await _p.Stored(Task1);
-        task.Decisions.ShouldHaveSingleItem().Answer.ShouldBe("vault");
-        (await _p.History(Task1)).Select(t => t.To).ShouldBe(["awaiting-human", "backlog"]);
-        (await _p.Stored(Story)).State.Value.ShouldBe("in-progress");
-    }
-
     [Fact]
     public async Task Wrong_role_is_denied_and_nothing_is_written()
     {

@@ -85,38 +85,4 @@ public class EnforcementToolsTests
         (after.State, after.Lease).ShouldBe((before.State, before.Lease));
         _vault.Writes.Where(w => w.Method == HttpMethod.Patch).ShouldAllBe(w => w.Body.Contains("next-child"));
     }
-
-    // TP-113, TP-114: ask parks; the human answer returns the item to its stage for the holder.
-    [Fact]
-    public async Task Ask_then_answer_round_trips_through_the_park_state()
-    {
-        await using (var dev = await Start())
-        {
-            (await Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }))).GetProperty("item").GetString().ShouldBe("AW-US-1-T1");
-            var asked = await Ok(dev.CallAsync(ToolNames.AskDecision, new() { ["item"] = "AW-US-1-T1", ["question"] = "Which store?", ["options"] = new[] { "a", "b" } }));
-            asked.GetProperty("state").GetString().ShouldBe("awaiting-human");
-            (await ErrorCode(dev.CallAsync(ToolNames.AnswerDecision, new() { ["item"] = "AW-US-1-T1", ["answer"] = "a" }))).ShouldBe("role-denied");
-        }
-
-        await using (var human = await Start("human", "james"))
-        {
-            (await Ok(human.CallAsync(ToolNames.AnswerDecision, new() { ["item"] = "AW-US-1-T1", ["answer"] = "a" })))
-                .GetProperty("state").GetString().ShouldBe("backlog");
-        }
-
-        var item = await Stored("AW-US-1-T1");
-        item.Decisions.ShouldHaveSingleItem().Answer.ShouldBe("a");
-        item.Lease!.Owner.Value.ShouldBe("dev-1");
-        item.Transitions.Select(t => t.To.Value).ShouldBe(["awaiting-human", "backlog"]);
-    }
-
-    // F-27
-    [Fact]
-    public async Task Blank_decision_text_is_schema_invalid()
-    {
-        await using var server = await Start();
-
-        (await ErrorCode(server.CallAsync(ToolNames.AskDecision, new() { ["item"] = "AW-US-1-T1", ["question"] = " " }))).ShouldBe("schema-invalid");
-        _vault.Writes.ShouldBeEmpty();
-    }
 }
