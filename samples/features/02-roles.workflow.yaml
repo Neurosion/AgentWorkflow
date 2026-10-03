@@ -1,0 +1,42 @@
+# Feature: roles, role sets and per-role variants.
+# Keys shown: roles, role-sets, everyone, claimers, system, as (state context and action lease), uses.
+id: Roles
+flag-type: flag
+
+roles: [dev, architect, human]
+role-sets:
+  builders: [dev, architect]      # a name usable wherever `roles` is
+
+actions:
+  claim: {lease: true}
+  obsoleted: {roles: everyone, to: obsolete}   # `everyone` = every declared role
+
+types:
+  story:
+    id-suffix: ST
+    initial: open
+    states:
+      all:                           # pseudo-state: added to every non-terminal state
+        actions:
+          obsoleted:                 # bare name = the template as is
+      open:
+        # Per-role variant: the architect sees only Description when claiming here.
+        as: {architect: {context: {sections: [Description]}}}
+        actions:
+          claim:
+            roles: builders          # a role set
+            as: {dev: {lease: PT30M}}   # the dev's lease is shorter
+          finish: {roles: [dev, architect], to: done}
+      done: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

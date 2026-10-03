@@ -1,0 +1,74 @@
+using AgentWorkflow.Application;
+using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using static AgentWorkflow.Tests.Infrastructure.Workflows.WorkflowYaml;
+using Shouldly;
+
+namespace AgentWorkflow.Tests.Integration;
+
+// The feature samples run through the real server, so the cookbook's claims are exercised, not just loaded.
+public sealed class FeatureSampleFlowTests
+{
+    private static Pipeline For(string sample) => new(Path.Combine(SampleDir, "features", $"{sample}.workflow.yaml"));
+
+    [Fact]
+    public async Task Minimal_claim_then_finish_reaches_done()
+    {
+        await using var p = For("01-minimal");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "open"));
+        await using var dev = await p.Session("dev", "d1");
+
+        await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "finish", ["output"] = new Dictionary<string, object?>() }));
+
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task A_story_advances_to_done_when_its_last_task_finishes()
+    {
+        await using var p = For("05-children-and-rollups");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "backlog"));
+        await using var architect = await p.Session("architect", "a1");
+        await Pipeline.Ok(architect.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "architect" }));
+        await Pipeline.Ok(architect.CallAsync(ToolNames.Submit, new()
+        {
+            ["item"] = "AW-ST-1",
+            ["trigger"] = "planned",
+            ["output"] = new Dictionary<string, object?> { ["children"] = new Dictionary<string, object?> { ["task"] = new[] { new { title = "Only task" } } } },
+        }));
+        await Pipeline.Ok(architect.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "started", ["output"] = new Dictionary<string, object?>() }));
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("in-progress");
+
+        await using var dev = await p.Session("dev", "d1");
+        var task = (await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }))).GetProperty("item").GetString()!;
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = task, ["trigger"] = "finish", ["output"] = new Dictionary<string, object?>() }));
+
+        (await p.Stored(task)).State.Value.ShouldBe("done");
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task A_lease_that_moves_the_item_returns_it_to_backlog_when_it_lapses()
+    {
+        await using var p = For("08-leases");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "building", "lease:\n  owner: d1\n  expires: 2020-01-01T00:00:00Z"));
+        await using var other = await p.Session("dev", "d2");
+
+        var claimed = await Pipeline.Ok(other.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
+
+        claimed.GetProperty("item").GetString().ShouldBe("AW-ST-1");
+        (await p.Stored("AW-ST-1")).Lease!.Owner.Value.ShouldBe("d2");
+    }
+
+    [Fact]
+    public async Task A_story_without_a_description_cannot_be_built()
+    {
+        await using var p = For("04-guards-and-output");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "defined", "lease:\n  owner: d1\n  expires: 2099-01-01T00:00:00Z", "## Acceptance Criteria\nx\n"));
+        await using var dev = await p.Session("dev", "d1");
+
+        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "built", ["output"] = new Dictionary<string, object?>() })))
+            .ShouldContain("guard-failed");
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("defined");
+    }
+}

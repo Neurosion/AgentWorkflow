@@ -1,0 +1,44 @@
+# Feature: run catalog commands around an action. Needs the catalog (Commands:Path = samples/commands.yaml)
+# and Worktree:RepoRoot. Commands live in the catalog, never here: the catalog is the allowlist.
+# Keys shown: before, after, command, with.
+# before: runs before the commit; a failure rejects the submit and nothing is written. Also works on a claim.
+# after:  runs once committed; a failure is reported in `unfired` and never rolls back.
+id: Commands
+flag-type: flag
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          # A bare name runs the catalog command with no inputs; open-worktree is idempotent.
+          claim: {roles: dev, before: [open-worktree]}
+          # Run in list order. Entries are a bare name or {command, with: {input: template}}.
+          submitted: {roles: dev, to: in-review, before: [lint, run-tests]}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved:
+            roles: reviewer
+            to: done
+            before: [{command: merge-branch, with: {ref: "{branch}"}}]
+            after: [remove-worktree]
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

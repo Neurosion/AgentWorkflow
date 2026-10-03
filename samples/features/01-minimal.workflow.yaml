@@ -1,0 +1,33 @@
+# Feature: the smallest workflow. One work type, a claim, a terminal state, and the flag type every workflow needs.
+# Keys shown: id, flag-type, roles, actions (template), types, id-suffix, initial, states, kind, satisfies-dependencies, children.
+id: Minimal
+flag-type: flag
+
+roles: [dev, human]
+
+# Template: a state action named `claim` inherits this. `lease: true` makes it a claim (default lease duration).
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST          # ids are <prefix>-ST-<n>
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev}                 # no `to`: the dev takes the lease in place
+          finish: {roles: dev, to: done}      # the dev submits trigger `finish`
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+# Which child types a parent type may have. "*" = any parent.
+children:
+  - {parent: "*", child: flag}

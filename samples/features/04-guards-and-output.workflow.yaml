@@ -1,0 +1,68 @@
+# Feature: what a submit must carry, and what it writes.
+# Keys shown: context, guards (sections-present, fields-present, no-unresolved), output (schema, sections,
+# activities, relations), when (route on an output field).
+# Output schema paths are relative to this file, inside the definitions folder.
+id: Guards and output
+flag-type: flag
+
+roles: [analyst, dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: analyst}
+          defined:
+            roles: analyst
+            to: defined
+            output:
+              # The submit's `output` object is checked against this JSON Schema first.
+              schema: schemas/story-backlog.json
+              # `output.sections.<key>` is written to the note under that heading.
+              sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}
+              # The submit may also declare relations to other items.
+              relations: [depends-on, blocks]
+      defined:
+        # What a claimer reads: these sections of the item.
+        context: {sections: [Description, Acceptance Criteria]}
+        actions:
+          claim: {roles: dev}
+          # Refuse the submit unless the note already has a Description section.
+          built: {roles: dev, to: in-review, guards: {sections-present: Description}}
+      in-review:
+        output: {schema: schemas/review-pending.json}
+        actions:
+          claim: {roles: reviewer}
+          # `when` picks the action from one output field, so the submit needs no trigger name.
+          approved: {roles: reviewer, to: merging, when: {outcome: clean}}
+          changes-requested:
+            roles: reviewer
+            to: defined
+            when: {outcome: findings}
+            # Refuse while review records are still open.
+            guards: {no-unresolved: [review-pass]}
+      merging:
+        # `activities` lists the activity kinds a submit from this state may record.
+        output: {schema: schemas/story-merging.json, activities: [merge]}
+        actions:
+          claim: {roles: dev}
+          # The submit must carry a non-empty `activities` field before the story can be done.
+          landed: {roles: dev, to: done, guards: {fields-present: activities}}
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

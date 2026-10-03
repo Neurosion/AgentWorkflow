@@ -1,0 +1,83 @@
+# Feature: review with findings, as child items or as activity records.
+# Keys shown: finding-type, output.feedback (child-items, activity-records), output.resolves (kind, cite: each),
+# derived (activity, outcome, unresolved), file-scope.
+# A reviewer submits {outcome: clean|findings, findings: [{title, ...}]}. With `child-items` each finding is
+# filed as a finding item under the item reviewed; with `activity-records` it is a record on the item itself.
+id: Review and findings
+flag-type: flag
+finding-type: finding        # the type `feedback: child-items` files
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted:
+            roles: dev
+            to: in-review
+            # Closes every open review-pass record; `cite: each` makes the submit name each open dev-note by ref.
+            output: {resolves: [review-pass, {kind: dev-note, cite: each}]}
+      in-review:
+        # Findings land as records on this item (shown to the dev in get_context.feedback).
+        output: {schema: schemas/review-pending.json, feedback: activity-records}
+        actions:
+          claim: {roles: reviewer}
+          approved: {roles: reviewer, to: done, when: {outcome: clean}}
+          changes-requested: {roles: reviewer, to: backlog, when: {outcome: findings}}
+      done: {kind: terminal, satisfies-dependencies: true}
+    derived:
+      # An unresolved review-pass with outcome findings means the story is awaiting rework.
+      - {name: needs-revision, when: [{activity: review-pass, outcome: findings, unresolved: true}]}
+  task:
+    id-suffix: T
+    file-scope: true         # carries globs; the PreToolUse hook blocks edits outside the claimer's scope
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted: {roles: dev, to: in-review}
+      in-review:
+        # Findings are filed as child items of the named type (`{child-items: finding}`; bare `child-items` uses finding-type).
+        output: {schema: schemas/review-pending.json, feedback: {child-items: finding}}
+        actions:
+          claim: {roles: reviewer}
+          approved: {roles: reviewer, to: done, when: {outcome: clean}}
+          changes-requested: {roles: reviewer, to: in-review, when: {outcome: findings}}
+      done: {kind: terminal, satisfies-dependencies: true}
+  finding:
+    id-suffix: R
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev}
+          fixed: {roles: dev, to: fixed}
+          wont-fix: {roles: human, to: wont-fix}
+      fixed: {kind: terminal, satisfies-dependencies: true}
+      wont-fix: {kind: terminal}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: task, child: finding}
+  - {parent: "*", child: flag}
+
+rollups:
+  # The task cannot be approved while any finding is not terminal.
+  gates:
+    - {parent: task, to: done, child: finding, all-in: {class: terminal}}

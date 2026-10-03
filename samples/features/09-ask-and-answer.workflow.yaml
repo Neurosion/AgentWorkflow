@@ -1,0 +1,58 @@
+# Feature: ask a human. A claimer files a decision and parks; the answer resumes the item where it left off.
+# Keys shown: ask and answer (reserved triggers), resume, `to: origin`, output.children, decision type, an advance that fires resume.
+# Agent: submit trigger `ask` with output {children: {decision: [{title: "<question>"}]}}.
+# Human: submit on the decision with trigger `answer` and output {answer: "<text>"}.
+id: Ask and answer
+flag-type: flag
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  ask:
+    roles: claimers            # every role that holds a claim
+    to: awaiting-decision
+    keep-lease: true
+    output: {children: [decision]}
+  resume: {roles: system, to: origin, keep-lease: true}   # back to the state the item was in before it parked
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          ask:
+          finish: {roles: dev, to: done}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {kind: terminal, satisfies-dependencies: true}
+  decision:
+    id-suffix: D
+    initial: open
+    states:
+      open:
+        actions:
+          # Only roles with an `answer` action are humans: agents cannot answer.
+          answer: {roles: human, to: answered, output: {sections: {answer: Answer}}}
+      answered: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: story, child: decision}
+  - {parent: "*", child: flag}
+
+rollups:
+  # The answered decision fires `resume` on the parent.
+  advances:
+    - {child: decision, states: {class: terminal}, parent: story, trigger: resume}

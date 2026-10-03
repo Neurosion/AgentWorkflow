@@ -1,0 +1,45 @@
+# Feature: leases. A claim takes a time-boxed lease; an expired lease frees the item.
+# Keys shown: lease (true, ISO 8601 duration), keep-lease, claim into another state, expiry action (`when: {lease: expired}`),
+# derived lease held/free.
+id: Leases
+flag-type: flag
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}      # default duration, Workflow:DefaultLeaseDuration
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          # A claim that moves the item needs an expiry action in the target state.
+          claim: {roles: dev, to: building, lease: PT4H}
+      building:
+        actions:
+          # The system returns the item to backlog when the lease lapses; checked lazily by claim_next / list_ready_work.
+          expire: {roles: system, to: backlog, when: {lease: expired}}
+          # Keep the holder's lease through the move instead of releasing it.
+          built: {roles: dev, to: verifying, keep-lease: true}
+      verifying:
+        actions:
+          expire: {roles: system, to: backlog, when: {lease: expired}}
+          verified: {roles: dev, to: done}      # default: a non-claim action releases the lease
+      done: {kind: terminal, satisfies-dependencies: true}
+    derived:
+      - {name: being-worked, state: building, when: [{lease: held}]}
+      - {name: abandoned, state: building, when: [{lease: free}]}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

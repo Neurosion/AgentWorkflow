@@ -1,0 +1,77 @@
+# Feature: parents and children, and the rules that connect their states.
+# Keys shown: children, satisfies-dependencies, satisfies-siblings, rollups.gates (all-in, any-in, none-in, min, class),
+# rollups.advances (child, states, parent, trigger), cascade.max-steps, output.children, parent-in guard, derived.
+id: Children and rollups
+flag-type: flag
+
+roles: [architect, dev, human]
+
+# One submit that moves many items is refused past this many state changes, and writes nothing.
+cascade: {max-steps: 50}
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: architect}
+          planned:
+            roles: architect
+            to: planned
+            # The architect files the tasks while submitting.
+            output: {children: [task]}
+      planned:
+        actions:
+          # Gated: needs at least one task, all still in backlog (see rollups.gates).
+          started: {roles: architect, to: in-progress}
+      in-progress:
+        actions:
+          # Fired by the system when the advance below holds.
+          tasks-complete: {roles: system, to: done}
+      done: {kind: terminal, satisfies-dependencies: true}
+      cancelled: {kind: terminal}
+    # A display label; the stored state is unchanged. The first rule that holds wins.
+    derived:
+      - {name: blocked, when: [{child: flag, any-in: open}]}
+      - {name: in-development, state: in-progress, when: [{child: task, any-in: backlog}]}
+  task:
+    id-suffix: T
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          # A task is claimable only while its story is in progress.
+          claim: {roles: dev, guards: {parent-in: in-progress}}
+          finish: {roles: dev, to: done}
+      # satisfies-dependencies: a `depends-on` edge to this task counts as met.
+      # satisfies-siblings: sibling tasks that depend on it can start.
+      done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: story, child: task}
+  - {parent: "*", child: flag}
+
+rollups:
+  # A gate blocks the parent's move into `to` until its children satisfy the condition.
+  # workflow_state reports what is blocking in `blockers`.
+  gates:
+    - {parent: story, to: in-progress, child: task, all-in: backlog, min: 1}   # at least one task, all in backlog
+    - {parent: story, to: done, child: task, all-in: {class: satisfies-dependencies}}
+    - {parent: story, to: done, child: flag, none-in: open}                     # no open flag
+    - {parent: story, to: cancelled, child: task, any-in: {class: terminal}}    # at least one task is terminal
+  # An advance fires `trigger` on the parent, as `system`, once every child of that type is in `states`.
+  advances:
+    - {child: task, states: {class: satisfies-dependencies}, parent: story, trigger: tasks-complete}

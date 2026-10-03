@@ -1,0 +1,67 @@
+# Feature: effects. An action changes other items, or leaves a record on them, in the same operation as its own move.
+# Keys shown: effects, target (children, siblings, related), types, states, set, relation, record (kind, outcome, note).
+id: Effects
+flag-type: flag
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          started:
+            roles: dev
+            to: in-progress
+            effects:
+              # Set a field on selected children. A value is a literal, or an object = JsonLogic.
+              - target: children
+                types: [task]
+                states: backlog
+                set: {priority: {if: [{"==": [{var: target.priority}, null]}, 2, {var: target.priority}]}}
+      in-progress:
+        actions:
+          cancelled:
+            roles: human
+            to: cancelled
+            # A `status` effect needs a `system` action out of each selected state (see `task`).
+            effects: [{target: children, types: [task], states: {class: non-terminal}, set: {status: obsolete}}]
+      cancelled: {kind: terminal}
+  task:
+    id-suffix: T
+    initial: backlog
+    states:
+      all:
+        actions:
+          obsoleted: {roles: system, to: obsolete}
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish:
+            roles: dev
+            to: done
+            effects:
+              # Leave a record on the items this one blocks. `relation` is required with `related`, and only valid there.
+              - {target: related, relation: blocks, record: {kind: dev-note, outcome: upstream-done, note: the blocker finished}}
+              # Raise priority on sibling tasks that were waiting.
+              - {target: siblings, types: [task], states: backlog, set: {priority: 1}}
+      done: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: story, child: task}
+  - {parent: "*", child: flag}

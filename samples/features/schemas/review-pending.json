@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review pending: the reviewer's output, findings as finding children of the review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["outcome", "findings"],
+  "properties": {
+    "outcome": { "enum": ["clean", "findings"] },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "$ref": "#/$defs/text" },
+        "depends-on": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+        "sections": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -1,0 +1,39 @@
+# Feature: action templates. Define once at top level, reuse by name, by `uses`, or override keys.
+# Keys shown: actions (top level), uses, same-name inheritance, bare-name reference.
+id: Templates
+flag-type: flag
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  obsoleted: {roles: human, to: obsolete}
+  # `finish` is a template with a target and a guard; states pick it up by name.
+  finish:
+    roles: dev
+    to: done
+
+types:
+  story:
+    id-suffix: ST
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev}          # same name as the template: inherits `lease: true`, adds roles
+          finish:                      # same name: inherits roles and `to`
+          dropped: {uses: obsoleted}   # another name for the `obsoleted` template
+          abandoned: {uses: obsoleted, roles: [human, dev]}   # any key you set replaces the template's value whole
+      done: {kind: terminal, satisfies-dependencies: true}
+      obsolete: {kind: terminal}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

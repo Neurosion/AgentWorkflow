@@ -57,6 +57,7 @@ Claude Code: copy `samples/claude-code/mcp.json` → `.mcp.json` and `settings.j
 - [Quickstart](docs/quickstart.md): zero to running, no jargon, for users and low-effort agents alike.
 - [Overview](docs/overview.md): what this is and how it works, no jargon.
 - [User guide](docs/user-guide.md): concepts, setup, workflow YAML, operations, troubleshooting.
+- [Workflow cookbook](docs/workflow-cookbook.md): one tested sample per feature, plus a guide for AI assistants building workflows.
 - [Agent instructions](docs/agent-instructions.md): agent loop, per-tool reference, CLAUDE.md block.
 - [Developer guide](docs/dev-guide.md): architecture, flows, extending, testing.
 - Spec: `docs/work-items/AGENTWF-US-001.md`. Status: `docs/checkpoints/CHECKPOINT.md`.

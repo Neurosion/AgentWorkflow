@@ -177,6 +177,8 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 
 ## The workflow YAML
 
+New to it, or building one with an AI assistant: start from the [workflow cookbook](workflow-cookbook.md), one tested sample per feature (`samples/features/`).
+
 Validated at load: the embedded `workflow.schema.json` (shape), then the tree compiler and domain invariants (reachability, claim/expiry pairing, gate/advance sanity, effect targets, command availability). Errors carry the YAML path. YAML aliases are rejected. A workflow has no `stages:`, `kind: park`, `return-to-origin`, `run:` or decision records; those are all plain actions now.
 
 ### Sample walkthrough (a reduced form of `samples/kanban.basic.workflow.yaml`)
