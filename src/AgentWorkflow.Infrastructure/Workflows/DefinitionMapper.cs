@@ -82,6 +82,7 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
                 Runs = runs,
                 After = after,
                 KeepLease = dto.KeepLease,
+                OnExpiry = dto.OnExpiry,
                 Output = dto.Output is { } output ? Output(output) : OutputMap.Empty,
                 OutputSchema = dto.OutputSchema is { } s ? new SchemaRef(s) : null,
                 Review = dto.Review is { } review ? Review(review) : null,

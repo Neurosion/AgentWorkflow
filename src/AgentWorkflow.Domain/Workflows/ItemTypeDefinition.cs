@@ -27,6 +27,9 @@ public sealed record ItemTypeDefinition(
 
     public TransitionDefinition? ClaimAt(StateName state) => Claims.FirstOrDefault(t => t.From == state);
 
+    // What reclaims an item whose lease lapsed in this state.
+    public TransitionDefinition? ExpiryAt(StateName state) => Transitions.FirstOrDefault(t => t.From == state && t.OnExpiry);
+
     // The claim that lands an item in this state; its context is what the holder reads there.
     public TransitionDefinition? ClaimInto(StateName state) =>
         Claims.FirstOrDefault(t => t.Target is TransitionTarget.State { Name: var name } && name == state);

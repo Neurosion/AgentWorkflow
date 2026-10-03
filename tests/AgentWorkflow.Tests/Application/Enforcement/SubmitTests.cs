@@ -63,7 +63,7 @@ public class SubmitTests
 
     private async Task Claim(string role, string actor)
     {
-        (await new ClaimNext(_vault.Reader(), Submitter(role, actor), _runtime, ActorSession(role, actor))
+        (await new ClaimNext(_vault.Reader(), Submitter(role, actor), _runtime, ClaimFactory.Expiry(_vault.Reader(), _vault.Writer(), _runtime, _time), ActorSession(role, actor))
             .RunAsync(role, Ct)).ShouldBeOfType<Outcome<ClaimView>.Ok>();
     }
 
@@ -407,7 +407,7 @@ public class SubmitTests
         };
 
         var reader = _vault.Reader();
-        var loser = await new ClaimNext(reader, Submitter("dev", "dev-1"), _runtime, ActorSession("dev", "dev-1"))
+        var loser = await new ClaimNext(reader, Submitter("dev", "dev-1"), _runtime, ClaimFactory.Expiry(reader, _vault.Writer(), _runtime, _time), ActorSession("dev", "dev-1"))
             .RunAsync("dev", Ct);
 
         loser.ShouldBeOfType<Outcome<ClaimView>.Failed>().Violations.ShouldContain(v => v.Code == ViolationCode.PreconditionFailed);
@@ -587,6 +587,7 @@ public class SubmitTests
             [
                 new(open, new TransitionTarget.State(working), WorkflowTriggers.Claim, [dev], null, []) { Lease = new LeaseSpec(TimeSpan.FromHours(1)) },
                 new(working, new TransitionTarget.State(done), new TriggerName("finish"), [dev], null, []),
+                new(working, new TransitionTarget.State(open), new TriggerName("reclaim"), [WorkflowRoles.System], null, []) { OnExpiry = true },
             ],
             [], [], false);
         var flag = new ItemTypeDefinition(new("flag"), "F", open, [new(open, StateKind.Normal)], [], [], [], false);

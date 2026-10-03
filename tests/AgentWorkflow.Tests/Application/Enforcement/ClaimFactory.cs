@@ -1,5 +1,6 @@
 using AgentWorkflow.Application;
 using AgentWorkflow.Application.Commands;
+using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Enforcement.Claiming;
 using AgentWorkflow.Application.Enforcement.Submitting;
 using AgentWorkflow.Application.Ids;
@@ -27,6 +28,14 @@ internal static class ClaimFactory
             runtime, session, time, ops,
             new CascadePlanner(runtime, HierarchyOptions.Default),
             new TransitionCommands(Substitute.For<ICommandCatalog>(), Substitute.For<ICommandRunner>(), new WorktreeLayout("", "task/{id}", "wt/{id}")));
-        return new ClaimNext(reader, submit, runtime, session);
+        return new ClaimNext(reader, submit, runtime, Expiry(reader, writer, runtime, time), session);
+    }
+
+    public static ExpireLeases Expiry(IWorkItemReader reader, IWriter<WorkItemId, WorkItem> writer, IWorkflowRuntime runtime, TimeProvider time)
+    {
+        var ops = Substitute.For<IOperationIdSource>();
+        var count = 0;
+        ops.Next().Returns(_ => new OperationId($"expire-{++count}"));
+        return new ExpireLeases(reader, new ItemContextLoader(reader, HierarchyOptions.Default), writer, runtime, time, ops);
     }
 }

@@ -27,6 +27,7 @@ internal sealed class TypeInvariants
         .. Initial(),
         .. Park(),
         .. Stages(),
+        .. Expiry(),
         .. Transitions(),
         .. Ambiguity(),
     ];
@@ -68,6 +69,27 @@ internal sealed class TypeInvariants
         foreach (var park in parks.Where(p => !_type.Transitions.Any(t => t.From == p && t.Trigger == WorkflowTriggers.Answer)))
         {
             yield return Rejected($"Park state '{park}' of {Name} has no '{WorkflowTriggers.Answer}' exit.", park.Value);
+        }
+    }
+
+    // A claim into another state strands the item there once the lease lapses, so that state must say how to take it back.
+    private IEnumerable<Violation> Expiry()
+    {
+        var claimed = _type.Claims
+            .Where(c => !c.IsSelfLoop && c.Target is TransitionTarget.State)
+            .Select(c => ((TransitionTarget.State)c.Target).Name)
+            .Distinct();
+        foreach (var state in claimed.Where(s => _type.ExpiryAt(s) is null))
+        {
+            yield return Rejected($"State '{state}' of {Name} is claimed but has no expiry action.", state.Value);
+        }
+
+        foreach (var expiry in _type.Transitions.Where(t => t.OnExpiry))
+        {
+            if (!expiry.IsEffectOnly || expiry.Target is not TransitionTarget.State || expiry.When is not null)
+            {
+                yield return Rejected($"Expiry action '{expiry.Trigger}' of {Name} must be a plain 'system' transition to a state.", expiry.Trigger.Value);
+            }
         }
     }
 

@@ -11,6 +11,7 @@ public sealed record ReadyItemView(string Item, string Type, string? Parent, boo
 public sealed class ListReadyWork(
     IWorkItemReader reader,
     ItemContextLoader loader,
+    ExpireLeases expiry,
     IWorkflowRuntime workflow,
     IActorContext session,
     TimeProvider time)
@@ -24,7 +25,7 @@ public sealed class ListReadyWork(
                 ViolationCode.RoleDenied, $"This session claims as '{actor.Role}', not '{role}'.", role));
         }
 
-        var scanned = await CandidateScan.RunAsync(reader, workflow, actor.Role, ct);
+        var scanned = await CandidateScan.RunAsync(reader, workflow, expiry, actor.Role, ct);
         if (scanned is not Outcome<IReadOnlyList<Candidate>>.Ok { Value: var candidates })
         {
             return Outcome.Fail<IReadOnlyList<ReadyItemView>>(((Outcome<IReadOnlyList<Candidate>>.Failed)scanned).Violations);

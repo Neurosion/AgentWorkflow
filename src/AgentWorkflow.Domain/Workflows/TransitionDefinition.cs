@@ -36,6 +36,9 @@ public sealed record TransitionDefinition(
     // Run after the transition is committed; best-effort, so a failure is reported, never rolled back, and records nothing.
     public IReadOnlyList<RunRef> After { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
 
+    // Fired by the engine, as `system`, on an item whose lease lapsed in the claimed state this leaves.
+    public bool OnExpiry { get; init; }
+
     // The holder keeps the lease through this action instead of releasing it.
     public bool KeepLease { get; init; }
 

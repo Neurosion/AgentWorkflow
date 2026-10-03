@@ -85,6 +85,8 @@ internal sealed class TransitionDto
     // Set by TreeCompiler: the transition already carries its own output, lease and context, so the mapper skips the stage lookup.
     public bool Compiled { get; init; }
 
+    public bool OnExpiry { get; init; }
+
     // YAML path of the tree action this came from, for load errors.
     public string? Path { get; init; }
 

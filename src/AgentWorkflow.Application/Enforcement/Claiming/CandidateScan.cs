@@ -14,8 +14,9 @@ public sealed record Candidate(WorkItem Item, ItemTypeDefinition Type, Transitio
 public static class CandidateScan
 {
     public static async Task<Outcome<IReadOnlyList<Candidate>>> RunAsync(
-        IWorkItemReader reader, IWorkflowRuntime workflow, RoleName role, CancellationToken ct)
+        IWorkItemReader reader, IWorkflowRuntime workflow, ExpireLeases expiry, RoleName role, CancellationToken ct)
     {
+        await expiry.SweepAsync(ct);
         var candidates = new List<Candidate>();
         var claims = workflow.Definition.Types
             .SelectMany(t => t.Claims.Where(c => c.Roles.Contains(role)).Select(c => (Type: t, Claim: c)))

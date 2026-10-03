@@ -16,6 +16,11 @@ internal sealed class TreeCompiler(YamlTree yaml)
 
     public const string Origin = "origin";
 
+    // `when: {lease: expired}` marks the system action that takes back an item whose lease lapsed.
+    private const string LeaseKey = "lease";
+
+    private const string Expired = "expired";
+
     private readonly List<Violation> _violations = [];
 
     private IReadOnlyDictionary<string, IReadOnlyList<string>> _sets = new Dictionary<string, IReadOnlyList<string>>();
@@ -143,6 +148,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
         TreeTypeDto type, string from, string action, Resolved resolved, IReadOnlyList<string> roles, TreeStateDto? state, string path)
     {
         var toOrigin = resolved.To == Origin;
+        var onExpiry = resolved.When is { Count: 1 } when && when.TryGetValue(LeaseKey, out var held) && held.ValueKind == JsonValueKind.String && held.GetString() == Expired;
         var lease = resolved.Lease is { ValueKind: JsonValueKind.String } text ? text.GetString() : null;
 
         // A claim's holder reads the state it lands in: the origin itself for a self-loop.
@@ -155,7 +161,8 @@ internal sealed class TreeCompiler(YamlTree yaml)
             ReturnToOrigin = toOrigin,
             Trigger = action,
             Roles = roles,
-            When = resolved.When,
+            When = onExpiry ? null : resolved.When,
+            OnExpiry = onExpiry,
             Guards = Guards(resolved.Guards, path),
             Effects = resolved.Effects ?? [],
             Run = Runs(resolved.Before),

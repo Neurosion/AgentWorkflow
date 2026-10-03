@@ -27,6 +27,14 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         WorkflowDefinition def, ItemContext ctx, Actor actor, TriggerName trigger, StageOutput output, DateTimeOffset now) =>
         Evaluate(def, ctx, actor, trigger, output, now, checkLease: true);
 
+    // The engine's own action on an item whose lease lapsed in a claimed state; null while the lease is live or the state has none.
+    public Outcome<TransitionDefinition>? EvaluateExpiry(WorkflowDefinition def, ItemContext ctx, DateTimeOffset now) =>
+        def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
+        && !(ctx.Item.Lease?.IsLive(now) ?? false)
+        && type.ExpiryAt(ctx.Item.State) is { } expiry
+            ? Evaluate(def, ctx, System, expiry.Trigger, StageOutput.Empty, now, checkLease: false)
+            : null;
+
     // Evaluate's checks for this transition that no output can change.
     public IReadOnlyList<Violation> StateBlockers(
         WorkflowDefinition def, ItemContext ctx, Actor actor, TransitionDefinition transition, DateTimeOffset now)

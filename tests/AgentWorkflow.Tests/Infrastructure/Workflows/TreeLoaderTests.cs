@@ -7,7 +7,7 @@ namespace AgentWorkflow.Tests.Infrastructure.Workflows;
 
 public class TreeLoaderTests
 {
-    private const string Tree = """
+    internal const string Tree = """
         id: Tree
         flag-type: flag
         roles: [dev, reviewer, human]
@@ -35,6 +35,7 @@ public class TreeLoaderTests
                   finish: {roles: [dev, reviewer], to: done, guards: {sections-present: Notes}}
                   pause: {roles: dev, to: working, keep-lease: true}
                   take-over: {roles: reviewer, lease: PT5M, to: working}
+                  reclaim: {roles: system, to: open, when: {lease: expired}}
               done: {kind: terminal, satisfies-dependencies: true}
               cancelled: {kind: terminal}
           flag:
@@ -105,6 +106,24 @@ public class TreeLoaderTests
     public void A_template_without_a_body_is_used_by_name_and_a_claim_lease_can_override_the_duration()
     {
         Job.Transitions.Single(t => t.Trigger.Value == "take-over").Lease!.Duration.ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void A_system_action_on_lease_expiry_is_the_way_a_claimed_state_is_taken_back()
+    {
+        var reclaim = Job.ExpiryAt(new("working")).ShouldNotBeNull();
+
+        reclaim.Trigger.Value.ShouldBe("reclaim");
+        reclaim.When.ShouldBeNull();
+        reclaim.IsEffectOnly.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_claimed_state_with_no_expiry_action_fails_load()
+    {
+        var yaml = Mutate(Tree, "          reclaim: {roles: system, to: open, when: {lease: expired}}\n", "");
+
+        Failures(Parse(yaml)).ShouldContain(v => v.Message.Contains("no expiry action"));
     }
 
     [Fact]

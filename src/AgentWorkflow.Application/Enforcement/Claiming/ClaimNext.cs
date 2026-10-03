@@ -11,7 +11,7 @@ public sealed record ClaimView(string Item, string Type, string? Parent, IReadOn
 
 // Picks the first candidate whose claim action submit accepts. Only the claimed item's own note is written,
 // so claims of sibling children never collide on their parent.
-public sealed class ClaimNext(IWorkItemReader reader, Submit submit, IWorkflowRuntime workflow, IActorContext session)
+public sealed class ClaimNext(IWorkItemReader reader, Submit submit, IWorkflowRuntime workflow, ExpireLeases expiry, IActorContext session)
 {
     private static readonly JsonElement NoOutput = JsonDocument.Parse("{}").RootElement.Clone();
 
@@ -24,7 +24,7 @@ public sealed class ClaimNext(IWorkItemReader reader, Submit submit, IWorkflowRu
                 ViolationCode.RoleDenied, $"This session claims as '{actor.Role}', not '{role}'.", role));
         }
 
-        var scanned = await CandidateScan.RunAsync(reader, workflow, actor.Role, ct);
+        var scanned = await CandidateScan.RunAsync(reader, workflow, expiry, actor.Role, ct);
         if (scanned is not Outcome<IReadOnlyList<Candidate>>.Ok { Value: var candidates })
         {
             return Outcome.Fail<ClaimView>(((Outcome<IReadOnlyList<Candidate>>.Failed)scanned).Violations);
