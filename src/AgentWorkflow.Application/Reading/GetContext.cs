@@ -28,15 +28,15 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
             return Outcome.Fail<ContextView>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        if (type.StageAt(state) is not { } stageDef)
+        if (type.ClaimAt(state) is not { Context: var context })
         {
             return Outcome.Fail<ContextView>(new Violation(
                 ViolationCode.NotFound, $"'{state}' is not a stage of type '{type.Name}'.", state.Value));
         }
 
-        var own = await SectionsAsync(itemId, stageDef.Projection, ct) ?? new Dictionary<string, string>();
-        var parent = item.Parent is { } parentId && stageDef.ParentProjection.Count > 0
-            && await SectionsAsync(parentId, stageDef.ParentProjection, ct) is { } parentSections
+        var own = await SectionsAsync(itemId, context?.Sections ?? [], ct) ?? new Dictionary<string, string>();
+        var parent = item.Parent is { } parentId && context?.Parent.Count > 0
+            && await SectionsAsync(parentId, context.Parent, ct) is { } parentSections
                 ? new ParentContextView(parentId.Value, parentSections)
                 : null;
         return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parent, Feedback(item)));

@@ -13,7 +13,7 @@ public static class RoleTools
     {
         ArgumentNullException.ThrowIfNull(def);
         return def.Types
-            .SelectMany(t => t.Stages.Select(s => s.Role).Concat(t.Transitions.SelectMany(tr => tr.Roles)))
+            .SelectMany(t => t.Transitions.SelectMany(tr => tr.Roles))
             .Where(r => r != WorkflowRoles.System)
             .ToHashSet();
     }
@@ -29,7 +29,7 @@ public static class RoleTools
             return new HashSet<string>();
         }
 
-        var owned = def.Types.Where(t => t.Stages.Any(s => s.Role == role)).ToList();
+        var owned = def.Types.Where(t => t.Claims.Any(c => c.Roles.Contains(role))).ToList();
         var transitions = def.Types.SelectMany(t => t.Transitions).Where(t => t.Roles.Contains(role)).ToList();
         var answers = transitions.Any(t => t.Trigger == WorkflowTriggers.Answer);
         var tools = new HashSet<string>(ToolNames.Read, StringComparer.Ordinal);

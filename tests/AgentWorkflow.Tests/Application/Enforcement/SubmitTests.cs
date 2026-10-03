@@ -576,6 +576,37 @@ public class SubmitTests
         WorkflowYaml.Failures(WorkflowYaml.Parse(yaml, commands: _catalog)).ShouldContain(v => v.Message.Contains("missing [ref]"));
     }
 
+    // A claim whose target differs from its origin: the item moves into a claimed state, and acting there needs the lease.
+    [Fact]
+    public async Task A_claim_into_another_state_moves_the_item_and_leases_it_to_the_claimant()
+    {
+        var (open, working, done, dev) = (new StateName("open"), new StateName("working"), new StateName("done"), new RoleName("dev"));
+        var job = new ItemTypeDefinition(
+            new("job"), "J", open,
+            [new(open, StateKind.Normal), new(working, StateKind.Normal), new(done, StateKind.Terminal, SatisfiesDependencies: true)],
+            [
+                new(open, new TransitionTarget.State(working), WorkflowTriggers.Claim, [dev], null, []) { Lease = new LeaseSpec(TimeSpan.FromHours(1)) },
+                new(working, new TransitionTarget.State(done), new TriggerName("finish"), [dev], null, []),
+            ],
+            [], [], false);
+        var flag = new ItemTypeDefinition(new("flag"), "F", open, [new(open, StateKind.Normal)], [], [], [], false);
+        var created = WorkflowDefinition.Create(new WorkflowId("jobs"), [job, flag], flag.Name, null, [new(ChildRule.AnyParent, flag.Name)], [], []);
+        var definition = created.ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>(created is Outcome<WorkflowDefinition>.Failed f ? string.Join("; ", f.Violations.Select(v => v.Message)) : null).Value;
+        _runtime = Substitute.For<IWorkflowRuntime>();
+        _runtime.Definition.Returns(definition);
+        _runtime.Policy.Returns(new WorkflowPolicy(new AgentWorkflow.Tests.Domain.Policy.TestGuards()));
+        Note("J1", "job", "open");
+
+        await Claim("dev", "dev-1");
+
+        var claimed = await Stored("J1");
+        (claimed.State.Value, claimed.Lease?.Owner.Value, claimed.Transitions.Count).ShouldBe(("working", "dev-1", 1));
+
+        Failed(await Run("J1", "dev", "dev-2", trigger: "finish")).ShouldContain(v => v.Code == ViolationCode.LeaseHeld);
+        Ok(await Run("J1", "dev", "dev-1", trigger: "finish")).State.ShouldBe("done");
+        (await Stored("J1")).Lease.ShouldBeNull();
+    }
+
     private static IWorkflowRuntime Runtime(string yaml, ICommandCatalog? commands = null)
     {
         var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml, commands: commands));

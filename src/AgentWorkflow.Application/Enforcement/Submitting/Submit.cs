@@ -148,7 +148,7 @@ public sealed class Submit(
         }
 
         if (transition.IsClaim
-            && workflow.Policy.CheckReadiness(def, type.StageAt(item.State)!, ctx, dependencies, actor, now) is { Count: > 0 } notReady)
+            && workflow.Policy.CheckReadiness(def, transition, ctx, dependencies, actor, now) is { Count: > 0 } notReady)
         {
             return Outcome.Fail<Planned>(notReady);
         }
@@ -169,6 +169,11 @@ public sealed class Submit(
         var from = item.State;
         if (transition.Lease is { } lease)
         {
+            if (!transition.IsSelfLoop)
+            {
+                item.ApplyTransition(to, actor.Role, actor.Id, now, op);
+            }
+
             item.Claim(new Lease(actor.Id, now + lease.Duration));
         }
         else

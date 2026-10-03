@@ -19,10 +19,16 @@ public sealed record TransitionDefinition(
 
     public ReviewSettings? Review { get; init; }
 
-    // Set on a claim: a self-loop that takes the lease instead of moving the item.
+    // Set on a claim: taking it leases the item to the actor, and the target is a claimed state (the origin, for a self-loop).
     public LeaseSpec? Lease { get; init; }
 
+    // A claim's view for its holder.
+    public ContextSpec? Context { get; init; }
+
     public bool IsClaim => Lease is not null;
+
+    // A claim that stays put takes the lease and records no transition.
+    public bool IsSelfLoop => Target is TransitionTarget.State { Name: var name } && name == From;
 
     // Run in order before the transition commits; any failure rejects the submit.
     public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);

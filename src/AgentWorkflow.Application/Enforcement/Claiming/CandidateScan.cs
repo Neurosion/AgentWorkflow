@@ -7,7 +7,7 @@ using AgentWorkflow.Domain.Workflows;
 
 namespace AgentWorkflow.Application.Enforcement.Claiming;
 
-public sealed record Candidate(WorkItem Item, ItemTypeDefinition Type, StageDefinition Stage, int StageOrder);
+public sealed record Candidate(WorkItem Item, ItemTypeDefinition Type, TransitionDefinition Claim, int StageOrder);
 
 // Every item sitting in a stage the role owns, across every type; shared by claim_next (takes the first ready one)
 // and list_ready_work (reports every ready one) so the two can never disagree on what "the role's work" means.
@@ -17,15 +17,15 @@ public static class CandidateScan
         IWorkItemReader reader, IWorkflowRuntime workflow, RoleName role, CancellationToken ct)
     {
         var candidates = new List<Candidate>();
-        var stages = workflow.Definition.Types
-            .SelectMany(t => t.Stages.Where(s => s.Role == role).Select(s => (Type: t, Stage: s)))
+        var claims = workflow.Definition.Types
+            .SelectMany(t => t.Claims.Where(c => c.Roles.Contains(role)).Select(c => (Type: t, Claim: c)))
             .ToList();
-        for (var order = 0; order < stages.Count; order++)
+        for (var order = 0; order < claims.Count; order++)
         {
-            var (type, stage) = stages[order];
+            var (type, claim) = claims[order];
             var spec = new And<WorkItem>(
                 new FieldEquals<WorkItem>(WorkItemFields.Type, type.Name.Value),
-                new FieldEquals<WorkItem>(WorkItemFields.Status, stage.State.Value));
+                new FieldEquals<WorkItem>(WorkItemFields.Status, claim.From.Value));
             if (reader.Capabilities.Check(spec) is { Count: > 0 } unsupported)
             {
                 return Outcome.Fail<IReadOnlyList<Candidate>>(unsupported);
@@ -33,7 +33,7 @@ public static class CandidateScan
 
             await foreach (var read in reader.QueryAsync(spec, ct))
             {
-                candidates.Add(new(read.Value, type, stage, order));
+                candidates.Add(new(read.Value, type, claim, order));
             }
         }
 

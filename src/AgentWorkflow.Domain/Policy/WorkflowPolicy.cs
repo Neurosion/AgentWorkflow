@@ -76,15 +76,11 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
     }
 
     public IReadOnlyList<Violation> CheckReadiness(
-        WorkflowDefinition def, StageDefinition stage, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>
-        [.. Readiness.Check(def, stage, ctx, deps, actor, now, Reconcile(def, ctx)), .. ClaimGuards(def, stage, ctx, actor, now)];
-
-    // The stage's claim carries its guards (e.g. parent-in); they judge readiness over no output.
-    private IEnumerable<Violation> ClaimGuards(WorkflowDefinition def, StageDefinition stage, ItemContext ctx, Actor actor, DateTimeOffset now) =>
-        def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
-        && type.Transitions.FirstOrDefault(t => t.IsClaim && t.From == stage.State) is { } claim
-            ? claim.Guards.Select(guards.Resolve).SelectMany(g => g.Check(new GuardContext(def, ctx, actor, claim, StageOutput.Empty, now)))
-            : [];
+        WorkflowDefinition def, TransitionDefinition claim, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>
+        [
+            .. Readiness.Check(def, claim, ctx, deps, actor, now, Reconcile(def, ctx)),
+            .. claim.Guards.Select(guards.Resolve).SelectMany(g => g.Check(new GuardContext(def, ctx, actor, claim, StageOutput.Empty, now))),
+        ];
 
     public static Outcome<StateName> TargetOf(WorkItem item, TransitionDefinition transition) =>
         transition.Target switch
@@ -163,7 +159,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     // Target resolution, then its gates: output-independent once the transition is chosen.
     private static IEnumerable<Violation> Landing(WorkflowDefinition def, ItemContext ctx, TransitionDefinition transition) =>
-        transition.IsClaim ? [] : TargetOf(ctx.Item, transition) switch
+        transition is { IsClaim: true, IsSelfLoop: true } ? [] : TargetOf(ctx.Item, transition) switch
         {
             Outcome<StateName>.Ok target => Rollups.GateViolations(def, ctx, target.Value),
             Outcome<StateName>.Failed unresolved => unresolved.Violations,
@@ -195,7 +191,7 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
         // Leases guard stage work only; humans can't claim, so human-only transitions need the role alone.
         var humanOnly = forRole.Count > 0 && forRole.All(t => t.Roles.All(r => !def.AgentRoles.Contains(r)));
         // A claim takes the lease, so it can't require one; readiness judges a foreign holder.
-        if (checkLease && !humanOnly && !forRole.Any(t => t.IsClaim) && type.StageAt(item.State) is not null && LeaseRules.Check(item, actor.Id, now) is { } lease)
+        if (checkLease && !humanOnly && !forRole.Any(t => t.IsClaim) && type.IsClaimed(item.State) && LeaseRules.Check(item, actor.Id, now) is { } lease)
         {
             violations.Add(lease);
         }

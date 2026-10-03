@@ -184,6 +184,8 @@ internal sealed class Sample
 
     public static StageDefinition StageOf(ItemTypeName type, StateName state) => TypeOf(type).StageAt(state)!;
 
+    public static TransitionDefinition ClaimOf(ItemTypeName type, StateName state) => TypeOf(type).ClaimAt(state)!;
+
     // The stage owner's action out of `state`, which carries that stage's output.
     public static TransitionDefinition ActionOf(WorkflowDefinition def, ItemTypeName type, StateName state)
     {

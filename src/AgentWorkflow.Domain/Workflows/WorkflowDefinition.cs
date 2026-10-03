@@ -31,7 +31,7 @@ public sealed class WorkflowDefinition
     public IReadOnlyList<ItemTypeDefinition> Types => _scope.Types;
 
     // An agent is any role that owns a stage, in any type; every other role is human.
-    public IReadOnlySet<RoleName> AgentRoles => field ??= Types.SelectMany(t => t.Stages).Select(s => s.Role).ToHashSet();
+    public IReadOnlySet<RoleName> AgentRoles => field ??= Types.SelectMany(t => t.Claims).SelectMany(c => c.Roles).ToHashSet();
 
     public ItemTypeName FlagType { get; }
 
@@ -112,6 +112,7 @@ public sealed class WorkflowDefinition
             stage.ParentStates.Count > 0 ? [new GuardRef(ParentInGuard.GuardName, [.. stage.ParentStates.Select(s => s.Value)])] : [])
         {
             Lease = new LeaseSpec(stage.LeaseDuration),
+            Context = new ContextSpec(stage.Projection, stage.ParentProjection),
         };
 
     // Every stage state gets an ask for its own role, so "ask is always a way out" holds by construction.

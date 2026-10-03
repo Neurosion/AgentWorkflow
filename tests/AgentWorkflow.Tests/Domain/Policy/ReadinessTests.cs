@@ -9,13 +9,13 @@ namespace AgentWorkflow.Tests.Domain.Policy;
 
 public class ReadinessTests
 {
-    private static readonly StageDefinition DevStage = StageOf(TaskType, Backlog);
+    private static readonly TransitionDefinition DevStage = ClaimOf(TaskType, Backlog);
     private static readonly WorkItem S = StoryItem(InProgress);
     private static readonly WorkItem S2 = StoryItem(InProgress, id: "S2");
 
     private readonly WorkflowPolicy _policy = new(new TestGuards());
 
-    private IReadOnlyList<Violation> Check(WorkItem item, IEnumerable<WorkItem> deps, Actor? actor = null, IEnumerable<WorkItem>? ancestors = null, StageDefinition? stage = null) =>
+    private IReadOnlyList<Violation> Check(WorkItem item, IEnumerable<WorkItem> deps, Actor? actor = null, IEnumerable<WorkItem>? ancestors = null, TransitionDefinition? stage = null) =>
         _policy.CheckReadiness(Definition, stage ?? DevStage, Ctx(item, ancestors ?? [S]), deps, actor ?? DevActor, Now);
 
     private static WorkItem Task(WorkItem parent, string n, StateName? state = null, Lease? lease = null, params WorkItem[] deps) =>
@@ -180,7 +180,7 @@ public class ReadinessTests
         var dep = StoryItem(InReview, id: "S9");
         var item = Item("S1", Story, Backlog, relations: [DependsOn(dep)]);
 
-        Pairs(_policy.CheckReadiness(def, StageOf(Story, Backlog), Ctx(item), [dep], ArchitectActor, Now))
+        Pairs(_policy.CheckReadiness(def, ClaimOf(Story, Backlog), Ctx(item), [dep], ArchitectActor, Now))
             .ShouldBe([(ViolationCode.DependencyUnmet, "S9")]);
     }
 
@@ -231,7 +231,7 @@ public class ReadinessTests
         var parent = Item("G-T1", TaskType, Backlog, parent: grand.Id, relations: [DependsOn(parentDep)]);
         var child = Item("G-T1-R1", Finding, Open, parent: parent.Id);
 
-        var violations = _policy.CheckReadiness(Definition, StageOf(Finding, Open), Ctx(child, [parent, grand]), [parentDep, grandDep], DevActor, Now);
+        var violations = _policy.CheckReadiness(Definition, ClaimOf(Finding, Open), Ctx(child, [parent, grand]), [parentDep, grandDep], DevActor, Now);
 
         Pairs(violations).ShouldBe([(ViolationCode.DependencyUnmet, "P-DEP"), (ViolationCode.DependencyUnmet, "G-DEP")], ignoreOrder: true);
     }
@@ -242,7 +242,7 @@ public class ReadinessTests
     {
         var flag = Item("S-F1", Flag, Open, parent: S.Id);
 
-        Check(flag, [], stage: StageOf(Finding, Open)).ShouldNotBeEmpty();
+        Check(flag, [], stage: ClaimOf(Finding, Open)).ShouldNotBeEmpty();
     }
 
     // TP-243

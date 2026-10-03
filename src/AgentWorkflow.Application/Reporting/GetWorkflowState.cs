@@ -31,21 +31,21 @@ public sealed class GetWorkflowState(
             var ctx = loaded.Context;
             var item = ctx.Item;
             var type = workflow.Definition.TypeOf(item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var t } ? t : null;
-            var stage = type?.StageAt(item.State);
+            var claim = type?.ClaimAt(item.State);
             var actor = session.Actor;
             return new ItemStateView(
                 item.Id.Value,
                 item.Type.Value,
                 item.Title,
                 item.State.Value,
-                stage?.Role.Value,
+                claim?.Roles.FirstOrDefault()?.Value,
                 item.Lease is { } lease ? new ReportLeaseView(lease.Owner.Value, lease.Expires, lease.IsLive(now)) : null,
                 item.Assignee?.Value,
                 item.Priority,
                 actor.Role.Value,
                 type is null ? [] : Moves(type, ctx, actor, now),
-                stage is not null && stage.Role == actor.Role
-                    ? ViolationView.Of(workflow.Policy.CheckReadiness(workflow.Definition, stage, ctx, loaded.Dependencies, actor, now))
+                claim is not null && claim.Roles.Contains(actor.Role)
+                    ? ViolationView.Of(workflow.Policy.CheckReadiness(workflow.Definition, claim, ctx, loaded.Dependencies, actor, now))
                     : null,
                 [.. ctx.Children.Select(c => new ChildView(c.Id.Value, c.Type.Value, c.State.Value))],
                 [.. item.Transitions.Where(r => range.Contains(r.At)).Select(r => new HistoryView(

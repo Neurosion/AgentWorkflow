@@ -40,7 +40,7 @@ public sealed class ListReadyWork(
                 continue;
             }
 
-            var reasons = workflow.Policy.CheckReadiness(workflow.Definition, candidate.Stage, loaded.Context, loaded.Dependencies, actor, now);
+            var reasons = workflow.Policy.CheckReadiness(workflow.Definition, candidate.Claim, loaded.Context, loaded.Dependencies, actor, now);
             if (reasons.Count == 0)
             {
                 var item = loaded.Context.Item;
