@@ -66,6 +66,33 @@ public sealed class CrossSliceFlowTests : IAsyncDisposable
         stored.Transitions.Count.ShouldBe(before);
     }
 
+    private const string Lapsed = "lease:\n  owner: arch-1\n  expires: 2020-01-01T00:00:00Z";
+    private const string SpikeBody = "## Description\nWhich queue fits?\n";
+
+    [Fact]
+    public async Task A_lapsed_lease_cannot_submit_and_another_agent_takes_the_item_over()
+    {
+        _p.Vault.Add(Spike, Notes.Typed("spike", "backlog", Lapsed, SpikeBody));
+
+        await using var other = await _p.Session("architect", "arch-2");
+        (await Pipeline.Errors(other.CallAsync(ToolNames.Submit, new() { ["item"] = Spike, ["output"] = new Dictionary<string, object?> { ["answer"] = "Outbox." } })))
+            .ShouldContain("lease-held");
+        (await Pipeline.Ok(other.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "architect" }))).GetProperty("item").GetString().ShouldBe(Spike);
+        (await _p.Stored(Spike)).Lease!.Owner.Value.ShouldBe("arch-2");
+    }
+
+    [Fact]
+    public async Task An_item_in_a_state_the_workflow_does_not_declare_is_reported_not_repaired()
+    {
+        _p.Vault.Add(Spike, Notes.Typed("spike", "limbo"));
+        var before = _p.Vault.Markdown(Spike);
+
+        await using var human = await _p.Session("human", "jo");
+        var view = await Pipeline.Ok(human.CallAsync(ToolNames.GetWorkItem, new() { ["item"] = Spike }));
+
+        view.ToString().ShouldContain("undeclared-state");
+        _p.Vault.Markdown(Spike).ShouldBe(before);
+    }
     private async Task<Task<ModelContextProtocol.Protocol.CallToolResult>> OpenDecisions()
     {
         var human = await _p.Session("human", "jo");
