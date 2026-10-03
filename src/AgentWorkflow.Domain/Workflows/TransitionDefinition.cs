@@ -27,6 +27,12 @@ public sealed record TransitionDefinition(
     // Run in order before the transition commits; any failure rejects the submit.
     public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
 
+    // Run after the transition is committed; best-effort, so a failure is reported, never rolled back, and records nothing.
+    public IReadOnlyList<RunRef> After { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
+
+    // The holder keeps the lease through this action instead of releasing it.
+    public bool KeepLease { get; init; }
+
     // How an effect moves a target: an unconditional `system` transition into the value (a `when` needs output an effect has none of).
     public bool IsEffectInto(StateName to) =>
         Roles.Contains(WorkflowRoles.System) && When is null && Target is TransitionTarget.State { Name: var name } && name == to;

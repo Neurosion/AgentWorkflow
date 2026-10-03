@@ -312,6 +312,8 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - {from: merging, to: done, trigger: landed, roles: dev, run: [{command: merge-branch, with: {ref: "{branch}"}}]}
   ```
 
+  `run` happens before the commit; a failure rejects the submit. `after: [{command: ...}]` happens once the transition is committed: a failure is reported in `unfired`, never rolls back, and the command may not `records` an activity. `keep-lease: true` keeps the holder's lease through the transition (default: any non-claim transition releases it).
+
   Catalog:
 
   ```yaml

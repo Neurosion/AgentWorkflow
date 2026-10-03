@@ -117,7 +117,12 @@
         },
         "guards": { "type": "array", "items": { "$ref": "#/$defs/guard" } },
         "effects": { "type": "array", "items": { "$ref": "#/$defs/effect" } },
-        "run": { "type": "array", "items": { "$ref": "#/$defs/run" } }
+        "run": { "type": "array", "items": { "$ref": "#/$defs/run" } },
+        "after": {
+          "$comment": "Like run, but once the transition is committed: best-effort, a failure is reported not rolled back, and the command may not record an activity.",
+          "type": "array", "items": { "$ref": "#/$defs/run" }
+        },
+        "keep-lease": { "$comment": "The holder keeps its lease through this transition instead of releasing it.", "type": "boolean" }
       },
       "oneOf": [{ "required": ["to"] }, { "required": ["return-to-origin"] }]
     },

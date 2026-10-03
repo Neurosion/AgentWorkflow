@@ -66,12 +66,18 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
         var effects = dto.Effects.Select((e, j) => Effect(e, YamlPath.Index(YamlPath.Key(path, "effects"), j))).ToList();
         var runs = dto.Run.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "run"), j))).ToList();
+        var after = dto.After.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "after"), j))).ToList();
+        if (after.Any(r => r.Records is not null))
+        {
+            _violations.Add(tree.At(YamlPath.Key(path, "after"), ViolationCode.CommandFailed, "An 'after' command runs once the transition is committed, so it may not record an activity."));
+        }
+
         var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
         return dto.From.SelectMany<string, TransitionDefinition>(from =>
         {
             var state = new StateName(from);
             TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) =>
-                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects, Runs = runs };
+                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects, Runs = runs, After = after, KeepLease = dto.KeepLease };
 
             if (asDeclared || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
             {

@@ -502,6 +502,60 @@ public class SubmitTests
         (activity.Kind, activity.Outcome, activity.Note).ShouldBe((new ActivityKind("test-run"), ActivityOutcome.Clean, "all green"));
     }
 
+    private void WithAfterCommand(string extra = "")
+    {
+        _catalog.Find("check").Returns(new CommandSpec(
+            "check", "dotnet", [new(["test", "{item.id}"], null)], new Dictionary<string, InputSpec>(), null, TimeSpan.FromSeconds(5), 1000, null, []));
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
+            $"      - {{from: backlog, to: in-review, trigger: submitted, roles: dev, after: [{{command: check}}]{extra}}}"), _catalog);
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
+    }
+
+    [Fact]
+    public async Task A_failing_after_command_leaves_the_transition_committed_and_reports_it_unfired()
+    {
+        WithAfterCommand();
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(1, "boom", false));
+
+        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+
+        view.State.ShouldBe("in-review");
+        view.Unfired.ShouldContain(v => v.Code == ViolationCode.CommandFailed.ToString());
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("in-review");
+    }
+
+    [Fact]
+    public async Task A_passing_after_command_runs_once_the_transition_is_committed()
+    {
+        WithAfterCommand();
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1")).Unfired.ShouldBeEmpty();
+
+        await _runner.Received(1).RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task A_transition_that_keeps_its_lease_leaves_the_holder_in_place()
+    {
+        WithAfterCommand(", keep-lease: true");
+        _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+
+        (await Stored("AW-US-1-T1")).Lease.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public void An_after_command_that_records_an_activity_fails_to_load()
+    {
+        WithMergeCommand("test-run");
+        var yaml = WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted,
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev, after: [{command: check}]}");
+
+        WorkflowYaml.Failures(WorkflowYaml.Parse(yaml, commands: _catalog)).ShouldContain(v => v.Code == ViolationCode.CommandFailed && v.Message.Contains("after"));
+    }
+
     [Fact]
     public void A_workflow_naming_an_unconfigured_command_fails_to_load()
     {

@@ -67,7 +67,7 @@ public sealed class Submit(
         }
 
         var planned = await PlanAsync(def, ctx, loaded.Dependencies, ledger, actor, stageOutput, trigger, now, ct);
-        if (planned is not Outcome<Planned>.Ok { Value: var (plan, cascaded, op, itemMoved) })
+        if (planned is not Outcome<Planned>.Ok { Value: var (plan, cascaded, op, itemMoved, after) })
         {
             return Outcome.Fail<SubmitView>(((Outcome<Planned>.Failed)planned).Violations);
         }
@@ -87,12 +87,15 @@ public sealed class Submit(
 
         var effectMoved = cascaded.Moved.Select(m => m.Id).ToList();
         var advanced = await AdvanceAsync([.. itemMoved ? [itemId] : Array.Empty<WorkItemId>(), .. effectMoved], op, ct);
+        var afterFailed = after.Count > 0
+            ? await commands.RunAsync(after, plan.Item, stageOutput, actor, ct) is Outcome<IReadOnlyList<CommandRecord>>.Failed failed ? failed.Violations : []
+            : [];
         return Outcome.Ok(new SubmitView(
             itemId.Value,
             plan.Item.State.Value,
             [.. children.Select(c => c.Value)],
             [.. effectMoved.Concat(advanced.Moved).Select(m => m.Value)],
-            ViolationView.Of(advanced.Skipped),
+            ViolationView.Of([.. advanced.Skipped, .. afterFailed]),
             steps,
             false,
             plan.Item.Lease?.Expires));
@@ -125,7 +128,7 @@ public sealed class Submit(
         return (moved, []);
     }
 
-    private sealed record Planned(SubmitPlan Plan, CascadePlan Cascade, OperationId Op, bool ItemMoved);
+    private sealed record Planned(SubmitPlan Plan, CascadePlan Cascade, OperationId Op, bool ItemMoved, IReadOnlyList<RunRef> After);
 
     private async Task<Outcome<Planned>> PlanAsync(
         WorkflowDefinition def, ItemContext ctx, IReadOnlyList<WorkItem> dependencies, TokenLedger ledger, Actor actor, StageOutput output, string? trigger, DateTimeOffset now, CancellationToken ct)
@@ -171,7 +174,7 @@ public sealed class Submit(
         else
         {
             item.ApplyTransition(to, actor.Role, actor.Id, now, op);
-            if (item.Lease is not null)
+            if (item.Lease is not null && !transition.KeepLease)
             {
                 item.Release();
             }
@@ -204,7 +207,7 @@ public sealed class Submit(
             }
         }
 
-        return Outcome.Ok(new Planned(plan with { EffectTargets = whole.Targets }, whole, op, from != to));
+        return Outcome.Ok(new Planned(plan with { EffectTargets = whole.Targets }, whole, op, from != to, transition.After));
     }
 
     // Omitted: the one trigger whose `when` the output meets, else the one forward (non-abandoning) trigger this role

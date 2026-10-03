@@ -77,6 +77,10 @@ internal sealed class TransitionDto
     public List<EffectDto> Effects { get; init; } = [];
 
     public List<RunDto> Run { get; init; } = [];
+
+    public List<RunDto> After { get; init; } = [];
+
+    public bool KeepLease { get; init; }
 }
 
 internal sealed class RunDto
