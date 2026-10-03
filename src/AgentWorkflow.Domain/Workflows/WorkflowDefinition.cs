@@ -1,3 +1,4 @@
+using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 
 namespace AgentWorkflow.Domain.Workflows;
@@ -107,7 +108,8 @@ public sealed class WorkflowDefinition
 
     // Claiming a stage is the stage role's self-loop; it carries no output.
     private static TransitionDefinition SynthesizeClaim(StageDefinition stage) =>
-        new(stage.State, new TransitionTarget.State(stage.State), WorkflowTriggers.Claim, [stage.Role], null, [])
+        new(stage.State, new TransitionTarget.State(stage.State), WorkflowTriggers.Claim, [stage.Role], null,
+            stage.ParentStates.Count > 0 ? [new GuardRef(ParentInGuard.GuardName, [.. stage.ParentStates.Select(s => s.Value)])] : [])
         {
             Lease = new LeaseSpec(stage.LeaseDuration),
         };

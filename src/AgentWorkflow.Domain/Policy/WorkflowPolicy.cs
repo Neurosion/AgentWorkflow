@@ -77,7 +77,14 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
 
     public IReadOnlyList<Violation> CheckReadiness(
         WorkflowDefinition def, StageDefinition stage, ItemContext ctx, IEnumerable<WorkItem> deps, Actor actor, DateTimeOffset now) =>
-        Readiness.Check(def, stage, ctx, deps, actor, now, Reconcile(def, ctx));
+        [.. Readiness.Check(def, stage, ctx, deps, actor, now, Reconcile(def, ctx)), .. ClaimGuards(def, stage, ctx, actor, now)];
+
+    // The stage's claim carries its guards (e.g. parent-in); they judge readiness over no output.
+    private IEnumerable<Violation> ClaimGuards(WorkflowDefinition def, StageDefinition stage, ItemContext ctx, Actor actor, DateTimeOffset now) =>
+        def.TypeOf(ctx.Item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
+        && type.Transitions.FirstOrDefault(t => t.IsClaim && t.From == stage.State) is { } claim
+            ? claim.Guards.Select(guards.Resolve).SelectMany(g => g.Check(new GuardContext(def, ctx, actor, claim, StageOutput.Empty, now)))
+            : [];
 
     public static Outcome<StateName> TargetOf(WorkItem item, TransitionDefinition transition) =>
         transition.Target switch

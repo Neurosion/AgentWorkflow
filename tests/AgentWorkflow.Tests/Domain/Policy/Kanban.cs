@@ -153,6 +153,7 @@ internal sealed class TestGuards(params IGuard[] extra) : IGuardResolver
         {
             SectionsPresentGuard.GuardName => new SectionsPresentGuard(guard.Args.Select(a => new SectionName(a)).ToList()),
             FieldsPresentGuard.GuardName => new FieldsPresentGuard(guard.Args),
+            ParentInGuard.GuardName => new ParentInGuard(guard.Args.Select(a => new StateName(a)).ToList()),
             _ => throw new InvalidOperationException($"Unknown guard '{guard.Name}'."),
         };
 }

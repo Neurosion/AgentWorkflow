@@ -24,7 +24,6 @@ internal static class Readiness
             .. type is null ? [] : Stage(type, stage, item),
             .. Assignee(stage, item),
             .. Lease(item, actor, now),
-            .. ParentState(stage, ctx),
             .. new[] { item }.Concat(ctx.Ancestors).DistinctBy(i => i.Id).SelectMany(from => Dependencies(def, from, byId)),
             .. reconcile.Blocking,
         ];
@@ -48,21 +47,6 @@ internal static class Readiness
         LeaseRules.IsForeignLive(item.Lease, actor.Id, now)
             ? [new(ViolationCode.LeaseHeld, $"Item '{item.Id}' is leased by '{item.Lease!.Owner}' until {item.Lease.Expires:O}.", item.Lease.Owner.Value)]
             : [];
-
-    private static IEnumerable<Violation> ParentState(StageDefinition stage, ItemContext ctx)
-    {
-        if (stage.ParentStates.Count == 0)
-        {
-            return [];
-        }
-
-        var parentId = ctx.Item.Parent?.Value ?? ctx.Item.Id.Value;
-        return ctx.Parent is not { } parent
-            ? [NotReady($"Stage '{stage.State}' needs a parent in [{string.Join(", ", stage.ParentStates)}]; parent '{parentId}' is missing.", parentId)]
-            : stage.ParentStates.Contains(parent.State)
-                ? []
-                : [NotReady($"Parent '{parent.Id}' is in '{parent.State}', not in [{string.Join(", ", stage.ParentStates)}].", parent.Id.Value)];
-    }
 
     // F-34: a sibling edge (same non-null parent) is judged by satisfies-siblings only, any other edge by satisfies-dependencies only.
     private static IEnumerable<Violation> Dependencies(WorkflowDefinition def, WorkItem from, IReadOnlyDictionary<WorkItemId, WorkItem> deps)
