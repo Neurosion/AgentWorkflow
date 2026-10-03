@@ -157,7 +157,7 @@ public class SampleDefinitionTests
     [InlineData("task")]
     public void Any_role_may_obsolete_from_any_open_state(string type)
     {
-        var roles = Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Roles).Where(r => r != WorkflowRoles.Rollup).ToHashSet();
+        var roles = Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Roles).Where(r => r != WorkflowRoles.System).ToHashSet();
         var def = TypeOf(type);
 
         foreach (var state in def.States.Where(s => s.Kind == StateKind.Normal))
@@ -176,7 +176,7 @@ public class SampleDefinitionTests
 
         Moves(review, "approved").ShouldBe([("pending>passed", "outcome=clean", reviewer)]);
         Moves(review, "changes-requested").ShouldBe([("pending>changes-requested", "outcome=findings", reviewer)]);
-        Moves(review, "findings-resolved").ShouldBe([("changes-requested>pending", "", WorkflowRoles.Rollup.Value)]);
+        Moves(review, "findings-resolved").ShouldBe([("changes-requested>pending", "", WorkflowRoles.System.Value)]);
         foreach (var from in new[] { "pending", "changes-requested" })
         {
             review.Transitions.Where(t => t.From == new StateName(from) && t.Trigger == new TriggerName("obsoleted"))
@@ -300,7 +300,7 @@ public class SampleDefinitionTests
         var advance = Definition.Advances.Where(a => a.ChildType == new ItemTypeName("task")).ShouldHaveSingleItem();
         advance.ShouldBe(new AdvanceRule(
             new("task"), new StateSelector.Class(StateClass.SatisfiesDependencies), new("story"), new("tasks-complete")));
-        TypeOf("story").Transitions.ShouldContain(t => t.Trigger == advance.Trigger && t.Roles.Contains(WorkflowRoles.Rollup));
+        TypeOf("story").Transitions.ShouldContain(t => t.Trigger == advance.Trigger && t.Roles.Contains(WorkflowRoles.System));
     }
 
     // TP-262

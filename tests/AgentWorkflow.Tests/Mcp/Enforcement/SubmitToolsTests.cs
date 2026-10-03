@@ -71,6 +71,6 @@ public class SubmitToolsTests
         (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
         var story = await Stored(Story);
         story.State.Value.ShouldBe("in-review");
-        story.Transitions.ShouldHaveSingleItem().Role.Value.ShouldBe("rollup");
+        story.Transitions.ShouldHaveSingleItem().Role.Value.ShouldBe("system");
     }
 }

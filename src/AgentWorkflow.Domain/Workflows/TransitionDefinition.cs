@@ -15,10 +15,10 @@ public sealed record TransitionDefinition(
     // Run in order before the transition commits; any failure rejects the submit.
     public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
 
-    // How an effect moves a target: a declared transition into the value that the effect role fires.
+    // How an effect moves a target: an unconditional `system` transition into the value (a `when` needs output an effect has none of).
     public bool IsEffectInto(StateName to) =>
-        Roles.Contains(WorkflowRoles.Effect) && Target is TransitionTarget.State { Name: var name } && name == to;
+        Roles.Contains(WorkflowRoles.System) && When is null && Target is TransitionTarget.State { Name: var name } && name == to;
 
-    // Fired only by effects: the one way out of a terminal state.
-    public bool IsEffectOnly => Roles.Count > 0 && Roles.All(r => r == WorkflowRoles.Effect);
+    // Fired only by the engine: the one way out of a terminal state.
+    public bool IsEffectOnly => Roles.Count > 0 && Roles.All(r => r == WorkflowRoles.System);
 }

@@ -41,7 +41,7 @@ public class EffectPlannerTests
         var fired = Transition(Backlog, InReview, Submit, Dev) with { Effects = effects };
         var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
         {
-            Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.Effect], null, [])],
+            Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.System], null, [])],
         });
         b.Gates.AddRange(gates ?? []);
         return (b.BuildOk(), fired);
@@ -120,7 +120,7 @@ public class EffectPlannerTests
 
         targets.ShouldBe([_b]);
         _b.State.ShouldBe(Backlog);
-        _b.Transitions.ShouldBe([new TransitionRecord(Done, Backlog, WorkflowRoles.Effect, Actor, Now, Op, _a.Id)]);
+        _b.Transitions.ShouldBe([new TransitionRecord(Done, Backlog, WorkflowRoles.System, Actor, Now, Op, _a.Id)]);
         _b.Lease.ShouldBeNull();
         _c.PendingChanges.ShouldBeEmpty();
         _a.PendingChanges.ShouldBeEmpty();

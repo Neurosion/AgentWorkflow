@@ -19,7 +19,7 @@ public class StartupTests
     [Theory]
     [InlineData(new object[] { new[] { "--actor", "dev-1" } })]
     [InlineData(new object[] { new[] { "--role", "nobody", "--actor", "dev-1" } })]
-    [InlineData(new object[] { new[] { "--role", "rollup", "--actor", "dev-1" } })]
+    [InlineData(new object[] { new[] { "--role", "system", "--actor", "dev-1" } })]
     [InlineData(new object[] { new[] { "--role", "dev" } })]
     [InlineData(new object[] { new[] { "--role", "dev", "--actor", "dev 1" } })]
     public async Task Missing_or_malformed_session_args_no_longer_fail_startup(string[] args)

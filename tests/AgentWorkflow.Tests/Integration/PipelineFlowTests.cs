@@ -74,7 +74,7 @@ public sealed class PipelineFlowTests : IAsyncDisposable
 
         (await _p.History(Story)).ShouldBe([
             ("defined", "business-analyst"), ("architected", "architect"), ("test-planned", "qa"),
-            ("in-progress", "dev"), ("in-review", "rollup"), ("done", "human"),
+            ("in-progress", "dev"), ("in-review", "system"), ("done", "human"),
         ]);
         (await _p.History(Task1)).ShouldBe([("in-review", "dev"), ("done", "code-reviewer")]);
         (await _p.History(CodeReview)).ShouldBe([("passed", "code-reviewer")]);
@@ -105,7 +105,7 @@ public sealed class PipelineFlowTests : IAsyncDisposable
 
         (await _p.ClaimAndSubmit("dev", "dev-1", [])).ShouldBe(finding);
         (await _p.Stored(finding)).State.Value.ShouldBe("fixed");
-        (await _p.History(SecurityReview)).ShouldBe([("changes-requested", "security-reviewer"), ("pending", "rollup")]);
+        (await _p.History(SecurityReview)).ShouldBe([("changes-requested", "security-reviewer"), ("pending", "system")]);
 
         (await _p.ClaimAndSubmit("security-reviewer", "sr-1", Clean)).ShouldBe(SecurityReview);
         await _p.Fire("human", "james", Story, "approved");

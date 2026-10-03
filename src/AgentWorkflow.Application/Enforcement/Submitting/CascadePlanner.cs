@@ -21,7 +21,7 @@ internal sealed record CascadeStep(WorkItemId Item, StateName From, StateName To
 // workflow's step limit bounds the total; either breach refuses the whole plan.
 public sealed class CascadePlanner(IWorkflowRuntime workflow, HierarchyOptions hierarchy)
 {
-    private static readonly ActorId Rollup = new(WorkflowRoles.Rollup.Value);
+    private static readonly ActorId SystemActor = new(WorkflowRoles.System.Value);
 
     // `submitted` must already carry its transition and `rootEffects` its planned effects.
     internal async Task<Outcome<CascadePlan>> PlanAsync(
@@ -143,13 +143,13 @@ public sealed class CascadePlanner(IWorkflowRuntime workflow, HierarchyOptions h
                         continue;
                     }
 
-                    ctx.Item.ApplyTransition(to, WorkflowRoles.Rollup, Rollup, now, op);
+                    ctx.Item.ApplyTransition(to, WorkflowRoles.System, SystemActor, now, op);
                     if (Admit(ctx.Item) is { } refused)
                     {
                         return [refused];
                     }
 
-                    var planned = await Effects.PlanAsync(workflow, ledger, fired, ctx, StageOutput.Empty, Rollup, op, now, ct);
+                    var planned = await Effects.PlanAsync(workflow, ledger, fired, ctx, StageOutput.Empty, SystemActor, op, now, ct);
                     if (planned is not Outcome<PlannedEffects>.Ok { Value: var effects })
                     {
                         return ((Outcome<PlannedEffects>.Failed)planned).Violations;
@@ -157,7 +157,7 @@ public sealed class CascadePlanner(IWorkflowRuntime workflow, HierarchyOptions h
 
                     var group = new List<WorkItem>(effects.Targets);
                     var moved = new List<WorkItem>();
-                    if (await FollowAsync(effects.Moved, Rollup, group, moved) is { } failure)
+                    if (await FollowAsync(effects.Moved, SystemActor, group, moved) is { } failure)
                     {
                         return failure;
                     }
@@ -184,7 +184,7 @@ public sealed class CascadePlanner(IWorkflowRuntime workflow, HierarchyOptions h
         // EvaluateAdvance already accepted the trigger over no output, so its transition has no `when`.
         private TransitionDefinition? RollupFired(WorkItem item, TriggerName trigger) =>
             workflow.Definition.TypeOf(item.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
-                ? type.Transitions.FirstOrDefault(t => t.From == item.State && t.Trigger == trigger && t.Roles.Contains(WorkflowRoles.Rollup) && t.When is null)
+                ? type.Transitions.FirstOrDefault(t => t.From == item.State && t.Trigger == trigger && t.Roles.Contains(WorkflowRoles.System) && t.When is null)
                 : null;
     }
 }

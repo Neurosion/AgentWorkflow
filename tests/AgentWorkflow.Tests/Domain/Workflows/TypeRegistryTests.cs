@@ -49,7 +49,7 @@ public class TypeRegistryTests
         new(Story, [Done], children, Quantifier.AllIn, selector, min);
 
     private static TransitionDefinition Rollup(StateName from, StateName to, TriggerName trigger) =>
-        new(from, new TransitionTarget.State(to), trigger, [WorkflowRoles.Rollup], null, []);
+        new(from, new TransitionTarget.State(to), trigger, [WorkflowRoles.System], null, []);
 
     // TP-210
     [Fact]
@@ -520,11 +520,11 @@ public class TypeRegistryTests
 
     // TP-219
     [Fact]
-    public void Stage_owned_by_rollup_fails()
+    public void Stage_owned_by_system_fails()
     {
-        var b = StoryStage(new DefinitionBuilder(), Stage(Work, WorkflowRoles.Rollup));
+        var b = StoryStage(new DefinitionBuilder(), Stage(Work, WorkflowRoles.System));
 
-        Single(b, ViolationCode.Rejected).Target.ShouldBe("rollup");
+        Single(b, ViolationCode.Rejected).Target.ShouldBe("system");
     }
 
     // TP-220
@@ -695,7 +695,7 @@ public class TypeRegistryTests
         ["rollup-stage"] = (b => b.Edit(Story, t => t with
         {
             States = [.. t.States, new(new StateName("auto"), StateKind.Normal)],
-            Stages = [.. t.Stages, Stage(new StateName("auto"), WorkflowRoles.Rollup)],
+            Stages = [.. t.Stages, Stage(new StateName("auto"), WorkflowRoles.System)],
         }), ViolationCode.Rejected),
         ["undeclared-flag-type"] = (b => b.FlagType = Ghost, ViolationCode.UndeclaredType),
         ["undeclared-child-rule"] = (b => b.Children.Add(new(new ItemTypeName("phantom"), Flag)), ViolationCode.UndeclaredType),

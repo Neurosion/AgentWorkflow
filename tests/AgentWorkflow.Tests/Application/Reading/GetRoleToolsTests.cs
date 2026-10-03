@@ -36,7 +36,7 @@ public class GetRoleToolsTests
     }
 
     [Theory]
-    [InlineData("rollup")]
+    [InlineData("system")]
     [InlineData("nobody")]
     public async Task Rollup_and_undeclared_roles_are_rejected(string role) =>
         (await Run(role)).ShouldBeOfType<Outcome<RoleToolsView>.Failed>()

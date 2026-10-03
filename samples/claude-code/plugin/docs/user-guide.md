@@ -10,14 +10,14 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | State | Bare name = `normal`. `kind: terminal` or `kind: park`. Flags `satisfies-dependencies`, `satisfies-siblings`. |
 | State class | Selector over a type's states: `terminal`, `non-terminal`, `park`, `satisfies-dependencies`, `satisfies-siblings`. Resolved per type, so one rule spans types. |
 | Transition | `from` (one or list) → `to` (or `return-to-origin: true`), `trigger`, `roles`, optional `when` (one output field = value), `guards`, `effects`, `run` (configured commands). |
-| Role | Any name a stage or transition uses. Reserved: `rollup` (advances), `effect` (effect-driven moves); never a session. |
+| Role | Any name a stage or transition uses. Reserved: `system` (rollup advances and effect-driven moves); never a session. |
 | Stage | `(state, role)`: items in that state are claimable by that role. Declares lease, projection, output schema, output map, review. |
 | Lease | Claim = lease `{owner: actor, expires}`. Stage `lease` (ISO 8601, e.g. `PT2H`) or `Workflow:DefaultLeaseDuration` (1h). Expired lease = claimable by anyone. |
 | Claim | `claim_next`: next ready item for the role. Order: own held lease (renew) → assigned to role → stage order in YAML → priority (child uses parent's; unset last) → natural id. |
 | Readiness | Right state + stage role; not assigned to another role; no foreign live lease; parent in `parent-states` (if set); every `depends-on` met (sibling edge: `satisfies-siblings`; else `satisfies-dependencies`), incl. ancestors' deps; no blocking reconcile finding. |
 | Submit | From a stage state: caller must hold the lease (own expired lease still counts until someone else claims). Output validated (schema, guards, `when`, allowed keys) → item moves, lease released, children/sections/relations written, effects applied, parents advanced. Any failure = every reason returned, nothing written. |
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
-| Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `rollup`. Runs after every commit, cascading up. |
+| Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `system`. Runs after every commit, cascading up. |
 | Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Conditions: latest activity outcome, child quantifier, `lease: held\|free`. Read via `get_derived_state` → `{state, status, derived[]}`; `status` = first rule that holds in YAML order (the one display label; null = show `state`). Stored state stays the lifecycle; informational, never moves anything. |
 | Effect | Transition `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`. Values: literal or JsonLogic. Target's lease is released. |
 | Review | Stage `review: {feedback: child-items \| activity-records}`. Output `{outcome: clean\|findings, findings: [...]}`; findings become finding-type child items or activity records on the item. Records an activity (`review-pass` default). |
@@ -181,7 +181,7 @@ types:
       - {from: backlog, to: defined, trigger: defined, roles: business-analyst}
       - {from: defined, to: architected, trigger: architected, roles: architect,
          guards: [{name: sections-present, args: Description}]}
-      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: rollup}  # fired by advance
+      - {from: in-progress, to: in-review, trigger: tasks-complete, roles: system}  # fired by advance
       - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
     stages:
       - state: backlog
@@ -288,18 +288,18 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
 - **Add an effect** (JsonLogic): on a transition:
 
   ```yaml
-  - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup,
+  - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system,
      effects: [{target: siblings, types: [code-review, security-review],
                 states: {class: satisfies-dependencies}, set: {status: pending}}]}
   # each target type needs a matching effect transition:
-  - {from: passed, to: pending, trigger: rereview, roles: effect}
+  - {from: passed, to: pending, trigger: rereview, roles: system}
   ```
 
   - `set` fields: `status`, `assignee`, `priority`. `self` can't set `status`.
   - Value: scalar = literal; object = JsonLogic. Operators: `var`, `if`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `and`, `or` (narrow with `Workflow:ExpressionOperators`).
   - `var` roots: `item`, `target`, `parent`, `children`, `siblings` (each `{id, type, status, assignee, priority, parent}`), `output`. E.g. `{priority: {if: [{"==": [{var: output.outcome}, findings]}, 1, {var: target.priority}]}}`.
-  - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
-  - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
+  - Literal `status` needs a `roles: system` transition from every selected state; targets' gates apply; target leases are released.
+  - Effect transitions (`roles: system`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
 
 - **Run a command on a transition**: `run: [{command: <name>, with: {<input>: <template>}}]`. Commands live in the catalog YAML (`Commands:Path`), not the workflow. Unknown command, missing required input or unknown input fails load.
 

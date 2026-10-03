@@ -61,9 +61,9 @@ internal sealed class RuleInvariants(
             return [Rejected($"{what}: '{trigger}' is reserved.", trigger.Value)];
         }
 
-        return parent.Transitions.Any(t => t.Trigger == trigger && t.Roles.Contains(WorkflowRoles.Rollup))
+        return parent.Transitions.Any(t => t.Trigger == trigger && t.Roles.Contains(WorkflowRoles.System))
             ? []
-            : [Rejected($"{what}: type '{parent.Name}' has no '{trigger}' transition for role '{WorkflowRoles.Rollup}'.", trigger.Value)];
+            : [Rejected($"{what}: type '{parent.Name}' has no '{trigger}' transition for role '{WorkflowRoles.System}'.", trigger.Value)];
     }
 
     private IEnumerable<Violation> Derived(ItemTypeDefinition type, DerivedStateRule rule)

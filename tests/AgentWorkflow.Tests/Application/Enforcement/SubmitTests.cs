@@ -139,7 +139,7 @@ public class SubmitTests
         view.Moved.ShouldBe([Story]);
         (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
         (await Stored(Story)).Transitions.ShouldHaveSingleItem()
-            .ShouldBe(new TransitionRecord(new("in-progress"), new("in-review"), new("rollup"), new("rollup"), Now, new("op-1")));
+            .ShouldBe(new TransitionRecord(new("in-progress"), new("in-review"), new("system"), new("system"), Now, new("op-1")));
     }
 
     // TP-175, TP-358: findings become committed finding children; the last fix reopens the review by rollup.
@@ -162,7 +162,7 @@ public class SubmitTests
         Ok(await Run("AW-US-1-CR1-R2", "dev", "dev-1")).Moved.ShouldBe(["AW-US-1-CR1"]);
         var reopened = await Stored("AW-US-1-CR1");
         reopened.State.Value.ShouldBe("pending");
-        reopened.Transitions[^1].Role.Value.ShouldBe("rollup");
+        reopened.Transitions[^1].Role.Value.ShouldBe("system");
     }
 
     // TP-360 (F-55 as an F-56 effect): the reopened review sends its passed sibling back to pending in the same operation.
@@ -183,7 +183,7 @@ public class SubmitTests
         reset.State.Value.ShouldBe("pending");
         reset.Lease.ShouldBeNull();
         var record = reset.Transitions.ShouldHaveSingleItem();
-        (record.From.Value, record.To.Value, record.Role.Value, record.Op!.Value).ShouldBe(("passed", "pending", "effect", "op-1"));
+        (record.From.Value, record.To.Value, record.Role.Value, record.Op!.Value).ShouldBe(("passed", "pending", "system", "op-1"));
 
         Failed(await Run(Story, "human", "james", trigger: "approved")).ShouldContain(v => v.Code == ViolationCode.RollupBlocked && v.Target == "AW-US-1-SR1");
     }
@@ -248,8 +248,8 @@ public class SubmitTests
     {
         _runtime = Runtime(WorkflowYaml.Mutate(
             EffectLoadingTests.ReReviewAll,
-            "      - {from: passed, to: pending, trigger: rereview, roles: effect}",
-            "      - {from: passed, to: pending, trigger: rereview, roles: effect, effects: [{target: parent, set: {priority: 5}}]}"));
+            "      - {from: passed, to: pending, trigger: rereview, roles: system}",
+            "      - {from: passed, to: pending, trigger: rereview, roles: system, effects: [{target: parent, set: {priority: 5}}]}"));
         Note(Story, "story", "in-review")
             .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
             .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
@@ -287,8 +287,8 @@ public class SubmitTests
             "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n",
             "      - {from: pending, to: passed, trigger: approved, roles: security-reviewer,\n"
             + "         effects: [{target: siblings, types: [code-review], states: {class: satisfies-dependencies}, set: {status: pending}}],\n"),
-        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}",
-        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}\n      - {from: passed, to: pending, trigger: rereview, roles: effect}");
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}",
+        "      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}\n      - {from: passed, to: pending, trigger: rereview, roles: system}");
 
     private const string Clean = """{"outcome": "clean", "findings": []}""";
 
@@ -429,7 +429,7 @@ public class SubmitTests
             {
                 raced = true;
                 var read = (await _vault.Reader().GetAsync(new(Story), Ct)).ShouldNotBeNull();
-                read.Value.ApplyTransition(new("in-review"), WorkflowRoles.Rollup, new(WorkflowRoles.Rollup.Value), _time.GetUtcNow(), new("op-B"));
+                read.Value.ApplyTransition(new("in-review"), WorkflowRoles.System, new(WorkflowRoles.System.Value), _time.GetUtcNow(), new("op-B"));
                 await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
             }
 
@@ -451,11 +451,11 @@ public class SubmitTests
         _runtime = Runtime(WorkflowYaml.Mutate(
             WorkflowYaml.Mutate(
                 WorkflowYaml.SampleText,
-                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup }",
-                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup,\n"
+                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: system }",
+                "      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: system,\n"
                 +"         effects: [{target: children, types: [task], states: {class: satisfies-dependencies}, set: {status: in-review}}]}"),
             "      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n",
-            "      - {from: done, to: in-review, trigger: reopened, roles: effect}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
+            "      - {from: done, to: in-review, trigger: reopened, roles: system}\n      - {from: in-review, to: done, trigger: approved, roles: code-reviewer,\n"));
         Note(Story, "story", "in-progress")
             .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
             .Note("AW-US-1-T2", "task", "done", Parent(Story));

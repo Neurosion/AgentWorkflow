@@ -29,7 +29,7 @@ public class EffectDefinitionTests
     [Fact]
     public void Effect_with_its_effect_transitions_loads()
     {
-        var def = TaskReopen(StoryEffects(ResetDoneTasks), WorkflowRoles.Effect).BuildOk();
+        var def = TaskReopen(StoryEffects(ResetDoneTasks), WorkflowRoles.System).BuildOk();
 
         def.TypeOf(Story).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
             .Transitions.First(t => t.Trigger == Submit).Effects.ShouldHaveSingleItem().Target.ShouldBe(EffectTarget.Children);
@@ -46,14 +46,14 @@ public class EffectDefinitionTests
     [Fact]
     public void Literal_status_must_be_a_state_of_each_target_type()
     {
-        var b = TaskReopen(StoryEffects(Effect(EffectTarget.Children, ItemField.Status, Literal("nowhere"), null, TaskType)), WorkflowRoles.Effect);
+        var b = TaskReopen(StoryEffects(Effect(EffectTarget.Children, ItemField.Status, Literal("nowhere"), null, TaskType)), WorkflowRoles.System);
 
         b.BuildFailed().ShouldContain(v => v.Code == ViolationCode.UndeclaredState && v.Target == "nowhere");
     }
 
     [Theory]
     [InlineData("human")]
-    [InlineData("effect", "human")]
+    [InlineData("system", "human")]
     public void Terminal_state_is_left_only_by_effect_only_transitions(params string[] roles)
     {
         var violations = TaskReopen(new DefinitionBuilder().AddTask(), [.. roles.Select(r => new RoleName(r))]).BuildFailed();
@@ -62,29 +62,29 @@ public class EffectDefinitionTests
     }
 
     [Fact]
-    public void Effect_transition_declares_no_when_but_may_declare_effects()
+    public void System_transition_may_declare_when_and_effects()
     {
         var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
         {
             Transitions =
             [
                 .. t.Transitions,
-                new TransitionDefinition(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.Effect], new OutputMatch("x", "y"), [])
+                new TransitionDefinition(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.System], new OutputMatch("x", "y"), [])
                 {
                     Effects = [Effect(EffectTarget.Self, ItemField.Priority, Literal("1"))],
                 },
             ],
         });
 
-        b.BuildFailed().Count(v => v.Target == Reopen.Value).ShouldBe(1);
+        b.BuildOk();
     }
 
     [Fact]
     public void Stage_may_not_be_owned_by_effect()
     {
-        var b = new DefinitionBuilder().Edit(Story, t => t with { Stages = [Stage(Work, WorkflowRoles.Effect)] });
+        var b = new DefinitionBuilder().Edit(Story, t => t with { Stages = [Stage(Work, WorkflowRoles.System)] });
 
-        b.BuildFailed().ShouldContain(v => v.Target == WorkflowRoles.Effect.Value);
+        b.BuildFailed().ShouldContain(v => v.Target == WorkflowRoles.System.Value);
     }
 
     [Fact]

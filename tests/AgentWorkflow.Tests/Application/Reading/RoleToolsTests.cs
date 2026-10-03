@@ -58,21 +58,21 @@ public class RoleToolsTests
     }
 
     [Theory]
-    [InlineData("rollup")]
+    [InlineData("system")]
     [InlineData("nobody")]
     public void Rollup_and_undeclared_roles_get_no_tools(string role) =>
         RoleTools.For(Definition, new RoleName(role)).ShouldBeEmpty();
 
     [Fact]
     public void Rollup_is_never_a_session_role() =>
-        RoleTools.Roles(Definition).ShouldNotContain(WorkflowRoles.Rollup);
+        RoleTools.Roles(Definition).ShouldNotContain(WorkflowRoles.System);
 
     // TP-88
     [Theory]
     [InlineData(null, "dev-1", "rejected:role")]
     [InlineData(" ", "dev-1", "rejected:role")]
     [InlineData("nobody", "dev-1", "role-denied:nobody")]
-    [InlineData("rollup", "dev-1", "role-denied:rollup")]
+    [InlineData("system", "dev-1", "role-denied:system")]
     [InlineData("dev", null, "rejected:actor")]
     [InlineData("dev", "", "rejected:actor")]
     [InlineData(null, null, "rejected:role|rejected:actor")]

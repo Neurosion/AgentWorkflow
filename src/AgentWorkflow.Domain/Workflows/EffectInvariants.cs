@@ -15,12 +15,6 @@ internal sealed class EffectInvariants(DefinitionScope scope)
     {
         var what = $"Transition '{t.From}' --{t.Trigger}--> of type '{type.Name}'";
 
-        // An effect has no output for `when` to read; effect chains are bounded by the cascade step limit and visited set.
-        if (t.Roles.Contains(WorkflowRoles.Effect) && t.When is not null)
-        {
-            yield return Rejected($"{what} is fired by '{WorkflowRoles.Effect}' and may not declare 'when'.", t.Trigger.Value);
-        }
-
         if (t.Effects.Count > 0 && (t.Trigger == WorkflowTriggers.Answer || t.Trigger == WorkflowTriggers.Ask))
         {
             yield return Rejected($"{what}: '{t.Trigger}' may not declare effects.", t.Trigger.Value);
@@ -106,7 +100,7 @@ internal sealed class EffectInvariants(DefinitionScope scope)
                 .Where(from => from != to && !t.Transitions.Any(x => x.From == from && x.IsEffectInto(to)))
                 .Select(from => new Violation(
                     ViolationCode.IllegalTransition,
-                    $"{what}: type '{t.Name}' has no '{WorkflowRoles.Effect}' transition '{from}' -> '{to}'.",
+                    $"{what}: type '{t.Name}' has no '{WorkflowRoles.System}' transition '{from}' -> '{to}'.",
                     $"{t.Name}/{from}"))
             : [State(t, to, $"{what} status")]);
     }

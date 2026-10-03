@@ -180,7 +180,7 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
         }
 
         planned[target.Id] = to;
-        return () => target.ApplyTransition(to, WorkflowRoles.Effect, request.Actor, request.Now, request.Op, request.Scope.Item.Id);
+        return () => target.ApplyTransition(to, WorkflowRoles.System, request.Actor, request.Now, request.Op, request.Scope.Item.Id);
     }
 
     // The plan never writes a state reconcile would block: the item and its parent over their planned children.

@@ -62,8 +62,7 @@ public class AssignTests
     [Theory]
     [InlineData("business-analyst")]
     [InlineData("human")]
-    [InlineData("rollup")]
-    [InlineData("effect")]
+    [InlineData("system")]
     [InlineData("ghost")]
     public async Task Role_owning_no_stage_of_the_type_is_rejected_and_nothing_written(string assignee)
     {

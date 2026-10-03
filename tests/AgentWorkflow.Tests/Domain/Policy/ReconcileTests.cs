@@ -22,8 +22,7 @@ public class ReconcileTests
     [Theory]
     [InlineData("ghost")]
     [InlineData("human")]
-    [InlineData("rollup")]
-    [InlineData("effect")]
+    [InlineData("system")]
     public void Assignee_owning_no_stage_of_the_type_warns_only(string role)
     {
         var item = Item(InProgress, transitions: ToInProgress);

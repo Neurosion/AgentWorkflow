@@ -79,7 +79,7 @@ internal sealed class Sample
                 T(Backlog, Architected, Plan, Architect),
                 T(Architected, TestPlanned, Submit, Architect),
                 T(TestPlanned, InProgress, Start, Lead),
-                T(InProgress, InReview, TasksComplete, WorkflowRoles.Rollup),
+                T(InProgress, InReview, TasksComplete, WorkflowRoles.System),
                 T(InReview, Done, Approved, Reviewer, new OutputMatch(OutputKeys.Outcome, "clean")),
                 T(InReview, InProgress, ChangesRequested, Reviewer, new OutputMatch(OutputKeys.Outcome, "findings")),
                 .. StoryLive.Select(s => T(s, Obsolete, Obsoleted, Lead)),

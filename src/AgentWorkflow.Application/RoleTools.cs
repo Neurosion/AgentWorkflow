@@ -14,7 +14,7 @@ public static class RoleTools
         ArgumentNullException.ThrowIfNull(def);
         return def.Types
             .SelectMany(t => t.Stages.Select(s => s.Role).Concat(t.Transitions.SelectMany(tr => tr.Roles)))
-            .Where(r => r != WorkflowRoles.Rollup)
+            .Where(r => r != WorkflowRoles.System)
             .ToHashSet();
     }
 

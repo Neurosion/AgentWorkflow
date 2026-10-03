@@ -25,7 +25,7 @@ types:
       - {from: defined,      to: architected,  trigger: architected,    roles: architect, guards: [{name: sections-present, args: Description}] }
       - {from: architected,  to: test-planned, trigger: test-planned,   roles: qa }
       - {from: test-planned, to: in-progress,  trigger: started,        roles: dev }
-      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: rollup }
+      - {from: in-progress,  to: in-review,    trigger: tasks-complete, roles: system }
       # Reviews run on the review children; the done gate needs every one passed.
       - { from: in-review,   to: done,         trigger: approved,       roles: human }
       - {
@@ -137,7 +137,7 @@ types:
          when: {outcome: clean}}
       - {from: pending, to: changes-requested, trigger: changes-requested, roles: code-reviewer,
          when: {outcome: findings}}
-      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}
+      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}
       - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
          roles: [code-reviewer, security-reviewer, architect, human]}
       - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}
@@ -161,7 +161,7 @@ types:
          when: {outcome: clean}}
       - {from: pending, to: changes-requested, trigger: changes-requested, roles: security-reviewer,
          when: {outcome: findings}}
-      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: rollup}
+      - {from: changes-requested, to: pending, trigger: findings-resolved, roles: system}
       - {from: [pending, changes-requested], to: obsolete, trigger: obsoleted,
          roles: [code-reviewer, security-reviewer, architect, human]}
       - {from: awaiting-human, return-to-origin: true, trigger: answer, roles: human}

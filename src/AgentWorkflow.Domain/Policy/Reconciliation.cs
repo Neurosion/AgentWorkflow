@@ -138,7 +138,7 @@ internal static class Reconciliation
     private static IEnumerable<Violation> Unfired(WorkflowDefinition def, ItemTypeDefinition type, ItemContext ctx) =>
         def.Advances
             .Where(rule => rule.ParentType == type.Name
-                && type.Transitions.Any(t => t.From == ctx.Item.State && t.Trigger == rule.Trigger && t.Roles.Contains(WorkflowRoles.Rollup))
+                && type.Transitions.Any(t => t.From == ctx.Item.State && t.Trigger == rule.Trigger && t.Roles.Contains(WorkflowRoles.System))
                 && Rollups.AdvanceHolds(def, ctx, rule))
             .Select(rule => new Violation(ViolationCode.UnfiredRollup, $"Unfired {Rollups.Describe(rule)}.", ctx.Item.Id.Value))
             .ToList();

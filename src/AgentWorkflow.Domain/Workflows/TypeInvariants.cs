@@ -153,7 +153,7 @@ internal sealed class TypeInvariants
         // Agents and humans never reopen finished work; only an effect may (e.g. re-review on revision).
         if (fromKind == StateKind.Terminal && !t.IsEffectOnly)
         {
-            yield return Rejected($"Terminal state '{t.From}' of {Name} may be left only by a transition whose roles are exactly ['{WorkflowRoles.Effect}'].", t.From.Value);
+            yield return Rejected($"Terminal state '{t.From}' of {Name} may be left only by a transition whose roles are exactly ['{WorkflowRoles.System}'].", t.From.Value);
         }
 
         var isAnswer = t.Trigger == WorkflowTriggers.Answer;
