@@ -104,6 +104,8 @@ submitted:
   before: [{command: open-pr, with: {head: "{branch}", title: "{output.title}"}}]
 ```
 
+A complete flow (claim opens a worktree; submit runs lint and tests, runs `push-branch`, opens the PR, all before the commit; approval removes the worktree) is `samples/features/11-pull-request.workflow.yaml`; `push-branch` is in `samples/commands.yaml`. The PR title is checked by an output schema before it reaches `gh`.
+
 The PR command fails if a PR already exists, so a retry after a later failure needs a guard command or a different step order.
 
 ## Publish

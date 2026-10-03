@@ -18,6 +18,7 @@ For a full process, read the big samples (`samples/kanban.*.workflow.yaml`). For
 | Time-box work and free abandoned items | [08-leases](../samples/features/08-leases.workflow.yaml) | `lease`, `keep-lease`, `when: {lease: expired}` |
 | Let an agent ask a human and resume | [09-ask-and-answer](../samples/features/09-ask-and-answer.workflow.yaml) | `ask`, `answer`, `resume`, `to: origin` |
 | Run lint, tests, merge or push around a move | [10-commands](../samples/features/10-commands.workflow.yaml) | `before`, `after`, `command`, `with` |
+| Land work as a pull request | [11-pull-request](../samples/features/11-pull-request.workflow.yaml) | `before` (push, open PR), `output.schema` guarding a command input |
 
 Every sample header names the keys it shows and carries comments on the why.
 

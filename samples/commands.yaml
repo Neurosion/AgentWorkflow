@@ -101,6 +101,21 @@ commands:
       - SSH_AUTH_SOCK
       - GIT_TERMINAL_PROMPT: "0"
 
+  push-branch:
+    executable:
+      name: git
+      args: [-C, "{repo}", push, --set-upstream, "{remote}", "{branch}"]
+    inputs:
+      remote: {pattern: "(?!-)[A-Za-z0-9][A-Za-z0-9_.-]*", default: origin}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - SSH_AUTH_SOCK
+      - GIT_TERMINAL_PROMPT: "0"
+
   open-pr:
     executable:
       name: gh
