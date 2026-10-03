@@ -38,6 +38,31 @@ public class GuardTests
         new SectionsPresentGuard([Design]).Check(Context(item)).ShouldBeEmpty();
     }
 
+    private static Activity Open(string kind, string? @ref = null) =>
+        new(new ActivityKind(kind), new ActivityOutcome("x"), null, DevActor.Id, Now.AddHours(-1), Ref: @ref is null ? null : new ActivityRef(@ref));
+
+    [Fact]
+    public void No_unresolved_fails_for_each_open_record_of_a_listed_kind()
+    {
+        var item = Item(Architected, activities: [Open("a", "A1"), Open("b"), Open("a", "A2") with { ResolvedAt = Now }, Open("a", "A3")]);
+
+        var violations = new NoUnresolvedGuard([new ActivityKind("a")]).Check(Context(item));
+
+        violations.Select(v => (v.Code, v.Target)).ShouldBe([(ViolationCode.GuardFailed, "A1"), (ViolationCode.GuardFailed, "A3")]);
+    }
+
+    [Fact]
+    public void No_unresolved_without_kinds_covers_every_kind()
+    {
+        new NoUnresolvedGuard([]).Check(Context(Item(Architected, activities: [Open("b")]))).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void No_unresolved_passes_when_everything_listed_is_resolved()
+    {
+        new NoUnresolvedGuard([new ActivityKind("a")]).Check(Context(Item(Architected, activities: [Open("b"), Open("a") with { ResolvedAt = Now }]))).ShouldBeEmpty();
+    }
+
     // TP-40
     [Theory]
     [InlineData("{}")]

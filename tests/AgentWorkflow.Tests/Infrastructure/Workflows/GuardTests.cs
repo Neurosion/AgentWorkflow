@@ -33,6 +33,7 @@ public class GuardTests
     {
         Guards.Resolve(new(SectionsPresentGuard.GuardName, ["Description"])).ShouldBeOfType<SectionsPresentGuard>();
         Guards.Resolve(new(FieldsPresentGuard.GuardName, ["note"])).ShouldBeOfType<FieldsPresentGuard>();
+        Guards.Resolve(new(NoUnresolvedGuard.GuardName, ["decision.answered"])).ShouldBeOfType<NoUnresolvedGuard>();
     }
 
     [Theory]
