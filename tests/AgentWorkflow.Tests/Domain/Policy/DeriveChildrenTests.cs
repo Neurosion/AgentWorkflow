@@ -107,7 +107,7 @@ public class DeriveChildrenTests
 
         _policy.Derive(def, Ctx(task), Now).ShouldBe([NeedsRevision]);
 
-        OutputApplier.Apply(def, StageOf(TaskType, Backlog), Ctx(task), StageOutput.Empty, DevActor.Id, Op, Now)
+        OutputApplier.Apply(def, ActionOf(def, TaskType, Backlog), Ctx(task), StageOutput.Empty, DevActor.Id, Op, Now)
             .ShouldBeOfType<Outcome<SubmitPlan>.Ok>();
 
         _policy.Derive(def, Ctx(task), Now).ShouldBeEmpty();

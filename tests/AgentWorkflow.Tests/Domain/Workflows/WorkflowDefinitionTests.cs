@@ -478,4 +478,23 @@ public class WorkflowDefinitionTests
         story.StageAt(Work)!.Role.ShouldBe(Dev);
         story.StageAt(Done).ShouldBeNull();
     }
+
+    [Fact]
+    public void A_stage_owners_action_carries_the_stage_output_and_other_roles_actions_carry_none()
+    {
+        var output = new OutputMap(new Dictionary<string, SectionName>(), [new ActivityKind("build")], [], [], []);
+        var schema = new SchemaRef("schemas/work.json");
+        var def = WithStory(t => t with
+        {
+            Stages = [Stage(Work, Dev, output) with { OutputSchema = schema }],
+            Transitions = [.. t.Transitions, Transition(Work, Done, new TriggerName("force"), Human)],
+        }).BuildOk();
+
+        var transitions = StoryOf(def).Transitions.Where(t => t.From == Work).ToDictionary(t => t.Trigger.Value);
+
+        transitions["submit"].Output.ShouldBe(output);
+        transitions["submit"].OutputSchema.ShouldBe(schema);
+        transitions["force"].Output.ShouldBe(OutputMap.Empty);
+        transitions["force"].OutputSchema.ShouldBeNull();
+    }
 }

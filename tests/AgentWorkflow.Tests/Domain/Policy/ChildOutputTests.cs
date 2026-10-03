@@ -16,7 +16,7 @@ public class ChildOutputTests
     private static WorkItem ArchitectedStory() => StoryItem(Architected);
 
     private static Outcome<SubmitPlan> Apply(ItemContext ctx, StateName stage, string json) =>
-        OutputApplier.Apply(Definition, StageOf(ctx.Item.Type, stage), ctx, StageOutput.Parse(json), ArchitectActor.Id, Op, Now);
+        OutputApplier.Apply(Definition, ActionOf(ctx.Item.Type, stage), ctx, StageOutput.Parse(json), ArchitectActor.Id, Op, Now);
 
     [Fact]
     public void New_child_without_id_is_a_draft()
@@ -259,10 +259,10 @@ public class ChildOutputTests
         {
             Transitions = [.. t.Transitions.Select(x => x.Trigger == Plan ? x with { When = new("route", "fast") } : x)],
         }).Build();
-        var stage = Value(def.TypeOf(Story)).StageAt(Backlog)!;
+        var action = ActionOf(def, Story, Backlog);
 
-        Value(OutputApplier.Apply(def, stage, Ctx(StoryItem(Backlog)), StageOutput.Parse("""{"route": "fast"}"""), ArchitectActor.Id, Op, Now));
-        Pairs(Failures(OutputApplier.Apply(Definition, StageOf(Story, Backlog), Ctx(StoryItem(Backlog)), StageOutput.Parse("""{"route": "fast"}"""), ArchitectActor.Id, Op, Now)))
+        Value(OutputApplier.Apply(def, action, Ctx(StoryItem(Backlog)), StageOutput.Parse("""{"route": "fast"}"""), ArchitectActor.Id, Op, Now));
+        Pairs(Failures(OutputApplier.Apply(Definition, ActionOf(Story, Backlog), Ctx(StoryItem(Backlog)), StageOutput.Parse("""{"route": "fast"}"""), ArchitectActor.Id, Op, Now)))
             .ShouldBe([(ViolationCode.SchemaInvalid, "route")]);
     }
 
@@ -303,7 +303,7 @@ public class ChildOutputTests
     {
         var epic = Item("E", new ItemTypeName("epic"), Architected);
 
-        Pairs(Failures(OutputApplier.Apply(Definition, StageOf(Story, Architected), Ctx(epic), StageOutput.Empty, ArchitectActor.Id, Op, Now)))
+        Pairs(Failures(OutputApplier.Apply(Definition, ActionOf(Story, Architected), Ctx(epic), StageOutput.Empty, ArchitectActor.Id, Op, Now)))
             .ShouldBe([(ViolationCode.UndeclaredType, "epic")]);
     }
 }

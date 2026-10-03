@@ -150,11 +150,7 @@ public sealed class Submit(
         }
 
         var op = operations.Next();
-        var applied = type.StageAt(item.State) is { } stage
-            ? OutputApplier.Apply(def, stage, ctx, output, actor.Id, op, now)
-            : output.Root.EnumerateObject().Any()
-                ? Outcome.Fail<SubmitPlan>(new Violation(ViolationCode.SchemaInvalid, $"State '{item.State}' has no stage, so a submit from it takes no output.", "output"))
-                : Outcome.Ok(new SubmitPlan(item, [], []));
+        var applied = OutputApplier.Apply(def, transition, ctx, output, actor.Id, op, now);
         if (applied is not Outcome<SubmitPlan>.Ok { Value: var plan })
         {
             return Fail(applied);

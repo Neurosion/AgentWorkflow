@@ -184,6 +184,24 @@ internal sealed class Sample
 
     public static StageDefinition StageOf(ItemTypeName type, StateName state) => TypeOf(type).StageAt(state)!;
 
+    // The stage owner's action out of `state`, which carries that stage's output.
+    public static TransitionDefinition ActionOf(WorkflowDefinition def, ItemTypeName type, StateName state)
+    {
+        var declared = def.TypeOf(type).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
+        var role = declared.StageAt(state)!.Role;
+        return declared.Transitions.First(t => t.From == state && t.Roles.Contains(role) && t.Trigger != WorkflowTriggers.Ask);
+    }
+
+    public static TransitionDefinition ActionOf(ItemTypeName type, StateName state) => ActionOf(Definition, type, state);
+
+    public static TransitionDefinition AsAction(StageDefinition stage, OutputMatch? when = null) =>
+        new(stage.State, new TransitionTarget.State(stage.State), new TriggerName("act"), [stage.Role], when, [])
+        {
+            Output = stage.Output,
+            OutputSchema = stage.OutputSchema,
+            Review = stage.Review,
+        };
+
     public static StateSelector Class(StateClass of) => new StateSelector.Class(of);
 
     public static Lease LiveLease(Actor actor) => new(actor.Id, Now.AddMinutes(30));

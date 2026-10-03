@@ -44,12 +44,11 @@ public sealed class WorkflowPolicy(IGuardResolver guards, HierarchyOptions? hier
     // What a submit firing `transition` must carry; a stageless state takes no output.
     public static SubmitRequirements Requirements(ItemTypeDefinition type, TransitionDefinition transition)
     {
-        var stage = type.StageAt(transition.From);
         return new(
-            stage?.OutputSchema,
+            transition.OutputSchema,
             [.. transition.Guards.Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args).Distinct()],
             transition.When,
-            stage is null ? [] : [.. OutputApplier.KnownKeys(type, stage)]);
+            [.. OutputApplier.KnownKeys(transition)]);
     }
 
     // Rollup fires regardless of who holds the parent; gates and guards still apply. First rule in definition order wins.

@@ -6,7 +6,7 @@ using AgentWorkflow.Domain.Workflows;
 namespace AgentWorkflow.Domain.Policy;
 
 // Output map → a submit plan. Validates everything first, so a failure issues zero commands on any item.
-// Top-level keys: reserved parts, section fields, and fields the stage's own transitions read (`when`, fields-present).
+// Top-level keys: reserved parts, section fields, and fields the action itself reads (`when`, fields-present).
 public static class OutputApplier
 {
     private static readonly string[] ChildKeys = [OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, OutputKeys.DependsOn, OutputKeys.Sections];
@@ -14,7 +14,7 @@ public static class OutputApplier
 
     public static Outcome<SubmitPlan> Apply(
         WorkflowDefinition def,
-        StageDefinition stage,
+        TransitionDefinition transition,
         ItemContext ctx,
         StageOutput output,
         ActorId actor,
@@ -27,14 +27,14 @@ public static class OutputApplier
             return Outcome.Fail<SubmitPlan>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        var plan = new Plan(def, stage, ctx, op);
-        UnknownKeys(type, stage, output, plan);
-        Resolves(stage, ctx.Item, output, now, plan);
-        SectionFields(stage, output, plan);
-        ActivityEntries(stage, output, actor, now, plan);
-        RelationEntries(stage, output, plan);
+        var plan = new Plan(def, transition, ctx, op);
+        UnknownKeys(transition, output, plan);
+        Resolves(transition, ctx.Item, output, now, plan);
+        SectionFields(transition, output, plan);
+        ActivityEntries(transition, output, actor, now, plan);
+        RelationEntries(transition, output, plan);
         ChildEntries(output, plan);
-        Review(stage, output, actor, now, plan);
+        Review(transition, output, actor, now, plan);
 
         if (plan.Violations.Count > 0)
         {
@@ -45,46 +45,47 @@ public static class OutputApplier
         return Outcome.Ok(new SubmitPlan(ctx.Item, plan.Drafts, plan.Updated));
     }
 
-    private static void UnknownKeys(ItemTypeDefinition type, StageDefinition stage, StageOutput output, Plan plan)
+    private static void UnknownKeys(TransitionDefinition transition, StageOutput output, Plan plan)
     {
-        var known = KnownKeys(type, stage);
+        var known = KnownKeys(transition);
         foreach (var key in output.Root.EnumerateObject().Select(p => p.Name).Where(k => !known.Contains(k)))
         {
-            plan.Fail($"Output key '{key}' is not known to stage '{stage.State}'.", key);
+            plan.Fail($"Output key '{key}' is not known to '{transition.Trigger}' from '{transition.From}'.", key);
         }
     }
 
-    public static IReadOnlySet<string> KnownKeys(ItemTypeDefinition type, StageDefinition stage)
+    public static IReadOnlySet<string> KnownKeys(TransitionDefinition transition)
     {
-        var leaving = type.Transitions.Where(t => t.From == stage.State).ToList();
-        var known = new SortedSet<string>(StringComparer.Ordinal)
+        var known = new SortedSet<string>(StringComparer.Ordinal);
+        if (transition.Output != OutputMap.Empty || transition.Review is not null)
         {
-            OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children,
-        };
-        if (stage.Output.Resolves.Any(r => r.CiteEach))
+            known.UnionWith([OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children]);
+        }
+
+        if (transition.Output.Resolves.Any(r => r.CiteEach))
         {
             known.Add(OutputKeys.Resolved);
         }
 
-        if (stage.Review is not null)
+        if (transition.Review is not null)
         {
             known.UnionWith([OutputKeys.Outcome, OutputKeys.Findings]);
         }
 
-        known.UnionWith(stage.Output.Sections.Keys);
-        known.UnionWith(leaving.Select(t => t.When?.Field).OfType<string>());
-        known.UnionWith(leaving.SelectMany(t => t.Guards).Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args));
+        known.UnionWith(transition.Output.Sections.Keys);
+        known.UnionWith(new[] { transition.When?.Field }.OfType<string>());
+        known.UnionWith(transition.Guards.Where(g => g.Name == FieldsPresentGuard.GuardName).SelectMany(g => g.Args));
         return known;
     }
 
     // Before appends, so this submit's own activities are never resolved by it.
-    private static void Resolves(StageDefinition stage, WorkItem item, StageOutput output, DateTimeOffset now, Plan plan)
+    private static void Resolves(TransitionDefinition transition, WorkItem item, StageOutput output, DateTimeOffset now, Plan plan)
     {
         var cited = new List<int>();
         for (var i = 0; i < item.Activities.Count; i++)
         {
             var a = item.Activities[i];
-            if (a.IsResolved || stage.Output.Resolves.FirstOrDefault(r => r.Kind == a.Kind) is not { } rule)
+            if (a.IsResolved || transition.Output.Resolves.FirstOrDefault(r => r.Kind == a.Kind) is not { } rule)
             {
                 continue;
             }
@@ -100,7 +101,7 @@ public static class OutputApplier
             }
         }
 
-        if (stage.Output.Resolves.Any(r => r.CiteEach))
+        if (transition.Output.Resolves.Any(r => r.CiteEach))
         {
             ResolveCited(item, cited, output, now, plan);
         }
@@ -142,9 +143,9 @@ public static class OutputApplier
         }
     }
 
-    private static void SectionFields(StageDefinition stage, StageOutput output, Plan plan)
+    private static void SectionFields(TransitionDefinition transition, StageOutput output, Plan plan)
     {
-        foreach (var (field, section) in stage.Output.Sections)
+        foreach (var (field, section) in transition.Output.Sections)
         {
             if (!output.TryGet(field, out var value))
             {
@@ -162,9 +163,9 @@ public static class OutputApplier
         }
     }
 
-    private static void ActivityEntries(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
+    private static void ActivityEntries(TransitionDefinition transition, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
     {
-        if (Part(output, OutputKeys.Activities, stage.Output.Activities.Count > 0, JsonValueKind.Array, plan) is not { } list)
+        if (Part(output, OutputKeys.Activities, transition.Output.Activities.Count > 0, JsonValueKind.Array, plan) is not { } list)
         {
             return;
         }
@@ -175,9 +176,9 @@ public static class OutputApplier
             var target = $"{OutputKeys.Activities}[{i++}]";
             var kind = NonBlank(entry, OutputKeys.Kind) is { } k ? new ActivityKind(k) : null;
             var outcome = NonBlank(entry, OutputKeys.Outcome) is { } o ? new ActivityOutcome(o) : null;
-            if (kind is null || outcome is null || !stage.Output.Activities.Contains(kind))
+            if (kind is null || outcome is null || !transition.Output.Activities.Contains(kind))
             {
-                plan.Fail($"Activity needs '{OutputKeys.Kind}' in [{string.Join(", ", stage.Output.Activities)}] and an '{OutputKeys.Outcome}'.", target);
+                plan.Fail($"Activity needs '{OutputKeys.Kind}' in [{string.Join(", ", transition.Output.Activities)}] and an '{OutputKeys.Outcome}'.", target);
                 continue;
             }
 
@@ -186,9 +187,9 @@ public static class OutputApplier
         }
     }
 
-    private static void RelationEntries(StageDefinition stage, StageOutput output, Plan plan)
+    private static void RelationEntries(TransitionDefinition transition, StageOutput output, Plan plan)
     {
-        if (Part(output, OutputKeys.Relations, stage.Output.Relations.Count > 0, JsonValueKind.Object, plan) is not { } map)
+        if (Part(output, OutputKeys.Relations, transition.Output.Relations.Count > 0, JsonValueKind.Object, plan) is not { } map)
         {
             return;
         }
@@ -198,9 +199,9 @@ public static class OutputApplier
             var target = $"{OutputKeys.Relations}.{property.Name}";
             var kind = string.IsNullOrWhiteSpace(property.Name) ? null : new RelationKind(property.Name);
             var ids = Ids(property.Value);
-            if (kind is null || !stage.Output.Relations.Contains(kind) || ids is null)
+            if (kind is null || !transition.Output.Relations.Contains(kind) || ids is null)
             {
-                plan.Fail($"Relations need a kind in [{string.Join(", ", stage.Output.Relations)}] and a list of ids.", target);
+                plan.Fail($"Relations need a kind in [{string.Join(", ", transition.Output.Relations)}] and a list of ids.", target);
                 continue;
             }
 
@@ -210,7 +211,7 @@ public static class OutputApplier
 
     private static void ChildEntries(StageOutput output, Plan plan)
     {
-        if (Part(output, OutputKeys.Children, plan.Stage.Output.Children.Count > 0, JsonValueKind.Object, plan) is not { } map)
+        if (Part(output, OutputKeys.Children, plan.Transition.Output.Children.Count > 0, JsonValueKind.Object, plan) is not { } map)
         {
             return;
         }
@@ -218,10 +219,10 @@ public static class OutputApplier
         foreach (var property in map.EnumerateObject())
         {
             var target = $"{OutputKeys.Children}.{property.Name}";
-            var declared = plan.Stage.Output.Children.FirstOrDefault(c => c.Value == property.Name);
+            var declared = plan.Transition.Output.Children.FirstOrDefault(c => c.Value == property.Name);
             if (declared is null || property.Value.ValueKind != JsonValueKind.Array)
             {
-                plan.Fail($"Children need a type in [{string.Join(", ", plan.Stage.Output.Children)}] and a list of entries.", target);
+                plan.Fail($"Children need a type in [{string.Join(", ", plan.Transition.Output.Children)}] and a list of entries.", target);
                 continue;
             }
 
@@ -250,11 +251,11 @@ public static class OutputApplier
     // Only a child this stage created and nobody has moved yet may change; anything else is someone else's work.
     private static void Update(WorkItem child, ItemTypeDefinition childType, ChildSpec spec, Plan plan)
     {
-        if (child.Type != childType.Name || child.Origin?.Stage != plan.Stage.State || child.State != childType.Initial)
+        if (child.Type != childType.Name || child.Origin?.Stage != plan.Transition.From || child.State != childType.Initial)
         {
             plan.Violations.Add(new(
                 ViolationCode.Rejected,
-                $"Child '{child.Id}' was not created by stage '{plan.Stage.State}' or has left '{childType.Initial}'.",
+                $"Child '{child.Id}' was not created by stage '{plan.Transition.From}' or has left '{childType.Initial}'.",
                 child.Id.Value));
             return;
         }
@@ -296,13 +297,13 @@ public static class OutputApplier
         }
 
         plan.Drafts.Add(new(
-            childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Stage.State),
+            childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Transition.From),
             spec.Scope ?? FileScope.Empty, spec.DependsOn ?? [], spec.Sections ?? []));
     }
 
-    private static void Review(StageDefinition stage, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
+    private static void Review(TransitionDefinition transition, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
     {
-        if (stage.Review is not { } review)
+        if (transition.Review is not { } review)
         {
             return;
         }
@@ -434,7 +435,7 @@ public static class OutputApplier
 
         if (!declared)
         {
-            plan.Fail($"Stage output part '{name}' is not declared for this stage.", name);
+            plan.Fail($"Stage output part '{name}' is not declared for this action.", name);
             return null;
         }
 
@@ -474,9 +475,9 @@ public static class OutputApplier
         IReadOnlyList<WorkItemId>? DependsOn,
         IReadOnlyList<KeyValuePair<SectionName, string>>? Sections);
 
-    private sealed class Plan(WorkflowDefinition def, StageDefinition stage, ItemContext ctx, OperationId op)
+    private sealed class Plan(WorkflowDefinition def, TransitionDefinition transition, ItemContext ctx, OperationId op)
     {
-        public StageDefinition Stage => stage;
+        public TransitionDefinition Transition => transition;
 
         public ItemContext Ctx => ctx;
 

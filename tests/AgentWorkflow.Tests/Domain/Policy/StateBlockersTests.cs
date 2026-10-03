@@ -10,7 +10,10 @@ public class StateBlockersTests
 {
     private static readonly GuardRef SummaryPresent = new(FieldsPresentGuard.GuardName, ["summary"]);
     private static readonly TransitionDefinition Summarised =
-        new(InProgress, To(InReview), new TriggerName("summarised"), [Dev], new OutputMatch("verdict", "ok"), [SummaryPresent]);
+        new(InProgress, To(InReview), new TriggerName("summarised"), [Dev], new OutputMatch("verdict", "ok"), [SummaryPresent])
+        {
+            Output = Sample.Output(children: [Story]),
+        };
 
     private readonly WorkflowPolicy _policy = new(new TestGuards());
 

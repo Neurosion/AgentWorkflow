@@ -12,6 +12,13 @@ public sealed record TransitionDefinition(
 {
     public IReadOnlyList<EffectDefinition> Effects { get; init => field = ValueList<EffectDefinition>.From(value); } = ValueList<EffectDefinition>.From([]);
 
+    // What a submit firing this action may carry; undeclared parts are rejected.
+    public OutputMap Output { get; init; } = OutputMap.Empty;
+
+    public SchemaRef? OutputSchema { get; init; }
+
+    public ReviewSettings? Review { get; init; }
+
     // Run in order before the transition commits; any failure rejects the submit.
     public IReadOnlyList<RunRef> Runs { get; init => field = ValueList<RunRef>.From(value); } = ValueList<RunRef>.From([]);
 

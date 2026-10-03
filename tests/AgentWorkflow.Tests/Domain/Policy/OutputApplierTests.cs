@@ -14,8 +14,8 @@ public class OutputApplierTests
     private static readonly WorkItemId X1 = new("X-1");
     private static readonly WorkItemId X2 = new("X-2");
 
-    private static Outcome<WorkItem> Apply(StageDefinition stage, WorkItem item, string json) =>
-        OutputApplier.Apply(Definition(), stage, new ItemContext(item), Output(json), DevActor.Id, new OperationId("op-1"), Now) switch
+    private static Outcome<WorkItem> Apply(StageDefinition stage, WorkItem item, string json, OutputMatch? when = null) =>
+        OutputApplier.Apply(Definition(), Sample.AsAction(stage, when), new ItemContext(item), Output(json), DevActor.Id, new OperationId("op-1"), Now) switch
         {
             Outcome<SubmitPlan>.Ok ok => Outcome.Ok(ok.Value.Item),
             Outcome<SubmitPlan>.Failed failed => Outcome.Fail<WorkItem>(failed.Violations),
@@ -116,7 +116,7 @@ public class OutputApplierTests
     {
         var item = Item(InReview);
 
-        Value(Apply(ReviewStage, item, """{"result":"findings","activities":[{"kind":"review-pass","outcome":"findings"}]}"""));
+        Value(Apply(ReviewStage, item, """{"result":"findings","activities":[{"kind":"review-pass","outcome":"findings"}]}""", new("result", "findings")));
 
         item.PendingChanges.ShouldBe(
             [new ActivityAppended(new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, DevActor.Id, Now))]);
