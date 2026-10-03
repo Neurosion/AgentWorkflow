@@ -14,13 +14,13 @@ Not filed in the vault (no vault access). File under AGENTWF-US-001 when reachab
 
 ## Decisions (made)
 
-- Author workflows as a tree: **state → role → action → target state**. Claim and expiry are ordinary actions; a lease is a consequence of entering a claimed state.
-- The tree is the only format. No flat `transitions:` escape hatch ((state, role, action) is unique).
+- Author workflows as a tree: **state → action → target state**. An action lists the `roles` that may take it (omitted means everyone) and may override its body per role with `as`. Claim and expiry are ordinary actions; a lease is a consequence of entering a claimed state.
+- The tree is the only format. No flat `transitions:` escape hatch ((state, action) is unique; per-role differences are `as` overrides).
 - Defined means allowed. No `can`, no `exits`.
 - Action name = trigger. Rollup `advances`, history and callers use it.
 - Role groups are named **role sets**.
 - Reusable action bodies are **action templates** in a workflow-level `actions:` library, used by name.
-- Roles are uniform. Nothing in code distinguishes a human from an agent; a human is a person filling a role. Engine vocabulary: `system`, `any`, `origin`, `lease`.
+- Roles are uniform. Nothing in code distinguishes a human from an agent; a human is a person filling a role. Engine vocabulary: `system`, `all`, `origin`, `lease`.
 - A question to a decider is a **child `decision` work item**, not a record.
 - Effects and rollups cascade under one planning model (see Cascade).
 - Custom item fields are a separate scope (see Dependencies).
@@ -43,36 +43,44 @@ actions:     map of template name → action body (reusable)
 type:        id-suffix, initial, file-scope, states, derived
 states:      map of state → state body
 state body:  kind, satisfies-dependencies, satisfies-siblings   (attributes)
-             <role or role-set>: role block                     (any other key)
-role block:  context, output, <action>: action body
-action body: uses, to, when, guards, output, effects, before, after, lease, keep-lease
+             context, output                                    (defaults for the state's actions)
+             as                                                 (map of role → {context, output}; per-role defaults)
+             actions                                            (map of action → action body)
+action body: roles, as, uses, to, when, guards, output, effects, before, after, lease, keep-lease
+roles:       list of roles or role sets; omitted = everyone
+as:          on an action: map of role → partial action body (any key except roles, as, uses)
+             on a state: map of role → {context, output}
 guards:      map of guard name → args (list = positional; map = named)
 context:     sections, parent
 ```
 
 Reserved, rejected as user names at load:
-- State `any`: adds its role blocks to every non-terminal state. A duplicate (state, role, action) after expansion is a load error.
-- Role `system`: the engine acting on a `when` condition (lease expiry, rollup, cascade). Replaces `rollup` and `effect`.
-- Role set `claimers`: derived, every role with a lease action. A user set named like a role, or `claimers`, is a load error.
+- State `all`: adds its actions to every non-terminal state. A duplicate action name in a state after expansion is a load error.
+- Role `system`: the engine acting on a `when` condition (lease expiry, rollup, cascade). Replaces `rollup` and `effect`. Never part of `everyone`; name it in `roles` explicitly.
+- Role set `everyone`: derived, every declared role except `system`. The default when an action has no `roles`.
+- Role set `claimers`: derived, every role with a lease action. A user set named like a role, `everyone` or `claimers` is a load error.
 - Target `origin`: the state before the current one, from history (today's `return-to-origin`).
-- Role-block keys `context`, `output`; the state attributes above.
+- State-body keys `context`, `output`, `actions` and the attributes above; action-body keys above.
 
 Action semantics:
 - `lease: <duration>`: taking this action takes a lease for the actor; the target is a claimed state. A lease is required to act at a claimed state, never elsewhere (replaces the human-only exemption in `Submit`). `claim_next` finds candidates by lease actions.
 - `keep-lease: true`: the actor must hold a live lease; the transition does not release it. Every other transition releases it (`Submit.cs:120`).
 - `when: {lease: expired}` on a `system` action fires on lease lapse (existing `{lease: ...}` vocabulary). `when: {outcome: ...}` as today.
 - `before`: external commands, run after effects are planned and before the write; failure rejects the action and nothing is written (today's `run`). `after`: run once the write is durable; failure cannot roll back, so it records a failed activity.
-- `output`: `{schema, sections, resolves, relations, children, activities, feedback}`. On an action it is that action's contract. On a role block it is the default for actions declared in that block; an action's own `output` replaces it whole. `any`-injected actions never inherit it.
-- `context.sections` / `context.parent`: what `get_context` shows (was `projection` / `parent-projection`). `parent-states` becomes guard `parent-in` on the claim action, and runs in readiness.
+- `roles`: who may take the action. Entries are roles or role sets; omitted means `everyone`. Every entry must be declared.
+- `as`: per-role override. On a state, `as` carries only `context` and `output`, and each key must name a role used by an action at that state (load error otherwise). The named role gets the action body with the override's keys replacing the base keys whole (no deep merge); other roles get the base. A key naming a role not in `roles` is a load error. Each overridden role compiles to its own transition.
+- `output`: `{schema, sections, resolves, relations, children, activities, feedback}`. On an action it is that action's contract. On a state it is the default for the state's actions; an action's own `output` replaces it whole. `all`-injected actions never inherit it.
+- `context.sections` / `context.parent`: what `get_context` shows (was `projection` / `parent-projection`). On a state it applies to every role there; `as.<role>.context` on the state customizes one role.
+- Resolution for role R taking action A at state S, most specific first: `A.as[R]`, `A`, `S.as[R]`, `S`. Each level replaces the keys it sets whole. `get_context` with no action uses `S.as[R]` then `S`. `parent-states` becomes guard `parent-in` on the claim action, and runs in readiness.
 - Hook entry: a catalog command name, or `{command: name, with: {input: template}}`. A command may declare `unless: {exists: "<path template>"}`; if the path exists the command is skipped and counts as success.
 - A non-terminal state with no actions is a load error.
 
 ### Action templates
 
-- `actions:` holds named action bodies. A use site names one with `uses: <template>`; a null body (`ask: ~`) means the template of the same name.
-- Override rule, same as the role-level `output` default: a key set at the use site replaces the template's key whole; unset keys are inherited. No deep merge.
+- `actions:` holds named action bodies. A use site with no body (`ask:`) uses the template of the same name; `uses: <template>` picks another. Overrides replace keys whole.
+- A template body may carry `roles` (for example `ask` is for `claimers`). Override rule, same as the state-level `output` default: a key set at the use site replaces the template's key whole; unset keys are inherited. No deep merge.
 - An unknown template name fails at load.
-- Templates carry no identity. (state, role, action name) stays the unique key; a template only supplies the body.
+- Templates carry no identity. (state, action name) stays the unique key; a template only supplies the body.
 - Separate from templates, the loader already can check that a rollup `trigger`/`advances` name resolves to a `system` action on the parent type, and fails at load when it does not.
 
 ### Guards
@@ -99,16 +107,16 @@ Three separate concepts:
 |---|---|---|
 | Action | A role moves an item between states | `answer` on a `decision` |
 | Activity | A record on an item: kind, source ref, resolved flag | `decision.answered`, ref `D1` |
-| Resolve | Marking activities resolved, in a submit's output | `resolves: [{decision: answered, mode: each}]` |
+| Resolve | Marking activities resolved, in a submit's output | `resolves: [{decision: answered, cite: each}]` |
 
 - **Activity kind** is `{item type: state reached}` authored as `{decision: answered}`, stored flat as `decision.answered`. Existing single-part kinds (`review-pass`) remain valid scalars. Kinds are free strings in config; the engine knows none.
 - **Recording:** a new effect payload `record: <activity>` beside `set`. Same targets and bounds. The source item's id is stored as `ref`.
-- **Resolving modes** on an `output.resolves` entry:
-  - `all` (default, today): every unresolved activity of that kind is marked resolved.
-  - `each`: the submit must carry an engine-known field `resolved: [<ref>, ...]` naming every unresolved item of that kind; only those are marked; an omission is rejected.
-  - A bare scalar entry means `all`.
+- **Citation** on an `output.resolves` entry (`cite`):
+  - absent (default, today): one resolve marks every unresolved activity of that kind resolved (bulk).
+  - `cite: each`: the submit must carry an engine-known field `resolved: [<ref>, ...]` naming every unresolved item of that kind; only those are marked; an omission is rejected.
+  - A bare scalar entry means bulk.
 - **Guard** `no-unresolved: [<kind>, ...]` blocks the action while any activity of those kinds is unresolved.
-- Open: whether further modes are needed (for example auto-resolve on a state change). Two modes until a case appears.
+- Open: whether further citation modes are needed (for example auto-resolve on a state change).
 
 ### Effects
 
@@ -132,20 +140,24 @@ Three separate concepts:
   - **Dry run:** `submit` gains a dry-run option returning the planned steps (items, transitions, activities). The same planner serves the real submit.
   - **Cost:** the plan loads every item in the affected subgraph before any write, bounded by the limit.
   - **Caveat:** planning gives all-or-nothing on validation, not on I/O. Writes are token-checked PATCHes across files; the store has no transaction. A failure during writing (store down, token race) can leave a partial result. Writes are ordered and idempotent, so reconcile reports the gap and a re-run repairs it. State this in the docs; do not promise atomicity.
-- Replaces the `rollup`/`effect` roles with `system`. The obsolete cascade is one effect in `any`:
+- Replaces the `rollup`/`effect` roles with `system`. The obsolete cascade is one effect in `all`:
 
 ```yaml
-any:
-  everyone:
+all:
+  actions:
     abandon:
       to: obsolete
       effects:
-        - {target: children, states: {class: non-terminal}, set: {status: obsolete}}
+        - target: children
+          states:
+            class: non-terminal
+          set:
+            status: obsolete
 ```
 
 ### Questions as work items
 
-- `ask` (from `any`, by `claimers`, needs a live lease) creates a child `decision` and moves the parent to `awaiting-decision`, keeping the lease.
+- `ask` (from `all`, by `claimers`, needs a live lease) creates a child `decision` and moves the parent to `awaiting-decision`, keeping the lease.
 - A decider answers the decision. Its `answer` effect records `{decision: answered}` on the parent and on every `affects` target.
 - The parent's `system` action `resume` fires (rollup advance on terminal decisions) `to: origin`, keeping the lease. The agent must resolve the `decision.answered` activities in its next submit (`resolves`, mode `each` by choice), enforced by the `no-unresolved` guard.
 - If the lease lapsed while parked, reconcile treats a claimed state without a live lease as expired.
@@ -165,10 +177,10 @@ any:
 | Authored | Domain |
 |---|---|
 | state map | `StateDefinition` |
-| action at (state, role) | `TransitionDefinition(from, roles=[role], trigger=action, to, when, guards, effects, runs)` |
-| role set as key | one transition per member role |
-| `any` | expanded per non-terminal state |
-| lease action target + `context` | `StageDefinition` at the claimed state |
+| action at state | `TransitionDefinition(from, roles, trigger=action, to, when, guards, effects, runs)`; `roles` = expanded list |
+| `as` override | a second `TransitionDefinition` for that role; the base keeps the remaining roles |
+| `all` | expanded per non-terminal state |
+| lease action target + state `context` | `StageDefinition` at the claimed state |
 | `origin` | `TransitionTarget.ReturnToOrigin` |
 | keyed guards | `GuardRef(name, args)` from the key |
 
@@ -182,22 +194,45 @@ Workflow header:
 roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, decider, approver]
 actions:
   ask:
+    roles: [claimers]
     to: awaiting-decision
     keep-lease: true
-    output: {children: [decision], sections: {question: Question, options: Options}}
+    output:
+      children: [decision]
+      sections:
+        question: Question
+        options: Options
   abandon:
     to: obsolete
-    effects: [{target: children, states: {class: non-terminal}, set: {status: obsolete}}]
-role-sets:
-  everyone: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, decider, approver]
+    effects:
+      - target: children
+        states:
+          class: non-terminal
+        set:
+          status: obsolete
 children:
-  - {parent: "*", child: [flag, decision]}
+  - parent: "*"
+    child: [flag, decision]
 rollups:
   advances:
-    - {child: decision, states: {class: terminal}, parent: task,  trigger: resume}
-    - {child: decision, states: {class: terminal}, parent: story, trigger: resume}
-    - {child: decision, states: {class: terminal}, parent: spike, trigger: resume}
+    - child: decision
+      states:
+        class: terminal
+      parent: task
+      trigger: resume
+    - child: decision
+      states:
+        class: terminal
+      parent: story
+      trigger: resume
+    - child: decision
+      states:
+        class: terminal
+      parent: spike
+      trigger: resume
 ```
+
+`abandon` has no `roles`: everyone. `everyone` is derived, so the header declares no role set.
 
 ### decision
 
@@ -206,24 +241,45 @@ decision:
   id-suffix: D
   initial: open
   states:
-    any:
-      everyone: {abandon: {to: obsolete}}
+    all:
+      actions:
+        abandon:
     open:
-      decider:
+      actions:
         answer:
+          roles: [decider]
           to: answered
-          output: {sections: {answer: Answer}}
+          output:
+            sections:
+              answer: Answer
           effects:
-            - {target: parent,  record: {decision: answered}}
-            - {target: related, relation: affects, record: {decision: answered}}
+            - target: parent
+              record:
+                decision: answered
+            - target: related
+              relation: affects
+              record:
+                decision: answered
         supersede:
+          roles: [decider]
           to: superseded
-          output: {sections: {answer: Answer}, relations: [affects]}
+          output:
+            sections:
+              answer: Answer
+            relations: [affects]
           effects:
-            - {target: related, relation: affects, record: {decision: superseded}}
-    answered:   {kind: terminal, satisfies-dependencies: true}
-    superseded: {kind: terminal, satisfies-dependencies: true}
-    obsolete:   {kind: terminal}
+            - target: related
+              relation: affects
+              record:
+                decision: superseded
+    answered:
+      kind: terminal
+      satisfies-dependencies: true
+    superseded:
+      kind: terminal
+      satisfies-dependencies: true
+    obsolete:
+      kind: terminal
 ```
 
 `scope` is set by the asker's `ask` output. Stored as a tag until custom fields land.
@@ -236,45 +292,97 @@ task:
   file-scope: true
   initial: backlog
   states:
-    any:
-      everyone: {abandon: ~}
-      claimers: {ask: ~}
+    all:
+      actions:
+        abandon:
+        ask:
     awaiting-decision:
-      system:
-        resume: {to: origin, keep-lease: true}
+      actions:
+        resume:
+          roles: [system]
+          to: origin
+          keep-lease: true
     backlog:
-      dev:
-        claim: {to: in-dev, lease: PT2H, guards: {parent-in: [in-progress]}, before: [open-worktree]}
+      actions:
+        claim:
+          roles: [dev]
+          to: in-dev
+          lease: PT2H
+          guards:
+            parent-in: [in-progress]
+          before: [open-worktree]
     in-dev:
-      dev:
-        context: {parent: [Technical Direction, Test Plan]}
+      context:
+        parent: [Technical Direction, Test Plan]
+      actions:
         submit:
+          roles: [dev]
           to: in-review
-          guards: {no-unresolved: [{decision: answered}]}
-          output: {schema: schemas/task-backlog.json, resolves: [review-pass, {decision: answered, mode: each}], sections: {commit: Commit}}
+          guards:
+            no-unresolved:
+              - decision: answered
+          output:
+            schema: schemas/task-backlog.json
+            resolves:
+              - review-pass
+              - decision: answered
+                cite: each
+            sections:
+              commit: Commit
           before: [lint, run-tests]
-      system:
-        expire: {to: backlog, when: {lease: expired}}   # worktree stays: the next claimant reuses it
+        expire:                  # worktree stays: the next claimant reuses it
+          roles: [system]
+          to: backlog
+          when:
+            lease: expired
     in-review:
-      code-reviewer:
-        claim: {to: reviewing, lease: PT1H}
+      actions:
+        claim:
+          roles: [code-reviewer]
+          to: reviewing
+          lease: PT1H
     reviewing:
-      code-reviewer:
-        output: {schema: schemas/task-in-review.json, feedback: activity-records}
-        approve:         {to: done,    when: {outcome: clean},    before: [{command: merge-branch, with: {ref: "{branch}"}}], after: [remove-worktree]}
-        request-changes: {to: backlog, when: {outcome: findings}}
-      system:
-        expire: {to: in-review, when: {lease: expired}}
-    done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
-    obsolete: {kind: terminal}
+      output:
+        schema: schemas/task-in-review.json
+        feedback: activity-records
+      actions:
+        approve:
+          roles: [code-reviewer]
+          to: done
+          when:
+            outcome: clean
+          before:
+            - command: merge-branch
+              with:
+                ref: "{branch}"
+          after: [remove-worktree]
+        request-changes:
+          roles: [code-reviewer]
+          to: backlog
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: in-review
+          when:
+            lease: expired
+    done:
+      kind: terminal
+      satisfies-dependencies: true
+      satisfies-siblings: true
+    obsolete:
+      kind: terminal
 ```
 
 Catalog (a linked worktree always has `.git`; a stale empty directory does not):
 
 ```yaml
 open-worktree:
-  unless: {exists: "{worktree}/.git"}
-  executable: {name: git, args: [-C, "{repo}", worktree, add, -b, "{branch}", "{worktree}"]}
+  unless:
+    exists: "{worktree}/.git"
+  executable:
+    name: git
+    args: [-C, "{repo}", worktree, add, -b, "{branch}", "{worktree}"]
 ```
 
 ### spike
@@ -283,33 +391,74 @@ open-worktree:
 spike:
   initial: backlog
   states:
-    any:
-      everyone: {abandon: {to: obsolete}}
-      claimers: {ask: ~}
-    awaiting-decision: {system: {resume: {to: origin, keep-lease: true}}}
+    all:
+      actions:
+        abandon:
+        ask:
+    awaiting-decision:
+      actions:
+        resume:
+          roles: [system]
+          to: origin
+          keep-lease: true
     backlog:
-      architect:
-        claim: {to: investigating, lease: PT2H}
+      actions:
+        claim:
+          roles: [architect]
+          to: investigating
+          lease: PT2H
     investigating:
-      architect:
-        context: {sections: [Description]}
-        draft: {to: in-review, guards: {sections-present: [Description]},
-                output: {schema: schemas/spike-backlog.json, resolves: [review-pass], sections: {answer: Answer}}}
-      system:
-        expire: {to: backlog, when: {lease: expired}}
+      context:
+        sections: [Description]
+      actions:
+        draft:
+          roles: [architect]
+          to: in-review
+          guards:
+            sections-present: [Description]
+          output:
+            schema: schemas/spike-backlog.json
+            resolves: [review-pass]
+            sections:
+              answer: Answer
+        expire:
+          roles: [system]
+          to: backlog
+          when:
+            lease: expired
     in-review:
-      spec-reviewer:
-        claim: {to: reviewing, lease: PT1H}
+      actions:
+        claim:
+          roles: [spec-reviewer]
+          to: reviewing
+          lease: PT1H
     reviewing:
-      spec-reviewer:
-        context: {sections: [Description, Answer]}
-        output: {schema: schemas/spec-review.json, feedback: activity-records}
-        approve:         {to: done,    when: {outcome: clean}}
-        request-changes: {to: backlog, when: {outcome: findings}}
-      system:
-        expire: {to: in-review, when: {lease: expired}}
-    done: {kind: terminal, satisfies-dependencies: true}
-    obsolete: {kind: terminal}
+      context:
+        sections: [Description, Answer]
+      output:
+        schema: schemas/spec-review.json
+        feedback: activity-records
+      actions:
+        approve:
+          roles: [spec-reviewer]
+          to: done
+          when:
+            outcome: clean
+        request-changes:
+          roles: [spec-reviewer]
+          to: backlog
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: in-review
+          when:
+            lease: expired
+    done:
+      kind: terminal
+      satisfies-dependencies: true
+    obsolete:
+      kind: terminal
 ```
 
 ### code-review (security-review is the same with its role)
@@ -319,24 +468,49 @@ code-review:
   id-suffix: CR
   initial: pending
   states:
-    any:
-      everyone: {abandon: {to: obsolete}}
+    all:
+      actions:
+        abandon:
     pending:
-      code-reviewer:
-        claim: {to: reviewing, lease: PT1H, guards: {parent-in: [in-review]}}
+      actions:
+        claim:
+          roles: [code-reviewer]
+          to: reviewing
+          lease: PT1H
+          guards:
+            parent-in: [in-review]
     reviewing:
-      code-reviewer:
-        context: {parent: [Acceptance Criteria]}
-        output: {schema: schemas/review-pending.json, feedback: child-items}
-        approve:         {to: passed,            when: {outcome: clean}}
-        request-changes: {to: changes-requested, when: {outcome: findings}}
-      system:
-        expire: {to: pending, when: {lease: expired}}
+      context:
+        parent: [Acceptance Criteria]
+      output:
+        schema: schemas/review-pending.json
+        feedback: child-items
+      actions:
+        approve:
+          roles: [code-reviewer]
+          to: passed
+          when:
+            outcome: clean
+        request-changes:
+          roles: [code-reviewer]
+          to: changes-requested
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: pending
+          when:
+            lease: expired
     changes-requested:
-      system:
-        findings-resolved: {to: pending}          # fired by the rollup advance
-    passed: {kind: terminal, satisfies-dependencies: true}
-    obsolete: {kind: terminal}
+      actions:
+        findings-resolved:       # fired by the rollup advance
+          roles: [system]
+          to: pending
+    passed:
+      kind: terminal
+      satisfies-dependencies: true
+    obsolete:
+      kind: terminal
 ```
 
 ### story
@@ -345,72 +519,240 @@ code-review:
 story:
   initial: backlog
   states:
-    any:
-      everyone: {abandon: ~}
-      claimers: {ask: ~}
-    awaiting-decision: {system: {resume: {to: origin, keep-lease: true}}}
+    all:
+      actions:
+        abandon:
+        ask:
+    awaiting-decision:
+      actions:
+        resume:
+          roles: [system]
+          to: origin
+          keep-lease: true
 
-    backlog:            {business-analyst: {claim: {to: defining, lease: PT2H}}}
+    backlog:
+      actions:
+        claim:
+          roles: [business-analyst]
+          to: defining
+          lease: PT2H
     defining:
-      business-analyst:
-        draft: {to: definition-review, output: {schema: schemas/story-backlog.json, resolves: [review-pass],
-                sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}}}
-      system: {expire: {to: backlog, when: {lease: expired}}}
-    definition-review:  {spec-reviewer: {claim: {to: reviewing-definition, lease: PT1H}}}
+      actions:
+        draft:
+          roles: [business-analyst]
+          to: definition-review
+          output:
+            schema: schemas/story-backlog.json
+            resolves: [review-pass]
+            sections:
+              description: Description
+              use-cases: Use Cases
+              acceptance-criteria: Acceptance Criteria
+        expire:
+          roles: [system]
+          to: backlog
+          when:
+            lease: expired
+    definition-review:
+      actions:
+        claim:
+          roles: [spec-reviewer]
+          to: reviewing-definition
+          lease: PT1H
     reviewing-definition:
-      spec-reviewer:
-        context: {sections: [Description, Use Cases, Acceptance Criteria]}
-        output: {schema: schemas/spec-review.json, feedback: activity-records}
-        approve:         {to: defined, when: {outcome: clean}}
-        request-changes: {to: backlog, when: {outcome: findings}}
-      system: {expire: {to: definition-review, when: {lease: expired}}}
+      context:
+        sections: [Description, Use Cases, Acceptance Criteria]
+      output:
+        schema: schemas/spec-review.json
+        feedback: activity-records
+      actions:
+        approve:
+          roles: [spec-reviewer]
+          to: defined
+          when:
+            outcome: clean
+        request-changes:
+          roles: [spec-reviewer]
+          to: backlog
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: definition-review
+          when:
+            lease: expired
 
-    defined:            {architect: {claim: {to: designing, lease: PT2H}}}
+    defined:
+      actions:
+        claim:
+          roles: [architect]
+          to: designing
+          lease: PT2H
     designing:
-      architect:
-        context: {sections: [Description, Use Cases, Acceptance Criteria]}
-        draft: {to: design-review, guards: {sections-present: [Description]},
-                output: {schema: schemas/story-defined.json, resolves: [review-pass], sections: {technical-direction: Technical Direction},
-                relations: [depends-on, blocks], children: [task, code-review, security-review]}}
-      system: {expire: {to: defined, when: {lease: expired}}}
-    design-review:      {spec-reviewer: {claim: {to: reviewing-design, lease: PT1H}}}
+      context:
+        sections: [Description, Use Cases, Acceptance Criteria]
+      actions:
+        draft:
+          roles: [architect]
+          to: design-review
+          guards:
+            sections-present: [Description]
+          output:
+            schema: schemas/story-defined.json
+            resolves: [review-pass]
+            sections:
+              technical-direction: Technical Direction
+            relations: [depends-on, blocks]
+            children: [task, code-review, security-review]
+        expire:
+          roles: [system]
+          to: defined
+          when:
+            lease: expired
+    design-review:
+      actions:
+        claim:
+          roles: [spec-reviewer]
+          to: reviewing-design
+          lease: PT1H
     reviewing-design:
-      spec-reviewer:
-        context: {sections: [Description, Use Cases, Acceptance Criteria, Technical Direction]}
-        output: {schema: schemas/spec-review.json, feedback: activity-records}
-        approve:         {to: architected, when: {outcome: clean}}
-        request-changes: {to: defined,     when: {outcome: findings}}
-      system: {expire: {to: design-review, when: {lease: expired}}}
+      context:
+        sections: [Description, Use Cases, Acceptance Criteria, Technical Direction]
+      as:
+        security-reviewer:       # per-role default: security reads the design without the use cases
+          context:
+            sections: [Description, Technical Direction]
+      output:
+        schema: schemas/spec-review.json
+        feedback: activity-records
+      actions:
+        approve:
+          roles: [spec-reviewer, security-reviewer]
+          to: architected
+          when:
+            outcome: clean
+        request-changes:
+          roles: [spec-reviewer, security-reviewer]
+          to: defined
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: design-review
+          when:
+            lease: expired
 
-    architected:        {qa: {claim: {to: planning-tests, lease: PT2H}}}
+    architected:
+      actions:
+        claim:
+          roles: [qa]
+          to: planning-tests
+          lease: PT2H
     planning-tests:
-      qa:
-        context: {sections: [Use Cases, Acceptance Criteria, Technical Direction]}
-        draft: {to: plan-review, output: {schema: schemas/story-architected.json, resolves: [review-pass], sections: {test-plan: Test Plan}}}
-      system: {expire: {to: architected, when: {lease: expired}}}
-    plan-review:        {spec-reviewer: {claim: {to: reviewing-plan, lease: PT1H}}}
+      context:
+        sections: [Use Cases, Acceptance Criteria, Technical Direction]
+      actions:
+        draft:
+          roles: [qa]
+          to: plan-review
+          output:
+            schema: schemas/story-architected.json
+            resolves: [review-pass]
+            sections:
+              test-plan: Test Plan
+        expire:
+          roles: [system]
+          to: architected
+          when:
+            lease: expired
+    plan-review:
+      actions:
+        claim:
+          roles: [spec-reviewer]
+          to: reviewing-plan
+          lease: PT1H
     reviewing-plan:
-      spec-reviewer:
-        context: {sections: [Use Cases, Acceptance Criteria, Technical Direction, Test Plan]}
-        output: {schema: schemas/spec-review.json, feedback: activity-records}
-        approve:         {to: test-planned, when: {outcome: clean}}
-        request-changes: {to: architected,  when: {outcome: findings}}
-      system: {expire: {to: plan-review, when: {lease: expired}}}
+      context:
+        sections: [Use Cases, Acceptance Criteria, Technical Direction, Test Plan]
+      output:
+        schema: schemas/spec-review.json
+        feedback: activity-records
+      actions:
+        approve:
+          roles: [spec-reviewer]
+          to: test-planned
+          when:
+            outcome: clean
+        request-changes:
+          roles: [spec-reviewer]
+          to: architected
+          when:
+            outcome: findings
+        expire:
+          roles: [system]
+          to: plan-review
+          when:
+            lease: expired
 
-    test-planned:       {dev: {start: {to: in-progress}}}            # no lease: a pure move
-    in-progress:        {system: {tasks-complete: {to: in-review}}}  # rollup advance names this action
+    test-planned:
+      actions:
+        start:                   # no lease: a pure move
+          roles: [dev]
+          to: in-progress
+    in-progress:
+      actions:
+        tasks-complete:          # rollup advance names this action
+          roles: [system]
+          to: in-review
     in-review:
-      approver:
-        approve:          {to: merging}
-        close-no-change:  {to: done}                                 # research/docs: nothing to land
-    merging:            {dev: {claim: {to: landing, lease: PT30M}}}
+      actions:
+        approve:
+          roles: [approver]
+          to: merging
+        close-no-change:         # research/docs: nothing to land
+          roles: [approver]
+          to: done
+    merging:
+      actions:
+        claim:
+          roles: [dev]
+          to: landing
+          lease: PT30M
     landing:
-      dev:
-        land: {to: done, before: [{command: push, with: {remote: origin}}]}
-      system: {expire: {to: merging, when: {lease: expired}}}
+      actions:
+        land:
+          roles: [dev]
+          to: done
+          before:
+            - command: push
+              with:
+                remote: origin
+        expire:
+          roles: [system]
+          to: merging
+          when:
+            lease: expired
 
-    done:      {kind: terminal, satisfies-dependencies: true}
-    obsolete:  {kind: terminal}
+    done:
+      kind: terminal
+      satisfies-dependencies: true
+    obsolete:
+      kind: terminal
+```
+
+`as` override (hypothetical; no sample needs it yet): a senior developer skips review.
+
+```yaml
+    in-dev:
+      actions:
+        submit:
+          roles: [dev, senior-dev]
+          to: in-review
+          before: [lint, run-tests]
+          as:
+            senior-dev:
+              to: done
+              before: [lint]
 ```
 
 `finding` and `flag` convert the same way. `derived` blocks stay, minus the `lease: held/free` rules, which the claimed states replace.
@@ -426,7 +768,7 @@ story:
 - `lease: held/free` derived rules in samples; list-form guards (`{name, args}`)
 
 **Added**
-- Tree compiler in `DefinitionMapper`, new `workflow.schema.json` shape, `roles:` header, role sets, `any` expansion, keyed guards
+- Tree compiler in `DefinitionMapper`, new `workflow.schema.json` shape, `roles:` header, role sets, `all` expansion, keyed guards
 - Domain: claim/expire transitions, `keep-lease`, `after`, `system`, expiry in `Reconcile`, per-transition output
 - Effects: `record` payload, `related` target; activity kind pair; `resolves` modes; guard `no-unresolved`; guard `parent-in`
 - Planned transitive cascade with dry-run and a workflow-level cascade limit
@@ -435,7 +777,7 @@ story:
 - Diagram generator draws claimed states
 
 **Unchanged**
-- Layering, `Outcome<T>`/`Violation`, process neutrality (`system`, `origin`, `any`, `claimers`, `lease` are engine vocabulary), rollup `gates`/`advances`/`children`, catalog/allowlist rules, token identity
+- Layering, `Outcome<T>`/`Violation`, process neutrality (`system`, `origin`, `all`, `claimers`, `lease` are engine vocabulary), rollup `gates`/`advances`/`children`, catalog/allowlist rules, token identity
 
 ## Dependencies
 
@@ -452,7 +794,7 @@ Principle: the old flat format keeps loading until one cutover. Slices S1-S3 and
 | S2 planned cascade | Worklist planner to a fixpoint, relaxed effect-role invariant, step limit as workflow setting, pre-commit advance simulation, dry-run on `submit` | `Policy/EffectPlanner`, `CascadeGuard`, `Application/Enforcement/Submitting/{Submit,RollupCascade,Effects}`, `EffectInvariants`, options binding | S1 (shares `EffectPlanner`; sequence, not parallel) | L |
 | S3 idempotent commands | Catalog `unless: {exists}`, `open-worktree`/`remove-worktree` in `samples/commands.yaml` | `Application/Commands`, `Infrastructure/Commands`, `YamlCommandCatalog` | none | S |
 | S4 domain core | Per-transition output, claim-as-transition (claimed states), `keep-lease`, `system` role replacing `rollup`/`effect`, lazy expiry in `Reconcile`, `after` hooks; removes park, `ask`/`answer`, `Decision`, `humanOnly` | `Domain/Workflows/*`, `Policy/*`, `Reconciliation`, `WorkItem`, Application `Submit`/`ClaimNext`/`Readiness`/`GetContext`/`GetWorkflowState` | S1, S2 | XL |
-| S5 tree loader | Tree DTOs, compiler (`any`, role sets, templates, keyed guards), `roles:` check, reserved-name and dead-end checks, new schema, compiled-form printer | `Infrastructure/Workflows/*`, `workflow.schema.json`, `get_workflow`, `get_workflow_diagram` | S4 types (can start against the S4 interfaces) | L |
+| S5 tree loader | Tree DTOs, compiler (`all`, role sets, templates, keyed guards), `roles:` check, reserved-name and dead-end checks, new schema, compiled-form printer | `Infrastructure/Workflows/*`, `workflow.schema.json`, `get_workflow`, `get_workflow_diagram` | S4 types (can start against the S4 interfaces) | L |
 | S6 conversion | All samples to the tree incl. `decision`; loader and sample tests rewritten; docs and `.agents/*`; worktree tool, tests and docs removed; diagram shows claimed states | `samples/`, `tests/`, `docs/`, `.agents/`, `Mcp/Tools/Worktrees`, `RoleTools`, `ToolNames` | S3, S4, S5 | L |
 | S7 migration | One-time command (option B), dry-run default, idempotent; cutover audit (leases, removed state names) | `Mcp/Cli` | S6; vault count | M |
 | S8 `/act-as` | User-only skill, existing or on-demand token | `.claude/skills/` | none (needs only `mint-token`) | S |
@@ -473,7 +815,7 @@ Custom item fields: separate scope, not scheduled here.
 - **S2:** table of cascade shapes (chain, fan-out, diamond, loop) against the planner — loop terminates via the visited-set; limit breach refuses with the chain in the message and writes nothing (`FakeVault` asserts no PATCH); dry-run returns steps without writing; advance simulated pre-commit; grandchild abandon cascades.
 - **S3:** `unless.exists` skips and reports success; missing path runs; catalog schema rejects a bad `unless`.
 - **S4:** claim sets lease and moves state; expiry transition fires on read of an expired claimed state; `keep-lease` keeps it and other transitions release; a claimed state without a live lease reconciles as expired; per-transition output validated; park-era tests deleted with the code.
-- **S5:** each reserved-name and dead-end error; `any` expansion collision; role-set vs role name clash; template override and unknown template; keyed-guard duplicate; compiled form equals the expected (state, role, action, target) rows for each sample.
+- **S5:** each reserved-name and dead-end error; `all` expansion collision; role-set vs role name clash; template override and unknown template; keyed-guard duplicate; compiled form equals the expected (state, role, action, target) rows for each sample.
 - **S6:** sample workflows load and run the `decision` flow end to end (ask, answer, resume, resolve); worktree opens on claim via the catalog command; obsolete cascade reaches grandchildren.
 - Architecture tests unchanged; add one: Domain/Application name no sample role (`decider`, `approver`, `human`) or state.
 
@@ -488,7 +830,7 @@ Custom item fields: separate scope, not scheduled here.
 ### Gates needing James
 
 - Work item IDs per slice (vault unreachable).
-- Open decisions 1-9.
+- Open decisions 2, 3, 11.
 - Commit of the earlier uncommitted work (personas, worktree tool, derived status, spike path, command catalog) before S1 starts, so slices have a clean base.
 
 ## Migration (options; not decided)
@@ -510,13 +852,13 @@ Recommendation: B. Release all leases and audit states before cutover (read-only
 
 1. **Migration option.** Resolved: B as a filter-driven normalizer (T7). Dry-run, inspect, adjust filter, then real run; rollback is a vault git snapshot.
 2. **Expiry clock.** Lazy on next touch (lean) plus an optional external poller that calls reconcile.
-3. **Abandon from a claimed state needs cleanup.** `any → abandon` cannot carry `remove-worktree` for `in-dev` only. Repeat the action in `in-dev`, or add a state-level `on-leave` hook. Add `on-leave` only if repetition proves real.
-4. **`is:` grouping.** Move state attributes under one key so a state body is otherwise all roles. Skipped until you confirm; examples use flat attributes.
-5. **Resolve mode name.** `mode: all|each` on `resolves` entries. Alternative: `acknowledge`. Confirm.
+3. **Abandon from a claimed state needs cleanup.** `all → abandon` cannot carry `remove-worktree` for `in-dev` only. Repeat the action in `in-dev`, or add a state-level `on-leave` hook. Add `on-leave` only if repetition proves real.
+4. **Nesting form.** Resolved: state → `actions` → action, with `roles` (default everyone) and `as` overrides; state attributes stay flat beside `context`, `output`, `actions`. Loader-only; the Domain keeps `TransitionDefinition(roles)`, so the shape can change later.
+5. **Resolve citation.** Resolved: `cite: each` on a `resolves` entry means the submit must name every open record by ref; absent = one resolve clears all open records of that kind (bulk). Replaces `mode: all|each`.
 6. **Cascade limit default** (say 50); setting lives in the workflow file.
-7. **Interim `scope` storage:** tag or section.
+7. **Interim `scope` storage.** Resolved: tag (e.g. `scope-story`) until custom item fields land; custom field preferred long term. T0 verifies tag filtering.
 8. **S4-S6 merge strategy.** Resolved: integration branch; T4-T6 merge to `main` together once green.
-9. **Template use:** implicit same-name (`ask: ~`, lean) or always explicit `uses:`.
+9. **Template use.** Resolved: no body = same-name template; `uses:` names another. No `~`.
 
 ## Risks (medium confidence unless stated)
 
@@ -531,3 +873,5 @@ Recommendation: B. Release all leases and audit states before cutover (read-only
 - All existing workflow files break at once. Convert all samples in one phase and ship the compiled-form printer with the loader.
 - `after` failure semantics (recorded, best-effort) need their own tests.
 - Late-firing lazy expiry hooks can surprise; document it.
+10. **Per-role `context`.** Resolved: state-level `as: {<role>: {context, output}}` (see Grammar).
+11. **`roles` as a list filter.** State level is keyed (name → body); `roles` is a list. A keyed form (`roles: {dev: ~}`) is possible if the list reads inconsistent. Loader-only.

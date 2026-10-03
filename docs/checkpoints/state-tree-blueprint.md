@@ -24,7 +24,7 @@ erDiagram
     TransitionDefinition ||--o{ HookRef : "before / after (NEW S4)"
     TransitionDefinition ||--o| TransitionTarget : to
     TransitionDefinition ||--o| OutputMatch : when
-    StateDefinition ||--o| ContextSpec : "per-role context (NEW S4, was Stage.Projection)"
+    StateDefinition ||--o| ContextSpec : "state context (NEW S4, was Stage.Projection)"
     OutputMap ||--o{ ActivityKind : activities
     OutputMap ||--o{ ResolveRule : "resolves (CHANGED S1)"
     OutputMap ||--o{ RelationKind : relations
@@ -79,13 +79,13 @@ erDiagram
 | `TransitionDefinition` | S4 CHANGED | One **action**: a state-scoped, role-gated move. | Rename `Trigger`→`Action` (`ActionName`). Add `OutputMap Output`, `LeaseSpec? Lease`, `IReadOnlyList<HookRef> Before`, `After`. `Runs`→`Before`. `IsEffectInto/IsEffectOnly`→`IsSystem`. Drop `ReturnToOrigin` special-casing: `origin` stays as `TransitionTarget.Origin`, used by `resume`. |
 | `LeaseSpec` | S4 NEW | Claim semantics of an action. | `TimeSpan? Duration` (set = claim action, target is a claimed state), `bool Keep` (`keep-lease`). `IsClaim => Duration is not null`. |
 | `HookRef` | S4 NEW (was `RunRef`) | A catalog command run `before` (pre-write, failure refuses) or `after` (post-write, best-effort). | `Command`, `With`, `Records?`, `HookPhase Phase`. |
-| `StateDefinition` | S4 CHANGED | State + its per-role `ContextSpec`; `Claimed` derived. | `IReadOnlyDictionary<RoleName, ContextSpec> Context`; `bool IsClaimed(ItemTypeDefinition)` true iff reached by a claim action. |
-| `ContextSpec` | S4 NEW | What a role sees at a state (was `Stage.Projection`/`ParentProjection`/`ParentStates`). | `IReadOnlyList<SectionName> Sections`, `IReadOnlyList<SectionName> ParentSections`. |
+| `StateDefinition` | S4 CHANGED | State + its `ContextSpec` (any acting role) and default `OutputMap`; `Claimed` derived. | `ContextSpec? Context`, `OutputMap? DefaultOutput` (applied to actions lacking their own, never to `all`-injected ones), `IReadOnlyDictionary<RoleName, StateRoleDefaults> As` (per-role `Context`/`Output`); `ContextFor(role)` and `OutputFor(role, action)` apply the resolution order `A.as[R]`, `A`, `S.as[R]`, `S`; `bool IsClaimed(ItemTypeDefinition)` true iff reached by a claim action. |
+| `ContextSpec` | S4 NEW | What an acting role sees at a state (was `Stage.Projection`/`ParentProjection`/`ParentStates`). | `IReadOnlyList<SectionName> Sections`, `IReadOnlyList<SectionName> ParentSections`. |
 | `ItemTypeDefinition` | S4 CHANGED | Drops `Stages` and `Park`. | `ActionsFrom(StateName)`, `ClaimActionsFor(RoleName)`, `IsAssignable(role)` = has a claim action. `ClaimedStates` derived. |
-| `WorkflowRoles` | S4 CHANGED | `Rollup`+`Effect` → `System`. Add `Any` (state wildcard), `Claimers` (derived role set), `Origin`. | `Reserved`: `System`, `Claimers`. Engine vocabulary, no sample names. |
+| `WorkflowRoles` | S4 CHANGED | `Rollup`+`Effect` → `System`. Add `All` (state wildcard), `Everyone` and `Claimers` (derived role sets; `Everyone` excludes `System`), `Origin`. | `Reserved`: `System`, `Everyone`, `Claimers`. Engine vocabulary, no sample names. |
 | `RoleSet` | S5 NEW | Named group of roles, expandable anywhere `roles` is accepted. | `Name`, `IReadOnlyList<RoleName> Members`; `Expand(IEnumerable<string>)`. |
 | `CascadeSettings` | S2 NEW | Workflow-level limits. | `int MaxSteps` (default 50). Replaces `RollupOptions.MaxCascade`. |
-| `WorkflowDefinition` | S4/S5 CHANGED | Drops `SynthesizeAsk`/`Load` park logic; carries `RoleSets`, `Cascade`. `AgentRoles` property removed (no human/agent split). | `Create(...)` gains `roleSets`, `CascadeSettings`; invariant checks: duplicate (state, role, action) after `any` expansion, set named like a role, lease action whose target isn't claimed, `keep-lease` on non-claimed origin, `system` action declaring `lease`. |
+| `WorkflowDefinition` | S4/S5 CHANGED | Drops `SynthesizeAsk`/`Load` park logic; carries `RoleSets`, `Cascade`. `AgentRoles` property removed (no human/agent split). | `Create(...)` gains `roleSets`, `CascadeSettings`; invariant checks: duplicate (state, action) after `all` expansion, `as` key naming a role not in `roles`, set named like a role, lease action whose target isn't claimed, `keep-lease` on non-claimed origin, `system` action declaring `lease`. |
 
 ### 3.2 Policy (`Domain/Policy`)
 
@@ -117,17 +117,18 @@ erDiagram
 
 | Type | Slice | Responsibility | Methods |
 |---|---|---|---|
-| `TreeDocument` (DTO) | S5 NEW | Raw YAML shape: `id, flag-type, finding-type, roles, role-sets, actions, types, children, rollups`. | Plain records, mapped by `YamlDotNet`; no logic. |
+| `TreeDocument` (DTO) | S5 NEW | Raw YAML shape: `id, flag-type, finding-type, roles, role-sets, actions, types, children, rollups`; state body `kind, satisfies-*, context, output, actions`; action body `roles, as, uses, to, when, guards, output, effects, before, after, lease, keep-lease`. | Plain records, mapped by `YamlDotNet`; no logic. |
 | `TreeSchema` | S5 NEW | JSON schema for the tree grammar. | Supersedes `workflow.schema.json`; keep old one for the legacy reader until S7 migration completes. |
 | `TreeCompiler` | S5 NEW | Orchestrates compile: DTO → `WorkflowDefinition`. | `Compile(TreeDocument, CommandCatalog): Outcome<WorkflowDefinition>`; runs the passes below in order, collects all violations with YAML paths. |
-| `RoleSetExpander` | S5 NEW | Replaces set names with members; computes derived `claimers`. | `Expand(roles, sets, claimActionsByRole)`; error on set/role name clash. |
-| `AnyExpander` | S5 NEW | Expands state `any` to each non-terminal state. | `Expand(type)`; error on duplicate (state, role, action) after expansion. |
-| `ActionTemplates` | S5 NEW | Header `actions:` library; `ask: ~` same-name use, `uses: <name>` explicit. | `Resolve(site, library)`; override = replace key whole; no identity carried by template. |
+| `RoleSetExpander` | S5 NEW | Replaces set names with members; computes derived `claimers` and `everyone`; an action with no `roles` gets `everyone`. | `Expand(roles, sets, claimActionsByRole)`; error on set/role name clash or undeclared role. |
+| `AllExpander` | S5 NEW | Expands state `all` to each non-terminal state. | `Expand(type)`; error on duplicate action name in a state after expansion. |
+| `RoleOverrideExpander` | S5 NEW | Applies `as:` overrides. | `Expand(action)`: base transition keeps the remaining roles; each overridden role gets its own transition with override keys replacing base keys whole; error on `as` key not in `roles`. |
+| `ActionTemplates` | S5 NEW | Header `actions:` library; `ask:` with no body = same-name use, `uses: <name>` explicit. | `Resolve(site, library)`; override = replace key whole; no identity carried by template. |
 | `KeyedGuardParser` | S1/S5 NEW | Parses `guards:` map (name → list = positional, map = named). | `Parse(YamlMappingNode): IReadOnlyList<GuardRef>`; injects engine schema guard from `output.schema`. |
 | `GuardResolver` | S1 CHANGED | `GuardRef` → `IGuard`. | Switch gains `no-unresolved`, `related`; args consumed via `GuardArgs`. |
 | `ActivityKindParser` | S1 NEW | `{decision: answered}` ↔ `decision.answered`. | `FromYaml(node)`, legacy single-part accepted. |
 | `DefinitionMapper` | S5 CHANGED | Maps compiled tree to Domain; no more per-stage owner splitting. | Shrinks to thin mapper. |
-| `CompiledFormPrinter` | S5 NEW | Prints fully-expanded tree (any/sets/templates resolved) for review. | `Print(WorkflowDefinition): string`; exposed by a CLI verb, used in tests as golden output. |
+| `CompiledFormPrinter` | S5 NEW | Prints fully-expanded tree (all/sets/templates resolved) for review. | `Print(WorkflowDefinition): string`; exposed by a CLI verb, used in tests as golden output. |
 | `YamlCommandCatalog` | S3 CHANGED | `unless: {exists: "{worktree}/.git"}` precondition on a command. | `Spec.Preconditions`; evaluated pre-spawn, skip = success no-op. Add `open-worktree`, `remove-worktree` commands to `samples/commands.yaml`. |
 | `NoteValues` | S4 CHANGED | Serialize activity `ref`; drop `Decisions(...)`. | |
 | `LegacyWorkflowMigrator` | S7 NEW | Option B: converts old stage/trigger YAML and stored items to tree form. | `Migrate(workflowPath): Outcome<string>` (YAML text), `MigrateItem(note)`: `Decisions` → child decision items, triggers → actions, park state → `awaiting-decision`. Dry-run default. |
@@ -170,9 +171,9 @@ erDiagram
 
 - `CascadePlanner`: pure, Domain-level; fake loader returns in-memory items. Cases: chain within limit, limit breach names chain, cycle refused, refused step fails whole plan.
 - `OutputApplier`: `All` vs `Each` (missing ref, unknown ref, partial).
-- `TreeCompiler`: golden compiled-form per sample; load errors for duplicate-after-`any`, set/role clash, lease on non-claimed target.
+- `TreeCompiler`: golden compiled-form per sample; load errors for duplicate-after-`all`, set/role clash, `as` on an unlisted role, omitted `roles` = everyone, lease on non-claimed target.
 - `WorkflowPolicy.CheckLease`: claimed vs unclaimed state, `keep-lease`, expired, `system` exempt.
-- Architecture tests: no sample names in Domain/Application (`system`, `origin`, `any`, `claimers`, `lease` allowed).
+- Architecture tests: no sample names in Domain/Application (`system`, `origin`, `all`, `claimers`, `lease` allowed).
 
 ## 9. Caveats
 
