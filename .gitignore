@@ -486,3 +486,5 @@ $RECYCLE.BIN/
 
 # Local MCP config (holds vault API key)
 .mcp.json
+
+.claude/settings.local.json

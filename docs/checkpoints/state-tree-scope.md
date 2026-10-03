@@ -811,9 +811,11 @@ Custom item fields: separate scope, not scheduled here.
 
 ### Tests first, per slice
 
+Integration tests launch the real `AgentWorkflow.Mcp` as a child process over stdio (`Integration/Pipeline`, `RealServer`), with a loopback HTTP listener serving `FakeVault`; unit tests below may still use `FakeVault` in process.
+
 - **S1:** activity round-trips through the note (kind pair, `ref`, resolved) — `NoteValues`/mapper tests; `record` writes onto parent and related targets; `resolves` mode `each` rejects a missing ref and marks only named refs; `no-unresolved` blocks; old single-part kinds still load.
 - **S2:** table of cascade shapes (chain, fan-out, diamond, loop) against the planner — loop terminates via the visited-set; limit breach refuses with the chain in the message and writes nothing (`FakeVault` asserts no PATCH); dry-run returns steps without writing; advance simulated pre-commit; grandchild abandon cascades.
-- **S3:** `unless.exists` skips and reports success; missing path runs; catalog schema rejects a bad `unless`.
+- **S3 (done):** `unless.exists` skips and reports success (no record); missing path runs; catalog schema rejects a bad `unless`.
 - **S4:** claim sets lease and moves state; expiry transition fires on read of an expired claimed state; `keep-lease` keeps it and other transitions release; a claimed state without a live lease reconciles as expired; per-transition output validated; park-era tests deleted with the code.
 - **S5:** each reserved-name and dead-end error; `all` expansion collision; role-set vs role name clash; template override and unknown template; keyed-guard duplicate; compiled form equals the expected (state, role, action, target) rows for each sample.
 - **S6:** sample workflows load and run the `decision` flow end to end (ask, answer, resume, resolve); worktree opens on claim via the catalog command; obsolete cascade reaches grandchildren.
@@ -822,7 +824,7 @@ Custom item fields: separate scope, not scheduled here.
 ### Spikes (S0; answers change the plan)
 
 1. Pre-commit advance simulation: read `ItemContextLoader`, `Readiness`, `Rollups`, `GuardContext` and confirm advances can run over in-memory planned items. If not, S2 grows. Reading only.
-2. Does `query_work_items` filter by tag (interim `scope` storage).
+2. Does `query_work_items` filter by tag (interim `scope` storage). Resolved from code: `TagContains` translates to JsonLogic `in` over `frontmatter.tags`; not yet run against the live vault.
 3. Does skill frontmatter `disable-model-invocation` do what the doc assumes.
 4. Vault count of `decisions` entries (needs the vault; decides S7's size).
 5. Can the old sample `kanban.commands.workflow.yaml` be converted by script (a one-off converter) instead of by hand; saves S6 time and doubles as a test oracle.

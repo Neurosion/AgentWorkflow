@@ -167,6 +167,10 @@ next-child: {"R":2}
 - `Outcome<T>`/`Violation` for expected failures; exceptions only for transport faults.
 - Comments: non-obvious why only.
 
+## Local pack
+
+`scripts/pack-local.ps1` packs the tool into a local folder feed (`$env:AW_LOCAL_FEED`, else `~/.nuget-local`) with a unique `0.1.0-local.<timestamp>` version, building under a temp artifacts path so a running server never blocks it. Point a project `.mcp.json` at `dotnet dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`, then reconnect after each pack. A private NuGet feed works the same way: upload the `.nupkg` there and swap `--add-source` for that feed.
+
 ## Releasing the plugin
 
 `AgentWorkflow.Mcp@<version>` is pinned by exact version (`dnx` resolves

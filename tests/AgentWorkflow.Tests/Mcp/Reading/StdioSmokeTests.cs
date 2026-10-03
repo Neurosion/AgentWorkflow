@@ -1,10 +1,7 @@
-using System.Net;
-using System.Net.Sockets;
-using System.Text.Json;
 using AgentWorkflow.Application;
-using AgentWorkflow.Mcp.Composition;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
+using AgentWorkflow.Tests.Integration;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using Shouldly;
@@ -16,34 +13,23 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 {
     private static readonly CancellationToken Ct = TestContext.Current.CancellationToken;
 
-    private static readonly string ServerDll = Path.Combine(AppContext.BaseDirectory, "AgentWorkflow.Mcp.dll");
-
-    private readonly FakeVault _vault = new FakeVault()
+    private readonly LoopbackVault _vault = new(new FakeVault()
         .Add("AW-US-1", Notes.Typed("story", "backlog"))
         .Add("AW-US-2", Notes.Typed("story", "in-progress"))
-        .Add("AW-US-2-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-2]]\""));
-    private readonly HttpListener _listener = new();
-    private readonly Uri _baseAddress;
-    private readonly Task _serving;
+        .Add("AW-US-2-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-2]]\"")));
 
-    public StdioSmokeTests()
-    {
-        _baseAddress = new Uri($"http://127.0.0.1:{FreePort()}/");
-        _listener.Prefixes.Add(_baseAddress.ToString());
-        _listener.Start();
-        _serving = ServeAsync();
-    }
+    private Dictionary<string, string?> Env => RealServer.ChildEnvironment(_vault, WorkflowYaml.SamplePath);
 
     [Fact]
     public async Task Server_answers_a_read_over_stdio()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
-        var token = Token("dev");
+        await using var client = await RealSession.ConnectAsync(Env);
+        var session = RealSession.For(client, "dev", "dev-1");
 
         // ListTools carries no token, so it lists every registered tool.
-        (await ListToolsAsync(client, token)).ShouldNotBeEmpty();
+        (await session.ToolNamesAsync()).ShouldNotBeEmpty();
 
-        var result = await CallToolAsync(client, token, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
+        var result = await session.CallAsync(ToolNames.GetWorkItem, new() { ["item"] = "AW-US-1" });
         result.IsError.ShouldNotBe(true);
         TestServer.Json(result).GetProperty("type").GetString().ShouldBe("story");
     }
@@ -51,14 +37,13 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     [Fact]
     public async Task Claim_next_over_stdio_leases_the_ready_task_in_the_vault()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
-        var token = Token("dev");
+        await using var client = await RealSession.ConnectAsync(Env);
 
-        var result = await CallToolAsync(client, token, ToolNames.ClaimNext, new Dictionary<string, object?> { ["role"] = "dev" });
+        var result = await RealSession.For(client, "dev", "dev-1").CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" });
 
         result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         TestServer.Json(result).GetProperty("item").GetString().ShouldBe("AW-US-2-T1");
-        var stored = (await _vault.Reader().GetAsync(new("AW-US-2-T1"), Ct))!.Value;
+        var stored = (await _vault.Vault.Reader().GetAsync(new("AW-US-2-T1"), Ct))!.Value;
         stored.Lease!.Owner.Value.ShouldBe("dev-1");
         stored.State.Value.ShouldBe("backlog");
     }
@@ -72,13 +57,13 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         {
             await File.WriteAllTextAsync(
                 Path.Combine(planted, "appsettings.json"), """{ "Obsidian": { "CertificateThumbprint": "not-hex" } }""", Ct);
-            var options = Options();
+            var options = RealServer.Options(Env);
             options.WorkingDirectory = planted;
 
             await using var client = await McpClient.CreateAsync(new StdioClientTransport(options), cancellationToken: Ct);
 
-            // A settings file in the CWD must not stop the server itself from starting and answering calls;
-            var result = await CallToolAsync(client, Token("dev"), ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
+            // A settings file in the CWD must not stop the server itself from starting and answering calls.
+            var result = await RealSession.For(client, "dev", "dev-1").CallAsync(ToolNames.GetWorkItem, new() { ["item"] = "AW-US-1" });
             result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         }
         finally
@@ -91,109 +76,20 @@ public sealed class StdioSmokeTests : IAsyncDisposable
     [Fact]
     public async Task Server_without_a_token_starts_and_lists_but_answers_no_call()
     {
-        await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
+        await using var client = await RealSession.ConnectAsync(Env);
 
-        (await ListToolsAsync(client, token: null)).ShouldNotBeEmpty();
+        (await client.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools.ShouldNotBeEmpty();
 
-        var result = await CallToolAsync(client, token: null, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
+        var result = await client.CallToolAsync(
+            new CallToolRequestParams
+            {
+                Name = ToolNames.GetWorkItem,
+                Arguments = new Dictionary<string, System.Text.Json.JsonElement> { ["item"] = System.Text.Json.JsonSerializer.SerializeToElement("AW-US-1") },
+            },
+            Ct);
 
         result.IsError.ShouldBe(true);
     }
 
-    private static string Token(string? role) => TestTokens.Mint("default", role, "dev-1");
-
-    // ListTools has no per-call argument channel (ListToolsRequestParams carries only Cursor), so no token is sent.
-    private static async Task<IList<Tool>> ListToolsAsync(McpClient client, string? token) =>
-        (await client.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools;
-
-    private static Task<CallToolResult> CallToolAsync(McpClient client, string? token, string tool, Dictionary<string, object?> args) =>
-        client.CallToolAsync(
-            new CallToolRequestParams
-            {
-                Name = tool,
-                Arguments = ArgumentsWithToken(args, token),
-            },
-            Ct).AsTask();
-
-    // Token rides as a normal, visible tool-call argument - no known MCP client can inject custom _meta per call.
-    private static IDictionary<string, JsonElement>? ArgumentsWithToken(Dictionary<string, object?> args, string? token)
-    {
-        var withToken = new Dictionary<string, object?>(args);
-        if (token is not null)
-        {
-            withToken[TokenFilters.TokenArgumentKey] = token;
-        }
-
-        return JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(JsonSerializer.Serialize(withToken));
-    }
-
-    private StdioClientTransportOptions Options() => new()
-    {
-        Command = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH") ?? "dotnet",
-        Arguments = [ServerDll],
-        WorkingDirectory = AppContext.BaseDirectory,
-        EnvironmentVariables = new Dictionary<string, string?>
-        {
-            ["Workflows__default__Path"] = WorkflowYaml.SamplePath,
-            ["Obsidian__BaseAddress"] = _baseAddress.ToString(),
-            ["Obsidian__ApiKey"] = "test-key",
-            ["Obsidian__NotesFolder"] = _vault.Options.NotesFolder,
-            ["Session__TokenSecret"] = TestTokens.Secret,
-        },
-    };
-
-    private async Task ServeAsync()
-    {
-        using var invoker = new HttpMessageInvoker(_vault.Handler, disposeHandler: false);
-        while (_listener.IsListening)
-        {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync();
-            }
-            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException)
-            {
-                return;
-            }
-
-            await RelayAsync(invoker, context);
-        }
-    }
-
-    private static async Task RelayAsync(HttpMessageInvoker invoker, HttpListenerContext context)
-    {
-        using var request = new HttpRequestMessage(new HttpMethod(context.Request.HttpMethod), context.Request.Url);
-        var body = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
-        if (body.Length > 0)
-        {
-            request.Content = new StringContent(body, System.Text.Encoding.UTF8, context.Request.ContentType?.Split(';')[0] ?? "application/json");
-        }
-
-        foreach (var name in context.Request.Headers.AllKeys.OfType<string>())
-        {
-            request.Headers.TryAddWithoutValidation(name, context.Request.Headers[name]);
-        }
-
-        using var response = await invoker.SendAsync(request, CancellationToken.None);
-        context.Response.StatusCode = (int)response.StatusCode;
-        context.Response.ContentType = response.Content.Headers.ContentType?.ToString();
-        var bytes = await response.Content.ReadAsByteArrayAsync();
-        await context.Response.OutputStream.WriteAsync(bytes);
-        context.Response.Close();
-    }
-
-    private static int FreePort()
-    {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
-    }
-
-    public async ValueTask DisposeAsync()
-    {
-        _listener.Stop();
-        _listener.Close();
-        await _serving;
-    }
+    public ValueTask DisposeAsync() => _vault.DisposeAsync();
 }

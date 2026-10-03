@@ -9,7 +9,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Item type | `types.<name>` in the YAML. Own state machine, stages, derived rules. Code names no type; everything is data. |
 | State | Bare name = `normal`. `kind: terminal` or `kind: park`. Flags `satisfies-dependencies`, `satisfies-siblings`. |
 | State class | Selector over a type's states: `terminal`, `non-terminal`, `park`, `satisfies-dependencies`, `satisfies-siblings`. Resolved per type, so one rule spans types. |
-| Transition | `from` (one or list) → `to` (or `return-to-origin: true`), `trigger`, `roles`, optional `when` (one output field = value), `guards`, `effects`. |
+| Transition | `from` (one or list) → `to` (or `return-to-origin: true`), `trigger`, `roles`, optional `when` (one output field = value), `guards`, `effects`, `run` (configured commands). |
 | Role | Any name a stage or transition uses. Reserved: `rollup` (advances), `effect` (effect-driven moves); never a session. |
 | Stage | `(state, role)`: items in that state are claimable by that role. Declares lease, projection, output schema, output map, review. |
 | Lease | Claim = lease `{owner: actor, expires}`. Stage `lease` (ISO 8601, e.g. `PT2H`) or `Workflow:DefaultLeaseDuration` (1h). Expired lease = claimable by anyone. |
@@ -18,7 +18,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Submit | From a stage state: caller must hold the lease (own expired lease still counts until someone else claims). Output validated (schema, guards, `when`, allowed keys) → item moves, lease released, children/sections/relations written, effects applied, parents advanced. Any failure = every reason returned, nothing written. |
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
 | Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `rollup`. Runs after every commit, cascading up. |
-| Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Read via `get_derived_state`. Informational; never moves anything. |
+| Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Conditions: latest activity outcome, child quantifier, `lease: held\|free`. Read via `get_derived_state` → `{state, status, derived[]}`; `status` = first rule that holds in YAML order (the one display label; null = show `state`). Stored state stays the lifecycle; informational, never moves anything. |
 | Effect | Transition `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`. Values: literal or JsonLogic. Target's lease is released. |
 | Review | Stage `review: {feedback: child-items \| activity-records}`. Output `{outcome: clean\|findings, findings: [...]}`; findings become finding-type child items or activity records on the item. Records an activity (`review-pass` default). |
 | Finding | `finding-type` child from a `child-items` review. Must reach terminal before parent gates pass (sample). |
@@ -83,22 +83,23 @@ Sample (verified by starting the server): `dev` and `code-reviewer` get read too
 
 ### 2. Server
 
-Pack and drop into a local NuGet feed (a folder listed as a `packageSources` entry in `NuGet.config`); each consuming repo then resolves an immutable, versioned copy via `dnx` — no shared build directory, no lock contention between repos running the server concurrently.
+Pack into a local NuGet folder feed; each consuming repo then resolves an immutable, versioned copy via `dnx` — no shared build directory, no lock contention between repos running the server concurrently.
 
-```sh
-dotnet pack src/AgentWorkflow.Mcp -c Release -o <local-feed-dir>
+```powershell
+scripts/pack-local.ps1            # feed: $env:AW_LOCAL_FEED, else ~/.nuget-local
 ```
 
-For local iteration without packaging, `dotnet build src/AgentWorkflow.Mcp -c Release` still produces `src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll`, runnable directly via `dotnet <dll> --role ... --actor ...`.
+Every run stamps a new `0.1.0-local.<timestamp>` version and builds in a private folder, so a running server never blocks the next pack. Launch the newest with `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`; reconnect the MCP server in Claude Code to pick up a new pack.
+
+Running `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` directly works for a quick check, but the running server locks that folder and blocks rebuilds; prefer the packed tool (identity comes from a per-call token, see below).
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
 | Key | Env var | Notes |
 |---|---|---|
-| `role` | — | `--role <role>`. Must be a role the definition names; not `rollup`/`effect`. |
-| `actor` | — | `--actor <id>`. Lease owner; 1–64 of `A-Z a-z 0-9 . _ -`. |
-| `Workflow:Path` | `Workflow__Path` | Definition YAML. Relative to working dir; use absolute. |
-| `Workflow:DefaultLeaseDuration` | `Workflow__DefaultLeaseDuration` | Default `01:00:00`. |
+| `Workflows:<id>:Path` | `Workflows__<id>__Path` | Definition YAML for workflow id `<id>` (a token names which id it's for). Relative to working dir; use absolute. At least one id required. |
+| `Workflow:DefaultLeaseDuration` | `Workflow__DefaultLeaseDuration` | Default `01:00:00`. Process-global, shared by every workflow id. |
+| `Session:TokenSecret` | `Session__TokenSecret` | HMAC secret the server verifies every call's token against. Same secret `mint-token` (below) signs with. Keep in env, not files. |
 | `Obsidian:BaseAddress` | `Obsidian__BaseAddress` | Default `https://127.0.0.1:27124/`. Trailing `/`. https (http loopback only). |
 | `Obsidian:ApiKey` | `Obsidian__ApiKey` | Keep in env, not files. |
 | `Obsidian:CertificateThumbprint` | `Obsidian__CertificateThumbprint` | SHA-256 hex. Unset = normal chain validation. |
@@ -108,37 +109,53 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Rollups:MaxCascade` | `Rollups__MaxCascade` | Advance cascade bound, default 8. |
 | `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
+| `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
+| `Worktree:RepoRoot` | `Worktree__RepoRoot` | Absolute repo path; required for `open_worktree` (server starts without it). Also `Worktree:BranchPattern` (default `task/{id}`), `Worktree:PathPattern` (default `agents/worktrees/{id}`, repo-relative). |
+| `Commands:Path` | `Commands__Path` | YAML command catalog: the allowlist of commands a workflow `run` may name. Unset = no commands. Invalid file fails startup with YAML paths. Format: `samples/commands.yaml` header. |
 | `Hook:Timeout` | `Hook__Timeout` | Hook verb budget, default 10s. |
 
-Startup fails (exit 1, message on stderr, nothing served) on invalid options, unreadable/invalid definition, missing/unknown role or bad actor.
+Startup fails (exit 1, message on stderr, nothing served) on invalid options or an empty/malformed `Workflows:` registry. A bad/missing/unknown-id token, or a workflow id whose file is missing or fails to load, no longer fails startup — it fails just that call (`internal-error`, nothing else served either).
 
-### 3. Claude Code, one entry per role
+### Minting identity tokens
 
-`samples/claude-code/` has `mcp.json` (one entry per sample role), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
+Identity is no longer a process-startup concern: one server process serves whichever persona's token accompanies each call. Mint one token per persona:
+
+```sh
+dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role dev --actor dev-1
+```
+
+Prints an HMAC-signed token (same secret as `Session:TokenSecret`) to stdout. The token carries `workflowId`/`role`/`actor` as claims; the server verifies it server-side, so it's unforgeable — but it rides as a normal, visible tool-call argument (`token`), not a hidden channel, since no MCP client (including Claude Code's) lets an agent attach custom per-call metadata. **The agent must be told, in its own instructions, to pass its token as the `token` argument on every call** (see [agent-instructions.md](agent-instructions.md)); nothing forwards it automatically, and nothing server-side stops an agent from using the wrong persona's token if its instructions don't tell it not to (the persona-file-read guard that would close that gap isn't built yet).
+
+`ListTools` is the one exception: the MCP protocol's `ListToolsRequestParams` carries no per-call argument at all (only a pagination cursor), so no token can ride on it either — a server with no default identity lists no tools until a `CallTool` with a valid token succeeds.
+
+### 3. Claude Code
+
+`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
 
 ```json
 {
   "mcpServers": {
-    "workflow-dev": {
+    "workflow": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes", "--", "--role", "dev", "--actor", "dev-1"],
+      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes"],
       "env": {
         "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
         "Obsidian__CertificateThumbprint": "<sha256-hex>",
         "Obsidian__NotesFolder": "Work Items",
-        "Workflow__Path": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml"
+        "Workflows__default__Path": "/abs/AgentWorkflow/samples/kanban.basic.workflow.yaml",
+        "Session__TokenSecret": "${SESSION_TOKEN_SECRET}"
       }
     }
   }
 }
 ```
 
-- F-10 unverified: run **one Claude Code session per role**, each with only that role's entry. Don't rely on subagent-level MCP scoping.
-- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
-- Paste [agent-instructions.md](agent-instructions.md)'s short block into each agent's CLAUDE.md.
+- One process now serves every persona in the session; mint a token per persona (above) and give each agent its own.
+- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- Paste [agent-instructions.md](agent-instructions.md)'s short block (including the `token` argument instruction) into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 
 ## The workflow YAML
@@ -284,6 +301,37 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
   - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
 
+- **Run a command on a transition**: `run: [{command: <name>, with: {<input>: <template>}}]`. Commands live in the catalog YAML (`Commands:Path`), not the workflow. Unknown command, missing required input or unknown input fails load.
+
+  ```yaml
+  - {from: backlog, to: in-review, trigger: submitted, roles: dev, run: [{command: run-tests}]}
+  - {from: merging, to: done, trigger: landed, roles: dev, run: [{command: merge-branch, with: {ref: "{branch}"}}]}
+  ```
+
+  Catalog:
+
+  ```yaml
+  commands:
+    merge-branch:
+      executable:
+        name: git
+        args: [-C, "{repo}", merge, --no-ff, {if: message, args: [-m, "{message}"]}, "{ref}"]
+      inputs:
+        ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"                       # bare pattern = required
+        message: {pattern: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}", required: false}
+      env: [PATH, HOME, GIT_TERMINAL_PROMPT: "0"]
+      records: merge
+  ```
+
+  - `executable`: name alone, or `{name, args}`. Never a shell.
+  - `args`: ordered list. Conditional group: `{if: input, args: [...]}`, `{unless: input, ...}`, `{if: {input: x, equals: v}, ...}`.
+  - `inputs`: bare pattern = required; `{pattern, required: false, default}` = optional. Value must match the pattern fully and not start with `-`. Optional input without default may only appear in a group guarded by `if` on it. A `with` template with no value counts as unset.
+  - `env`: only variables the child gets. `NAME` = pass through; `NAME: value` = literal; `NAME: {from: SERVER_VAR}` = remap (must be set at startup).
+  - `timeout` (`30s`/`2m`/`1h`, default `2m`), `max-output` (chars, tail kept, default 4000), `working-directory` (template), `records` (activity kind written on success).
+  - Runs in list order after the transition is planned, before any write. Non-zero exit or timeout = `command-failed` + output tail; nothing written. Success with `records` adds a `clean` activity (note = output) in the same write.
+  - Variables: `{item.id}` `{item.type}` `{item.state}` `{actor}` `{branch}` `{repo}` `{worktree}` (last two need `Worktree:RepoRoot`), `{output.<key>}` (string fields), plus inputs. Values are never re-expanded.
+  - Retries re-run commands: make them idempotent.
+
 Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json) or `get_workflow_diagram` (mermaid).
 
 ## Day-to-day
@@ -316,7 +364,8 @@ Tool errors: `{"violations": [{"code", "message", "target"}]}`.
 | `uncommitted-child` (blocking) / `uncommitted-effect` (warning) | Submit wrote children/effect targets, then the item's commit failed. Orphan child can't be claimed. | Retry the submit (new ids); clean up orphans by hand. |
 | `internal-error` | Unexpected exception. | Server stderr. |
 | Hook blocks every edit | No live lease on a file-scoped item, or several (ambiguous), or path out of scope/outside repo. | `claim_next` first; one file-scoped item per actor; check `scope`. |
-| Server exits 1 at start | Bad options/definition/role/actor. | Read stderr. |
+| Server exits 1 at start | Bad options, or an empty/malformed `Workflows:` registry. | Read stderr. |
+| Call rejected, no violation, nothing listed | Missing/bad/wrong-persona `token` argument. | Check the agent's instructions actually include `token: "<minted token>"` on every call. |
 
 ## Safety
 

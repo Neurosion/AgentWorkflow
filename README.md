@@ -41,7 +41,7 @@ Mint a token per persona (one process serves every persona; the token, not launc
 dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll mint-token --workflow default --role dev --actor dev-1
 ```
 
-That's a from-source run for local iteration on this repo. Other repos should consume the packaged tool instead (`dotnet pack` to a local NuGet feed, then `dnx AgentWorkflow.Mcp@<version>`) so builds here never lock a running server elsewhere; see [user guide](docs/user-guide.md#setup).
+That's a from-source run for local iteration on this repo. Prefer the packaged tool: `scripts/pack-local.ps1` packs to a local NuGet feed, then `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`, so builds here never lock a running server; see [user guide](docs/user-guide.md#setup).
 
 Claude Code: copy `samples/claude-code/mcp.json` → `.mcp.json` and `settings.json` → `.claude/settings.json`, fill paths/thumbprint; details in [user guide](docs/user-guide.md#setup).
 
