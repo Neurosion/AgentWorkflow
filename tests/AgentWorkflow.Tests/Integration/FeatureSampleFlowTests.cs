@@ -167,4 +167,73 @@ public sealed class FeatureSampleFlowTests
         await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = claimed, ["trigger"] = "finish", ["output"] = none }));
         (await p.Stored(claimed)).Fields["urgent"].Text.ShouldBe("false");
     }
+
+    [Fact]
+    public async Task Any_role_can_obsolete_a_story_and_a_dev_claim_still_finishes_one()
+    {
+        await using var p = For("02-roles");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "open"));
+        p.Vault.Add("AW-ST-2", Notes.Typed("story", "open"));
+        await using var human = await p.Session("human", "jo");
+        await using var dev = await p.Session("dev", "d1");
+        var none = new Dictionary<string, object?>();
+
+        // `everyone` includes claimers, so obsoleting needs the lease: only the holder may.
+        var claimed = (await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }))).GetProperty("item").GetString()!;
+        (await Pipeline.Errors(human.CallAsync(ToolNames.Submit, new() { ["item"] = claimed, ["trigger"] = "obsoleted", ["output"] = none })))
+            .ShouldContain("lease-held");
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = claimed, ["trigger"] = "obsoleted", ["output"] = none }));
+        var next = (await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }))).GetProperty("item").GetString()!;
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = next, ["trigger"] = "finish", ["output"] = none }));
+
+        (await p.Stored(claimed)).State.Value.ShouldBe("obsolete");
+        (await p.Stored(next)).State.Value.ShouldBe("done");
+    }
+
+    [Fact]
+    public async Task A_template_alias_and_its_role_override_both_work()
+    {
+        await using var p = For("03-templates");
+        p.Vault.Add("AW-ST-1", Notes.Typed("story", "open"));
+        p.Vault.Add("AW-ST-2", Notes.Typed("story", "open"));
+        await using var human = await p.Session("human", "jo");
+        await using var dev = await p.Session("dev", "d1");
+        var none = new Dictionary<string, object?>();
+
+        await Pipeline.Ok(human.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-1", ["trigger"] = "dropped", ["output"] = none }));
+        await Pipeline.Ok(dev.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "dev" }));
+        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-2", ["trigger"] = "dropped", ["output"] = none })))
+            .ShouldNotBeEmpty();
+        await Pipeline.Ok(dev.CallAsync(ToolNames.Submit, new() { ["item"] = "AW-ST-2", ["trigger"] = "abandoned", ["output"] = none }));
+
+        (await p.Stored("AW-ST-1")).State.Value.ShouldBe("obsolete");
+        (await p.Stored("AW-ST-2")).State.Value.ShouldBe("obsolete");
+    }
+
+    [Fact]
+    public async Task Review_findings_are_filed_as_child_items_and_block_approval()
+    {
+        await using var p = For("07-review-and-findings");
+        p.Vault.Add("AW-T-1", Notes.Typed("task", "in-review", string.Format(Held, "r1")));
+        await using var reviewer = await p.Session("reviewer", "r1");
+
+        await Pipeline.Ok(reviewer.CallAsync(ToolNames.Submit, new()
+        {
+            ["item"] = "AW-T-1",
+            ["trigger"] = "changes-requested",
+            ["output"] = new Dictionary<string, object?> { ["outcome"] = "findings", ["findings"] = new[] { new { title = "Null check" } } },
+        }));
+
+        var open = await Pipeline.Ok(reviewer.CallAsync(ToolNames.QueryWorkItems, new() { ["fields"] = new Dictionary<string, string?> { ["type"] = "finding", ["status"] = "open" } }));
+        open.GetProperty("items").GetArrayLength().ShouldBe(1);
+        (await p.Stored("AW-T-1")).State.Value.ShouldBe("in-review");
+
+        await Pipeline.Ok(reviewer.CallAsync(ToolNames.ClaimNext, new() { ["role"] = "reviewer" }));
+        (await Pipeline.Errors(reviewer.CallAsync(ToolNames.Submit, new()
+        {
+            ["item"] = "AW-T-1",
+            ["trigger"] = "approved",
+            ["output"] = new Dictionary<string, object?> { ["outcome"] = "clean", ["findings"] = Array.Empty<object>() },
+        }))).ShouldNotBeEmpty();
+    }
 }
