@@ -17,6 +17,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- hook post-tool-use",
+            "timeout": 30
+          }
+        ]
+      }
     ]
   }
 }

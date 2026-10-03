@@ -150,7 +150,7 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 
 ### 3. Claude Code
 
-`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
+`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook + PostToolUse repeated-command nudge) and a README with install steps and live checks. Entry shape:
 
 ```json
 {
@@ -174,6 +174,7 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 
 - One process now serves every persona in the session; mint a token per persona (above) and give each agent its own.
 - File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp --prerelease --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- Repeated-command hook (any session): `... dnx AgentWorkflow.Mcp --prerelease --yes -- hook post-tool-use [--threshold 3] [--state-dir <dir>]` on `Bash` (PostToolUse). Needs no env, vault or identity. The third run of the same command in a session exits 2, so Claude Code shows the agent a nudge to script it, add it to the catalog or raise a flag; once per command. Counts live in `<temp>/agentworkflow-hook/<session>.log`. Advisory: any failure exits 0.
 - Paste [agent-instructions.md](agent-instructions.md)'s short block (including the `token` argument instruction) into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 

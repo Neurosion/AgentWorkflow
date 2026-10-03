@@ -14,6 +14,7 @@ dotnet run --project src/AgentWorkflow.Mcp -- mint-token --workflow default --ro
 ```
 
 - `hook pre-tool-use --role <r> --actor <a>`: Claude Code PreToolUse file-scope check (exit 2 = block) — a separate, CLI-arg-identified path, unaffected by tokens.
+- `hook post-tool-use [--threshold n] [--state-dir d]`: Claude Code PostToolUse nudge when a Bash command repeats within a session (exit 2 = feed stderr to the agent; fails open).
 - Tools per call are derived from the token's role; missing/invalid token, bad role, or invalid workflow definition for that id → the call fails (`internal-error`/`role-denied`), not server startup.
 - `Workflows:` registry (at least one entry, non-blank `Path`) is still validated eagerly at startup.
 - Settings, client wiring, tools: `docs/user-guide.md`. Agent loop: `docs/agent-instructions.md`.

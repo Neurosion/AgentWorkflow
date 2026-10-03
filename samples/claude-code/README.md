@@ -109,5 +109,8 @@ can do.
    involved), still launched per edit from the shell's env vars. Exit 2
    blocks any edit outside the actor's claimed item's file scope (fail
    closed); keep `timeout` above `Hook__Timeout` (10s).
+   The `PostToolUse` hook (Bash) runs `hook post-tool-use`: the third
+   identical command in a session exits 2, nudging the agent to script it
+   or add it to the command catalog. Advisory; fails open.
 7. Tool surface served is derived from the token's role at call time
    (list per role: `docs/user-guide.md#roles-and-tools`).

@@ -3,6 +3,11 @@ using AgentWorkflow.Mcp.Composition;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 
+if (PostToolUseCommand.Matches(args))
+{
+    return await PostToolUseCommand.RunAsync(args, Console.In, Console.Error, CancellationToken.None);
+}
+
 if (HookCommand.Matches(args))
 {
     return await HookCommand.RunAsync(() => HookHost.CreateBuilder(HookCommand.Options(args)).Build(), Console.In, Console.Error, CancellationToken.None);
