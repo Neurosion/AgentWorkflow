@@ -36,14 +36,13 @@ public static class NoteKeys
     public const string To = "to";
     public const string Role = "role";
     // Written by earlier versions; still never a relation list.
-    public const string Decisions = "decisions";
     public const string NextChild = "next-child";
     public const string Migration = "migration";
 
     // Never relation lists, even when a value happens to look like a link.
     public static IReadOnlySet<string> Reserved { get; } = new HashSet<string>(StringComparer.Ordinal)
     {
-        Type, Parent, Status, Title, Lease, Priority, Assignee, Scope, Origin, Tags, Activities, Transitions, Decisions,
+        Type, Parent, Status, Title, Lease, Priority, Assignee, Scope, Origin, Tags, Activities, Transitions,
         NextChild, Migration, CreateNonce.Key,
     };
 
