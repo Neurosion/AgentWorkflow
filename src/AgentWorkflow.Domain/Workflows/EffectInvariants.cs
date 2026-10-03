@@ -45,6 +45,9 @@ internal sealed class EffectInvariants(DefinitionScope scope)
 
     private IEnumerable<Violation> Effect(ItemTypeDefinition type, EffectDefinition effect, string what)
     {
+        var relation = (effect.Target == EffectTarget.Related) == (effect.Relation is not null)
+            ? []
+            : new[] { Rejected($"{what}: 'relation' goes with target '{EffectTarget.Related}' and only there.", effect.Target.Value) };
         var fields = effect.Set.Keys
             .Where(f => !f.IsSettable)
             .Select(f => Rejected($"{what}: '{f}' is not settable; settable fields are [{string.Join(", ", ItemField.Settable)}].", f.Value));
@@ -58,6 +61,7 @@ internal sealed class EffectInvariants(DefinitionScope scope)
                 .. If(effect.Set.ContainsKey(ItemField.Status),
                     () => Rejected($"{what}: target '{EffectTarget.Self}' may not set '{ItemField.Status}'.", EffectTarget.Self.Value)),
                 .. fields,
+                .. relation,
             ];
         }
 
@@ -71,6 +75,7 @@ internal sealed class EffectInvariants(DefinitionScope scope)
                 .Select(c => new Violation(ViolationCode.IllegalChild, $"{what}: '{c}' is never a {effect.Target} target of '{type.Name}'.", c.Value)),
             .. effect.States is { } states ? scope.Selector(states, effect.Types, what) : [],
             .. fields,
+            .. relation,
             .. LiteralStatus(effect, targetTypes, what),
         ];
     }
@@ -80,6 +85,11 @@ internal sealed class EffectInvariants(DefinitionScope scope)
         if (target == EffectTarget.Children)
         {
             return scope.ChildrenOf(type);
+        }
+
+        if (target == EffectTarget.Related)
+        {
+            return scope.Types.Select(t => t.Name);
         }
 
         var parents = scope.ParentsOf(type).Select(p => p.Name);

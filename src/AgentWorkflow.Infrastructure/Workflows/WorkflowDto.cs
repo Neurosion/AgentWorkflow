@@ -93,9 +93,15 @@ internal sealed class EffectDto
 
     public SelectorDto? States { get; init; }
 
+    public string? Relation { get; init; }
+
+    public RecordDto? Record { get; init; }
+
     // Field → expression; field names are checked by the Domain so errors name the effect.
     public Dictionary<string, JsonElement> Set { get; init; } = [];
 }
+
+internal sealed record RecordDto(string Kind, string Outcome, string? Note = null);
 
 internal sealed class GuardDto
 {

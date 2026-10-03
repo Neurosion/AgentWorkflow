@@ -33,6 +33,15 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
             }
         }
 
+        foreach (var (target, record) in Records(def, fired, scope))
+        {
+            if (!Recorded(target, record, scope.Item.Id))
+            {
+                commands.Add(() => target.AppendActivity(record.Kind, record.Outcome, record.Note, actor, now, @ref: new ActivityRef(scope.Item.Id.Value)));
+                changed.Add(target.Id);
+            }
+        }
+
         if (commands.Count > 0)
         {
             violations.AddRange(PlannedGates(def, scope, planned));
@@ -85,8 +94,17 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
         return values;
     }
 
+    private static IEnumerable<(WorkItem Target, RecordPayload Record)> Records(WorkflowDefinition def, TransitionDefinition fired, EffectScope scope) =>
+        fired.Effects.Where(e => e.Record is not null)
+            .SelectMany(e => Matching(def, scope, e).Select(t => (t, e.Record!)))
+            .DistinctBy(x => (x.t.Id, x.Item2));
+
+    // An open record of the same kind from the same item already stands, so a re-fired transition adds nothing.
+    private static bool Recorded(WorkItem target, RecordPayload record, WorkItemId source) =>
+        target.Activities.Any(a => !a.IsResolved && a.Kind == record.Kind && a.Ref?.Value == source.Value);
+
     private static IEnumerable<WorkItem> Matching(WorkflowDefinition def, EffectScope scope, EffectDefinition effect) =>
-        scope.Resolve(effect.Target)
+        scope.Resolve(effect)
             .Where(t => effect.Types.Count == 0 || effect.Types.Contains(t.Type))
             .Where(t => effect.States is null
                 || (def.TypeOf(t.Type) is Outcome<ItemTypeDefinition>.Ok { Value: var type } && effect.States.Resolve(type).Contains(t.State)));

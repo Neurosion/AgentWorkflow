@@ -55,7 +55,7 @@
       "enum": ["terminal", "non-terminal", "park", "satisfies-dependencies", "satisfies-siblings"]
     },
     "feedback-mode": { "enum": ["child-items", "activity-records"] },
-    "effect-target": { "enum": ["self", "children", "siblings", "parent"] },
+    "effect-target": { "enum": ["self", "children", "siblings", "parent", "related"] },
     "selector": {
       "$comment": "A state, a list of states of one type, or {class: <state-class>}.",
       "type": ["string", "array", "object"],
@@ -129,9 +129,22 @@
     "effect": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["target", "set"],
+      "required": ["target"],
+      "anyOf": [{ "required": ["set"] }, { "required": ["record"] }],
       "properties": {
         "target": { "$ref": "#/$defs/effect-target" },
+        "relation": { "$ref": "#/$defs/name" },
+        "record": {
+          "$comment": "Appends an activity to each target; the firing item's id is its ref.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "outcome"],
+          "properties": {
+            "kind": { "$ref": "#/$defs/name" },
+            "outcome": { "$ref": "#/$defs/name" },
+            "note": { "type": "string" }
+          }
+        },
         "types": { "$ref": "#/$defs/names" },
         "states": { "$ref": "#/$defs/selector" },
         "set": {

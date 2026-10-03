@@ -22,7 +22,8 @@ public sealed record EffectScope
         IEnumerable<WorkItem> children,
         IEnumerable<WorkItem> siblings,
         StageOutput output,
-        IReadOnlyDictionary<WorkItemId, ItemContext>? targetContexts = null)
+        IReadOnlyDictionary<WorkItemId, ItemContext>? targetContexts = null,
+        IReadOnlyDictionary<RelationKind, IReadOnlyList<WorkItem>>? relatedBy = null)
     {
         Item = item ?? throw new ArgumentNullException(nameof(item));
         Parent = parent;
@@ -30,6 +31,7 @@ public sealed record EffectScope
         Siblings = ValueList<WorkItem>.From(siblings.Where(s => parent is not null && s.Parent == parent.Id && s.Id != item.Id));
         Output = output ?? throw new ArgumentNullException(nameof(output));
         TargetContexts = targetContexts ?? new Dictionary<WorkItemId, ItemContext>();
+        RelatedBy = relatedBy ?? new Dictionary<RelationKind, IReadOnlyList<WorkItem>>();
     }
 
     // Roots an expression may read; adapters check `var` paths against them at load.
@@ -47,6 +49,9 @@ public sealed record EffectScope
 
     public IReadOnlyDictionary<WorkItemId, ItemContext> TargetContexts { get; }
 
+    // Items each relation of Item points at, as read; only relations an effect follows need an entry.
+    public IReadOnlyDictionary<RelationKind, IReadOnlyList<WorkItem>> RelatedBy { get; }
+
     // Siblings are the parent's other committed children.
     public static EffectScope Of(ItemContext ctx, IEnumerable<WorkItem> parentChildren, StageOutput output) =>
         new(
@@ -56,8 +61,15 @@ public sealed record EffectScope
             ctx.Parent is { } parent ? parentChildren.Where(c => ItemContext.IsCommitted(c, parent)) : [],
             output);
 
-    // Write order: children, siblings, parent; the item itself is written last by the caller.
-    public IEnumerable<WorkItem> Related => [.. Children, .. Siblings, .. Parent is { } p ? [p] : Array.Empty<WorkItem>()];
+    // Write order: children, siblings, parent, then relation targets; the item itself is written last by the caller.
+    public IEnumerable<WorkItem> Related =>
+        new List<WorkItem>([.. Children, .. Siblings, .. Parent is { } p ? [p] : Array.Empty<WorkItem>(), .. RelatedBy.Values.SelectMany(v => v)])
+            .DistinctBy(i => i.Id);
+
+    public IEnumerable<WorkItem> Resolve(EffectDefinition effect) =>
+        effect.Target == EffectTarget.Related
+            ? effect.Relation is { } relation && RelatedBy.TryGetValue(relation, out var items) ? items : []
+            : Resolve(effect.Target);
 
     public IEnumerable<WorkItem> Resolve(EffectTarget target)
     {

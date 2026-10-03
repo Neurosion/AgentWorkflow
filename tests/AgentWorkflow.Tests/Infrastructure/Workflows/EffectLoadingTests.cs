@@ -50,6 +50,40 @@ public class EffectLoadingTests
         effect.Set[ItemField.Status].ShouldBeOfType<LiteralExpression>().Value!.GetValue<string>().ShouldBe("pending");
     }
 
+    private static string Finish(string effect) =>
+        Mutate(Minimal, MinimalFinish, $"- {{from: open, to: done, trigger: finish, roles: dev, effects: [{effect}]}}");
+
+    private static EffectDefinition LoadedEffect(string effect) =>
+        Loaded(Parse(Finish(effect))).Definition.TypeOf(new ItemTypeName("story")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
+            .Transitions.First(t => t.Trigger.Value == "finish").Effects.ShouldHaveSingleItem();
+
+    [Fact]
+    public void A_record_effect_on_a_related_target_loads_its_relation_and_payload()
+    {
+        var effect = LoadedEffect("{target: related, relation: affects, record: {kind: decision.answered, outcome: answered, note: done}}");
+
+        effect.Target.ShouldBe(EffectTarget.Related);
+        effect.Relation.ShouldBe(new RelationKind("affects"));
+        effect.Record.ShouldBe(new RecordPayload(new ActivityKind("decision.answered"), new ActivityOutcome("answered"), "done"));
+        effect.Set.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_record_effect_may_target_self_with_no_note()
+    {
+        LoadedEffect("{target: self, record: {kind: build, outcome: clean}}").Record.ShouldBe(new RecordPayload(new ActivityKind("build"), new ActivityOutcome("clean")));
+    }
+
+    [Theory]
+    [InlineData("{target: related, record: {kind: build, outcome: clean}}", "relation")]
+    [InlineData("{target: parent, relation: affects, record: {kind: build, outcome: clean}}", "relation")]
+    public void The_relation_goes_with_the_related_target_and_only_there(string effect, string fragment) =>
+        Failures(Parse(Finish(effect))).ShouldContain(v => v.Message.Contains(fragment));
+
+    [Fact]
+    public void An_effect_with_neither_set_nor_record_fails_to_load() =>
+        Failures(Parse(Finish("{target: parent}"))).ShouldNotBeEmpty();
+
     [Fact]
     public void Re_review_all_sends_passed_sibling_reviews_back_to_pending()
     {

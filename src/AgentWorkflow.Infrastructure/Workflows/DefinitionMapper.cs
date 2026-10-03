@@ -118,7 +118,11 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             ClosedValues<EffectTarget>.Parse(dto.Target),
             [.. dto.Types.Select(t => new ItemTypeName(t))],
             dto.States is { } states ? Selector(states) : null,
-            dto.Set.ToDictionary(p => new ItemField(p.Key), p => Expression(p.Value, YamlPath.Key(YamlPath.Key(path, "set"), p.Key))));
+            dto.Set.ToDictionary(p => new ItemField(p.Key), p => Expression(p.Value, YamlPath.Key(YamlPath.Key(path, "set"), p.Key))))
+        {
+            Relation = dto.Relation is { } relation ? new RelationKind(relation) : null,
+            Record = dto.Record is { } r ? new RecordPayload(new ActivityKind(r.Kind), new ActivityOutcome(r.Outcome), r.Note) : null,
+        };
 
     private IValueExpression Expression(JsonElement value, string path)
     {

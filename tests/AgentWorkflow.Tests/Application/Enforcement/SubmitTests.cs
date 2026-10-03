@@ -187,6 +187,25 @@ public class SubmitTests
         Failed(await Run(Story, "human", "james", trigger: "approved")).ShouldContain(v => v.Code == ViolationCode.RollupBlocked && v.Target == "AW-US-1-SR1");
     }
 
+    [Fact]
+    public async Task Record_effect_writes_an_activity_onto_each_related_item_in_the_same_operation()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText,
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev}",
+            "      - {from: backlog, to: in-review, trigger: submitted, roles: dev,\n"
+            + "         effects: [{target: related, relation: blocks, record: {kind: dev-note, outcome: upstream-submitted}}]}"));
+        Note(Story, "story", "in-progress")
+            .Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"), "blocks: [\"[[AW-US-1-T2]]\"]")
+            .Note("AW-US-1-T2", "task", "backlog", Parent(Story));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+
+        var related = await Stored("AW-US-1-T2");
+        related.State.Value.ShouldBe("backlog");
+        related.Activities.ShouldHaveSingleItem().ShouldBe(new Activity(
+            new ActivityKind("dev-note"), new ActivityOutcome("upstream-submitted"), null, new ActorId("dev-1"), Now, Ref: new ActivityRef("AW-US-1-T1")));
+    }
+
     // Cascade cap: a refused step is reported, the submit itself stands.
     // Review fix: an own-role abandoning transition is never inferred, even when its `when` matches.
     [Fact]

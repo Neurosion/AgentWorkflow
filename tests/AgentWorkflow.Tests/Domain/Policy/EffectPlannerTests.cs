@@ -57,6 +57,54 @@ public class EffectPlannerTests
         return new EffectPlanner(new WorkflowPolicy(new TestGuards())).Plan(def, fired, scope, Actor, Op, Now);
     }
 
+    private static readonly RelationKind Affects = new("affects");
+    private static readonly RecordPayload Answered = new(new ActivityKind("decision.answered"), new ActivityOutcome("answered"), "see D");
+
+    private static EffectDefinition Record(EffectTarget target, RelationKind? relation = null) =>
+        new(target, [], null, new Dictionary<ItemField, IValueExpression>()) { Record = Answered, Relation = relation };
+
+    private Outcome<IReadOnlyList<WorkItem>> PlanRelated(IReadOnlyList<WorkItem> related, params EffectDefinition[] effects)
+    {
+        var (def, fired) = Definition(null, effects);
+        var scope = new EffectScope(_a, _story, [], [_a], StageOutput.Empty, relatedBy: new Dictionary<RelationKind, IReadOnlyList<WorkItem>> { [Affects] = related });
+        return new EffectPlanner(new WorkflowPolicy(new TestGuards())).Plan(def, fired, scope, Actor, Op, Now);
+    }
+
+    [Fact]
+    public void Record_appends_an_activity_to_the_parent_with_the_firing_item_as_ref()
+    {
+        var targets = PlanRelated([], Record(EffectTarget.Parent)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value;
+
+        targets.ShouldBe([_story]);
+        _story.Activities.ShouldBe([new Activity(Answered.Kind, Answered.Outcome, "see D", Actor, Now, Ref: new ActivityRef("S-1-T1"))]);
+    }
+
+    [Fact]
+    public void Record_follows_the_effect_relation_to_every_related_item()
+    {
+        var targets = PlanRelated([_b, _c], Record(EffectTarget.Related, Affects)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value;
+
+        targets.ShouldBe([_b, _c]);
+        _b.Activities.ShouldHaveSingleItem().Ref.ShouldBe(new ActivityRef("S-1-T1"));
+        _c.Activities.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Record_does_not_repeat_an_open_record_of_the_same_kind_and_ref()
+    {
+        PlanRelated([_c], Record(EffectTarget.Related, Affects));
+        var again = PlanRelated([_c], Record(EffectTarget.Related, Affects)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value;
+
+        again.ShouldBeEmpty();
+        _c.Activities.ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public void Record_leaves_a_related_item_that_the_relation_does_not_reach_alone()
+    {
+        PlanRelated([], Record(EffectTarget.Related, Affects)).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>().Value.ShouldBeEmpty();
+    }
+
     private void NothingChanged()
     {
         foreach (var item in new[] { _a, _b, _c, _story })
