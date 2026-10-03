@@ -15,9 +15,7 @@ public class FileScopeToolsTests
     private Task<TestServer> Start(string role = "dev", string actor = "dev-1") =>
         TestServer.StartAsync(role, actor, replace: s => s.AddSingleton(new HttpClient(_vault.Handler)));
 
-    // ListTools carries no per-call argument channel, so role-filtered listing is no longer observable there
-    // (see ToolSurfaceTests.Role_lists_nothing_because_list_tools_has_no_token_channel) - this now checks the
-    // same role gate through Call instead: role-denied vs. reaching the tool's own (schema/precondition) errors.
+    // Listing is unfiltered (no token channel), so this checks the role gate through Call: role-denied vs. reaching the tool's own errors.
     [Fact]
     public async Task Callable_for_roles_owning_a_file_scoped_stage_only()
     {

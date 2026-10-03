@@ -9,28 +9,9 @@ using ModelContextProtocol.Server;
 
 namespace AgentWorkflow.Mcp;
 
-// Per-role tool surface: ListTools hides and CallTool rejects the same set, before any tool code runs.
+// Per-role tool access: CallTool rejects tools the role may not call, before any tool code runs. ListTools lists every registered tool (it has no token channel).
 public static partial class ToolAccess
 {
-    public static McpRequestHandler<ListToolsRequestParams, ListToolsResult> Listed(McpRequestHandler<ListToolsRequestParams, ListToolsResult> next) =>
-        async (request, ct) =>
-        {
-            var result = await next(request, ct);
-            try
-            {
-                var allowed = Allowed(request.Services);
-                result.Tools = [.. result.Tools.Where(t => allowed.Contains(t.Name))];
-            }
-            catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
-            {
-                // No valid session (bad/missing role or actor): fail closed, nothing is listed.
-                LogToolFailed(Services(request.Services).GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ToolAccess)), e, null);
-                result.Tools = [];
-            }
-
-            return result;
-        };
-
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> Called(McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         async (request, ct) =>
         {

@@ -67,7 +67,7 @@ samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 
 **Tool call**: `TokenFilters.DecodeForCall` reads the `token` tool-call argument, verifies it (`ITokenValidator`), and stashes a `RequestContext` in the call's DI scope; `ScopedWorkflowRuntime`/`ScopedActorContext` resolve the workflow definition (via `Workflows:<id>:Path`) and `Session.Start(role, actor)` from it, lazily, per call. `ToolAccess.Called` rejects tools not in `RoleTools.For(def, role)` (`role-denied`); `ToolAccess.Contained` maps `StoreUnavailableException` → `store-unavailable`, a `JsonException` from SDK argument binding (e.g. a malformed `DateTimeOffset` arg) → `rejected`, anything else (including a missing/bad token, or a missing/invalid definition for the token's workflow id) → `internal-error` (details only in the log). Use case returns `Outcome<T>` → `ToolResults.From`.
 
-`ListTools` has no per-call argument channel at all (`ListToolsRequestParams` carries only a cursor — a genuine MCP protocol limitation, not something a filter can work around), so `TokenFilters.DecodeForList` is a no-op; `ToolAccess.Listed` then fails closed (empty list) the same way it does for a bad token on `CallTool`.
+`ListTools` has no per-call argument channel (`ListToolsRequestParams` carries only a cursor), so it lists every registered tool for any caller; role access is enforced only on `CallTool` by `ToolAccess.Called`.
 
 **Read**: `ItemContextLoader` reads item, parent, children, ancestors (≤ `Hierarchy:MaxDepth`), dependencies; `WorkflowPolicy.Reconcile` → blocking/warnings.
 

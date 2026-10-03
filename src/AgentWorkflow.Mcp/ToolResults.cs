@@ -18,10 +18,22 @@ public static class ToolResults
 
     public static CallToolResult From<T>(Outcome<T> outcome) => outcome switch
     {
-        Outcome<T>.Ok ok => new() { Content = [Text(ok.Value)], StructuredContent = JsonSerializer.SerializeToElement(ok.Value, Json) },
+        Outcome<T>.Ok ok => Success(ok.Value),
         Outcome<T>.Failed failed => Error(failed.Violations),
         _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown outcome."),
     };
+
+    // structuredContent must be a JSON object, so a list goes under "items".
+    private static CallToolResult Success<T>(T value)
+    {
+        var element = JsonSerializer.SerializeToElement(value, Json);
+        if (element.ValueKind == JsonValueKind.Array)
+        {
+            element = JsonSerializer.SerializeToElement(new { Items = element }, Json);
+        }
+
+        return new() { Content = [new TextContentBlock { Text = element.GetRawText() }], StructuredContent = element };
+    }
 
     public static CallToolResult Error(IEnumerable<Violation> violations) =>
         new() { IsError = true, Content = [Text(new { Violations = ViolationView.Of(violations) })] };

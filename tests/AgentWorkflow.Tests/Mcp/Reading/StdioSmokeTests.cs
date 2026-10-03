@@ -40,9 +40,8 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
         var token = Token("dev");
 
-        // ListTools carries no per-call argument channel, so it lists nothing regardless of token - see
-        // TokenFilters.DecodeForList and ToolSurfaceTests.Role_lists_nothing_because_list_tools_has_no_token_channel.
-        (await ListToolsAsync(client, token)).ShouldBeEmpty();
+        // ListTools carries no token, so it lists every registered tool.
+        (await ListToolsAsync(client, token)).ShouldNotBeEmpty();
 
         var result = await CallToolAsync(client, token, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
         result.IsError.ShouldNotBe(true);
@@ -79,7 +78,6 @@ public sealed class StdioSmokeTests : IAsyncDisposable
             await using var client = await McpClient.CreateAsync(new StdioClientTransport(options), cancellationToken: Ct);
 
             // A settings file in the CWD must not stop the server itself from starting and answering calls;
-            // ListTools is asserted empty everywhere now (no per-call token channel), so this checks a call instead.
             var result = await CallToolAsync(client, Token("dev"), ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
             result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
         }
@@ -89,14 +87,13 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         }
     }
 
-    // Role/actor validation moved from startup to first call (per-call RequestContext): the process starts and
-    // speaks the protocol either way, but with no valid token nothing is listed and no call is answered.
+    // Role/actor validation is per call: the process starts and lists tools either way, but with no valid token no call is answered.
     [Fact]
-    public async Task Server_without_a_role_starts_but_lists_and_answers_nothing()
+    public async Task Server_without_a_token_starts_and_lists_but_answers_no_call()
     {
         await using var client = await McpClient.CreateAsync(new StdioClientTransport(Options()), cancellationToken: Ct);
 
-        (await ListToolsAsync(client, token: null)).ShouldBeEmpty();
+        (await ListToolsAsync(client, token: null)).ShouldNotBeEmpty();
 
         var result = await CallToolAsync(client, token: null, ToolNames.GetWorkItem, new Dictionary<string, object?> { ["item"] = "AW-US-1" });
 
@@ -105,8 +102,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 
     private static string Token(string? role) => TestTokens.Mint("default", role, "dev-1");
 
-    // ListTools has no per-call argument channel (ListToolsRequestParams carries only Cursor) - a real client
-    // can't attach a token here either, so this never sends one; see TokenFilters.DecodeForList.
+    // ListTools has no per-call argument channel (ListToolsRequestParams carries only Cursor), so no token is sent.
     private static async Task<IList<Tool>> ListToolsAsync(McpClient client, string? token) =>
         (await client.ListToolsAsync(new ListToolsRequestParams(), Ct)).Tools;
 

@@ -71,7 +71,7 @@ public class ReadToolsTests
         await using var server = await Start();
 
         var hits = await Ok(server.CallAsync(ToolNames.QueryWorkItems, new() { ["fields"] = new Dictionary<string, string> { ["type"] = "task", ["parent"] = "AW-US-1" } }));
-        hits.EnumerateArray().Select(h => h.GetProperty("id").GetString()).ShouldBe(["AW-US-1-T1"]);
+        hits.GetProperty("items").EnumerateArray().Select(h => h.GetProperty("id").GetString()).ShouldBe(["AW-US-1-T1"]);
 
         var unsupported = await server.CallAsync(ToolNames.QueryWorkItems, new() { ["fields"] = new Dictionary<string, string> { ["colour"] = "red" } });
         unsupported.IsError.ShouldBe(true);

@@ -44,6 +44,16 @@ public class ToolResultsTests
         TestServer.Json(result).GetProperty("id").GetString().ShouldBe("AW-US-1");
     }
 
+    // MCP structuredContent must be a JSON object; a bare array is rejected by clients.
+    [Fact]
+    public void A_list_result_is_wrapped_in_an_items_object_in_both_content_and_structured_content()
+    {
+        var result = ToolResults.From(Outcome.Ok<IReadOnlyList<string>>(["a", "b"]));
+
+        result.StructuredContent!.Value.GetProperty("items").GetArrayLength().ShouldBe(2);
+        TestServer.Json(result).GetProperty("items").GetArrayLength().ShouldBe(2);
+    }
+
     [Fact]
     public async Task Exception_becomes_a_tool_error_without_stack_trace_or_internal_paths()
     {

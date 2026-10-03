@@ -16,7 +16,7 @@ public sealed class ClaimTools(ClaimNext claimNext, ListReadyWork listReadyWork)
         ToolResults.From(await claimNext.RunAsync(role, ct));
 
     [McpServerTool(Name = ToolNames.ListReadyWork, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
-    [Description("Every item ready to claim in a stage your role owns, without leasing any of it. Same order claim_next would try them in. Returns a list of {item, type, parent, held}.")]
+    [Description("Every item ready to claim in a stage your role owns, without leasing any of it. Same order claim_next would try them in. Returns {items: [{item, type, parent, held}]}.")]
     public async Task<CallToolResult> ListReadyWorkAsync(
         [Description("This session's role.")] string role, CancellationToken ct) =>
         ToolResults.From(await listReadyWork.RunAsync(role, ct));

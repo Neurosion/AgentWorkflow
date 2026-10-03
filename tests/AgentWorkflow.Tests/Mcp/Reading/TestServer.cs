@@ -57,9 +57,7 @@ internal sealed class TestServer : IAsyncDisposable
         return new TestServer(host, client) { Token = TestTokens.Mint("default", role, actor) };
     }
 
-    // ListTools carries no per-call argument channel (ListToolsRequestParams has only Cursor) — this exercises
-    // the fail-closed path (no token decoded -> ToolAccess.Listed returns an empty list), same as a real client's
-    // ListTools call, which can't attach a token under this carriage mechanism either (protocol-level limitation).
+    // ListTools carries no token (ListToolsRequestParams has only Cursor), so it lists every registered tool.
     public async Task<IReadOnlyList<string>> ToolNamesAsync() =>
         [.. (await Client.ListToolsAsync(new ListToolsRequestParams(), TestContext.Current.CancellationToken))
             .Tools.Select(t => t.Name)];

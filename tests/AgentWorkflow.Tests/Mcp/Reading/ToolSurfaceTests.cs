@@ -18,19 +18,17 @@ public class ToolSurfaceTests
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];
 
-    // TP-84, TP-87 amendment: ListTools carries no per-call argument channel (ListToolsRequestParams has only
-    // Cursor), so no token can ride with it under this carriage mechanism - role-filtered listing is no longer
-    // possible; every role now lists nothing (TokenFilters.DecodeForList is a no-op, ToolAccess.Listed fails
-    // closed). Role-based access is enforced only on Call now (Calling_an_unlisted_tool_is_role_denied_and_reads_nothing).
+    // ListTools has no per-call token channel, so it lists every registered tool for any caller; role access is
+    // enforced on Call (Calling_an_unlisted_tool_is_role_denied_and_reads_nothing).
     [Theory]
     [MemberData(nameof(SampleRoles))]
-    public async Task Role_lists_nothing_because_list_tools_has_no_token_channel(string role)
+    public async Task Every_role_lists_every_registered_tool(string role)
     {
         await using var server = await TestServer.StartAsync(role);
 
         var listed = await server.ToolNamesAsync();
 
-        listed.ShouldBeEmpty();
+        listed.ShouldBe(Registered, ignoreOrder: true);
     }
 
     // TP-87
