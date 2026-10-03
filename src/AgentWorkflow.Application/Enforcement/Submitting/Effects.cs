@@ -28,7 +28,7 @@ internal static class Effects
             ? []
             : (await ledger.ChildrenAsync(parent.Id, ct)).Where(c => ItemContext.IsCommitted(c, parent) && c.Id != ctx.Item.Id).ToList();
         var children = ctx.CommittedChildren.ToList();
-        var relatedBy = await RelatedByAsync(ledger, fired, ctx.Item, [.. children, .. siblings, .. parent is null ? [] : new[] { parent }], ct);
+        var relatedBy = await RelatedByAsync(ledger, fired, ctx.Item, ct);
         var bare = new EffectScope(ctx.Item, parent, children, siblings, output, relatedBy: relatedBy);
 
         var contexts = new Dictionary<WorkItemId, ItemContext>();
@@ -52,7 +52,7 @@ internal static class Effects
 
     // Only relations an effect follows are read; a target that no longer exists is skipped.
     private static async Task<IReadOnlyDictionary<RelationKind, IReadOnlyList<WorkItem>>> RelatedByAsync(
-        TokenLedger ledger, TransitionDefinition fired, WorkItem item, IReadOnlyList<WorkItem> inScope, CancellationToken ct)
+        TokenLedger ledger, TransitionDefinition fired, WorkItem item, CancellationToken ct)
     {
         var related = new Dictionary<RelationKind, IReadOnlyList<WorkItem>>();
         foreach (var relation in fired.Effects.Where(e => e.Target == EffectTarget.Related).Select(e => e.Relation).OfType<RelationKind>().Distinct())
@@ -60,12 +60,7 @@ internal static class Effects
             var found = new List<WorkItem>();
             foreach (var id in item.Relations.Where(r => r.Kind == relation && r.Target != item.Id).Select(r => r.Target).Distinct())
             {
-                // One instance per item: a relation target that is also a sibling must take the planner's writes once.
-                if (inScope.FirstOrDefault(i => i.Id == id) is { } known)
-                {
-                    found.Add(known);
-                }
-                else if (await ledger.GetAsync(id, ct) is { } read)
+                if (await ledger.GetAsync(id, ct) is { } read)
                 {
                     found.Add(read.Value);
                 }
