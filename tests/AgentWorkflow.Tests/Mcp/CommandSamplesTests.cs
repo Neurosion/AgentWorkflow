@@ -26,6 +26,8 @@ public class CommandSamplesTests
 
         loaded.Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Runs).Select(r => r.Command).Distinct()
             .ShouldBe(["open-worktree", "lint", "run-tests", "merge-branch", "push"], ignoreOrder: true);
+        loaded.Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.After).Select(r => r.Command).Distinct()
+            .ShouldBe(["remove-worktree"]);
     }
 
     [Fact]

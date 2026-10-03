@@ -125,7 +125,7 @@ Startup fails (exit 1, message on stderr, nothing served) on invalid options or 
 
 ### Worktree and commands
 
-There is no `open_worktree` tool. A worktree is opened by a catalog command a workflow runs itself, typically `before: [open-worktree]` on a claim and `after: [remove-worktree]` on the submit that finishes the work (`samples/kanban.commands.workflow.yaml` opens it on the dev's task claim and runs lint/tests there; `samples/commands.yaml` defines `open-worktree` and `remove-worktree`, and no sample removes it yet). What stays:
+There is no `open_worktree` tool. A worktree is opened by a catalog command a workflow runs itself, typically `before: [open-worktree]` on a claim and `after: [remove-worktree]` on the submit that finishes the work (`samples/kanban.commands.workflow.yaml` opens it on the dev's task claim and runs lint/tests there and removes it when the review approves; `samples/commands.yaml` defines `open-worktree` and `remove-worktree`). What stays:
 
 - Variables `{branch}` (from `Worktree:BranchPattern`), `{repo}`, `{worktree}` (from `Worktree:RepoRoot` + `Worktree:PathPattern`) usable in command args and `with` values.
 - A command is loadable only if the server can run it: executable found, every `env` `from` variable set, and `Worktree:RepoRoot` set when it uses `{repo}` or `{worktree}`. Otherwise the workflow that names it fails to load with `command-failed`.

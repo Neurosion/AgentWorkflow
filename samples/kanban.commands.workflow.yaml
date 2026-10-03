@@ -3,7 +3,7 @@
 # shows each piece on its own.
 #   task   backlog claim          open the task's worktree (idempotent)
 #   task   backlog -> in-review   lint, then tests, in the task's worktree; a failure rejects the submit
-#   task   in-review -> done      merge the task branch into the repo's checked-out branch, records `merge`
+#   task   in-review -> done      merge the task branch into the repo's checked-out branch, records `merge`, then remove the worktree
 #   story  merging -> done        push, records `merge` (the record that gates `done`); the dev submits `{}`
 # Output-schema paths are relative to this file.
 id: Kanban (Commands)
@@ -213,6 +213,7 @@ types:
             to: done
             when: {outcome: clean}
             before: [{command: merge-branch, with: {ref: "{branch}"}}]
+            after: [remove-worktree]
           changes-requested: {roles: code-reviewer, to: backlog, when: {outcome: findings}}
       awaiting-decision:
         actions:
