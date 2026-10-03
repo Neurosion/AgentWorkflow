@@ -871,7 +871,13 @@ Recommendation: B. Release all leases and audit states before cutover (read-only
 - Planned transitive cascade is the largest new piece: simulating advances over planned states extends `PlannedGates`, which only looks one level. Not verified to be cheap.
 - Plan-first does not make multi-note writes atomic; partial failure on I/O remains, repaired by reconcile.
 - `resolves` with `each` needs an engine-known submit field, which changes the submit input shape.
-- Not verified: `no-unresolved` running in a readiness check; rollup `advance` firing `resume` on a parent in `awaiting-decision`; `record` and `related` interacting with `CascadeGuard` accounting.
+- T0 findings (code reading; no run against the live vault):
+  - Pre-commit advance simulation is feasible, S2 does not grow. Policy is sync over `ItemContext`; `Effects.PlanAsync` already builds an in-memory parent context with `children: [ctx.Item, ..siblings]`. Needs a planned-items overlay reader (like `TokenLedger`), and the planned parent must carry the op's transition so `CommittedChildren` (`IsCommitted`) counts new children.
+  - `no-unresolved` in readiness is feasible: `EvaluateAdvance` already evaluates guards over `StageOutput.Empty` with `checkLease: false`. Readiness must build a `GuardContext` for the claim transition the same way (today `Readiness.Check` takes no transition).
+  - `resume` on an `awaiting-decision` parent: an advance rule plus `ReturnToOrigin` target already exist (the park exit). It fires only when every child of the rule's type is in the selector, so a parent with several open decisions resumes after the last one is answered. Not run; medium confidence.
+  - `record`/`related` writes do not change state, so `CascadeGuard.Admit` (counts moved items only) does not count them; decide in S1 whether target writes count toward `MaxCascade`.
+  - `disable-model-invocation: true` makes a skill user-slash-only: the model cannot call it via the Skill tool and it is hidden from the model's listing (high confidence, code.claude.com/docs/en/skills). Fits the `/act-as` skill.
+  - Subagent `tools:`/`disallowedTools:` restrict MCP tools, with server patterns `mcp__server`, `mcp__server__*` (high confidence, docs/en/sub-agents). Subagents do not inherit skills; `skills:` preloads only skills without `disable-model-invocation`. A single skill cannot be blocked while the Skill tool is allowed; omit `Skill` from `tools:` to block all.
 - All existing workflow files break at once. Convert all samples in one phase and ship the compiled-form printer with the loader.
 - `after` failure semantics (recorded, best-effort) need their own tests.
 - Late-firing lazy expiry hooks can surprise; document it.
