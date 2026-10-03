@@ -19,7 +19,7 @@ New-Item -ItemType Directory -Force $Feed | Out-Null
 
 # Build into a private artifacts folder so the pack never touches bin/ that a running server has locked.
 $work = Join-Path ([IO.Path]::GetTempPath()) 'aw-pack'
-dotnet pack $project -c $Configuration -o $Feed --artifacts-path $work "-p:PackageVersion=$version" --nologo
+dotnet pack $project -c $Configuration -o $Feed --artifacts-path $work "-p:PackageVersion=$version" -p:DisableGitVersionTask=true --nologo
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
 Write-Host "Packed AgentWorkflow.Mcp $version to $Feed"

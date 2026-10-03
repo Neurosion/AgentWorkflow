@@ -1,0 +1,27 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "build",
+      "type": "process",
+      "command": "dotnet",
+      "args": ["build", "AgentWorkflow.slnx", "--nologo", "-v", "q"],
+      "problemMatcher": "$msCompile",
+      "group": "build"
+    },
+    {
+      "label": "pack-mcp-local",
+      "type": "process",
+      "command": "pwsh",
+      "args": ["-NoProfile", "-File", "${workspaceFolder}/scripts/pack-local.ps1"],
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "build and publish MCP",
+      "dependsOn": ["build", "pack-mcp-local"],
+      "dependsOrder": "sequence",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    }
+  ]
+}
