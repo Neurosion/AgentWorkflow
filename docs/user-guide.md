@@ -98,6 +98,8 @@ scripts/pack-local.ps1            # feed: $env:AW_LOCAL_FEED, else ~/.nuget-loca
 
 Every run stamps a new `0.1.0-local.<timestamp>` version and builds in a private folder, so a running server never blocks the next pack. Launch the newest with `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`; reconnect the MCP server in Claude Code to pick up a new pack.
 
+Other repos on the same machine use the same feed: set `AW_LOCAL_FEED` once (or keep the `~/.nuget-local` default), run `scripts/pack-local.ps1` here after a change, and give each consuming repo's `.mcp.json` the `dnx` line above. CI does not publish to a remote feed.
+
 Running `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` directly works for a quick check, but the running server locks that folder and blocks rebuilds; prefer the packed tool (identity comes from a per-call token, see below).
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
