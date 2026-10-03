@@ -1,0 +1,40 @@
+name: GitVersion Pack
+
+on:
+  push:
+    branches:
+      - main
+      - develop
+  pull_request:
+    branches:
+      - main
+      - develop
+
+jobs:
+  build-and-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET SDK
+        uses: actions/setup-dotnet@v3
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore
+        run: dotnet restore
+
+      - name: Pack project (GitVersion.MsBuild injects version)
+        run: dotnet pack src/AgentWorkflow.Mcp/AgentWorkflow.Mcp.csproj -c Release -o ./nupkgs
+
+      - name: List produced packages
+        run: ls -la ./nupkgs || true
+
+      - name: Upload packages (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: nupkgs
+          path: ./nupkgs

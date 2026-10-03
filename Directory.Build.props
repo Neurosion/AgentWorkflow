@@ -5,4 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- GitVersion MSBuild package injects Version/PackageVersion into MSBuild during build/pack -->
+    <PackageReference Include="GitVersion.MsBuild" Version="5.*" PrivateAssets="all" />
+  </ItemGroup>
 </Project>
