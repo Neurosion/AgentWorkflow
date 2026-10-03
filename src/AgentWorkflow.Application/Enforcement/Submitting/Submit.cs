@@ -11,11 +11,17 @@ using AgentWorkflow.Domain.Workflows;
 
 namespace AgentWorkflow.Application.Enforcement.Submitting;
 
-public sealed record SubmitView(
-    string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired);
+public sealed record StepView(string Item, string From, string To);
 
-// Policy and output map first (every reason at once, nothing written), then: reserve ids on the item (t0 → t1),
-// new children, updated children, effect targets, item last as the commit, then the rollup cascade.
+// Steps = every state change the whole cascade plans, in order; with DryRun nothing was written.
+public sealed record SubmitView(
+    string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired,
+    IReadOnlyList<StepView> Steps, bool DryRun);
+
+// Policy, output and the whole cascade (effects of effects, parent advances) are planned in memory first: every
+// reason at once, nothing written. Then: reserve ids on the item (t0 → t1), new children, updated children, effect
+// targets, item last as the commit; then parent advances are re-planned over what is stored and saved in order.
+// Not atomic across notes: a write that fails after the commit is reported in `unfired`, not rolled back.
 public sealed class Submit(
     IWorkItemReader reader,
     HierarchyOptions hierarchy,
@@ -25,10 +31,10 @@ public sealed class Submit(
     IActorContext session,
     TimeProvider time,
     IOperationIdSource operations,
-    RollupCascade rollups,
+    CascadePlanner cascade,
     TransitionCommands commands)
 {
-    public async Task<Outcome<SubmitView>> RunAsync(string? id, JsonElement output, string? trigger, CancellationToken ct)
+    public async Task<Outcome<SubmitView>> RunAsync(string? id, JsonElement output, string? trigger, bool dryRun, CancellationToken ct)
     {
         var created = StageOutput.Create(output);
         if (created is not Outcome<StageOutput>.Ok { Value: var stageOutput })
@@ -61,9 +67,16 @@ public sealed class Submit(
         }
 
         var planned = await PlanAsync(def, ctx, ledger, actor, stageOutput, trigger, now, ct);
-        if (planned is not Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>.Ok { Value: var (plan, moved, op) })
+        if (planned is not Outcome<Planned>.Ok { Value: var (plan, cascaded, op, itemMoved) })
         {
-            return Outcome.Fail<SubmitView>(((Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>.Failed)planned).Violations);
+            return Outcome.Fail<SubmitView>(((Outcome<Planned>.Failed)planned).Violations);
+        }
+
+        var steps = cascaded.Steps.Select(s => new StepView(s.Item.Value, s.From.Value, s.To.Value)).ToList();
+        if (dryRun)
+        {
+            return Outcome.Ok(new SubmitView(
+                itemId.Value, plan.Item.State.Value, [], [.. cascaded.Steps.Select(s => s.Item).Where(i => i != itemId).Select(i => i.Value)], [], steps, true));
         }
 
         var written = await WriteAsync(plan, ledger, loaded.Token, ct);
@@ -72,16 +85,48 @@ public sealed class Submit(
             return Outcome.Fail<SubmitView>(((Outcome<IReadOnlyList<WorkItemId>>.Failed)written).Violations);
         }
 
-        var cascade = await rollups.RunAsync(itemId, moved, op, ct);
+        var effectMoved = cascaded.Moved.Select(m => m.Id).ToList();
+        var advanced = await AdvanceAsync([.. itemMoved ? [itemId] : Array.Empty<WorkItemId>(), .. effectMoved], op, ct);
         return Outcome.Ok(new SubmitView(
             itemId.Value,
             plan.Item.State.Value,
             [.. children.Select(c => c.Value)],
-            [.. moved.Where(m => m.Id != itemId).Select(m => m.Id).Concat(cascade.Moved).Select(m => m.Value)],
-            ViolationView.Of(cascade.Skipped)));
+            [.. effectMoved.Concat(advanced.Moved).Select(m => m.Value)],
+            ViolationView.Of(advanced.Skipped),
+            steps,
+            false));
     }
 
-    private async Task<Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>> PlanAsync(
+    // Re-read, so the later of two racing sibling commits sees both and a double fire loses on the parent token. A
+    // skipped or failed step never fails the submit: reconcile shows `unfired-rollup`. Later steps build on earlier
+    // ones, so the first failure stops the rest.
+    private async Task<(IReadOnlyList<WorkItemId> Moved, IReadOnlyList<Violation> Skipped)> AdvanceAsync(
+        IReadOnlyList<WorkItemId> from, OperationId op, CancellationToken ct)
+    {
+        var ledger = new TokenLedger(reader);
+        var replanned = await cascade.PlanAdvancesAsync(ledger, from, op, time.GetUtcNow(), ct);
+        if (replanned is not Outcome<CascadePlan>.Ok { Value: var again })
+        {
+            return ([], ((Outcome<CascadePlan>.Failed)replanned).Violations);
+        }
+
+        var moved = new List<WorkItemId>();
+        foreach (var advance in again.Advances)
+        {
+            if (await OrderedWrites.SaveAsync(writer, ledger, [.. advance.Targets, advance.Parent], ct) is Outcome<IReadOnlyList<WorkItemId>>.Failed failed)
+            {
+                return (moved, failed.Violations);
+            }
+
+            moved.AddRange(advance.Moved.Select(m => m.Id).Append(advance.Parent.Id));
+        }
+
+        return (moved, []);
+    }
+
+    private sealed record Planned(SubmitPlan Plan, CascadePlan Cascade, OperationId Op, bool ItemMoved);
+
+    private async Task<Outcome<Planned>> PlanAsync(
         WorkflowDefinition def, ItemContext ctx, TokenLedger ledger, Actor actor, StageOutput output, string? trigger, DateTimeOffset now, CancellationToken ct)
     {
         var item = ctx.Item;
@@ -128,6 +173,12 @@ public sealed class Submit(
             return Fail(effects);
         }
 
+        var cascaded = await cascade.PlanAsync(ledger, item, from != to, planned, actor.Id, op, now, ct);
+        if (cascaded is not Outcome<CascadePlan>.Ok { Value: var whole })
+        {
+            return Fail(cascaded);
+        }
+
         // Last, so a rejected command leaves nothing behind; the plan is still in memory.
         if (transition.Runs.Count > 0)
         {
@@ -143,8 +194,7 @@ public sealed class Submit(
             }
         }
 
-        IReadOnlyList<WorkItem> moved = from == to ? planned.Moved : [item, .. planned.Moved];
-        return Outcome.Ok<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>((plan with { EffectTargets = planned.Targets }, moved, op));
+        return Outcome.Ok(new Planned(plan with { EffectTargets = whole.Targets }, whole, op, from != to));
     }
 
     // Omitted: the one trigger whose `when` the output meets, else the one forward (non-abandoning) trigger this role
@@ -252,6 +302,6 @@ public sealed class Submit(
         _ => [],
     };
 
-    private static Outcome<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)> Fail<T>(Outcome<T> failed) =>
-        Outcome.Fail<(SubmitPlan, IReadOnlyList<WorkItem>, OperationId)>(((Outcome<T>.Failed)failed).Violations);
+    private static Outcome<Planned> Fail<T>(Outcome<T> failed) =>
+        Outcome.Fail<Planned>(((Outcome<T>.Failed)failed).Violations);
 }

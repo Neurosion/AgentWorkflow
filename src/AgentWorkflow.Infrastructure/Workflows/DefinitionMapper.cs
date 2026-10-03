@@ -25,7 +25,8 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             Name(dto.FindingType),
             dto.Children.SelectMany(r => r.Child.Select(c => new ChildRule(new(r.Parent), new(c)))),
             dto.Rollups.Gates.Select(Gate),
-            dto.Rollups.Advances.Select(a => new AdvanceRule(new(a.Child), Selector(Required(a.States)), new(a.Parent), new(a.Trigger))));
+            dto.Rollups.Advances.Select(a => new AdvanceRule(new(a.Child), Selector(Required(a.States)), new(a.Parent), new(a.Trigger))),
+            dto.Cascade?.MaxSteps is { } steps ? new CascadeSettings(steps) : null);
 
         IReadOnlyList<Violation> all = [.. _violations, .. result is Outcome<WorkflowDefinition>.Failed f ? f.Violations : []];
         return all.Count == 0 ? result : Outcome.Fail<WorkflowDefinition>(all);

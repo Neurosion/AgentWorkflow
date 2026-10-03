@@ -9,6 +9,7 @@ using AgentWorkflow.Application.Ids;
 using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
+using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Transport;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
@@ -42,7 +43,7 @@ public class SubmitTests
         return this;
     }
 
-    private Submit Submitter(string role, string actor, RollupOptions? rollups = null)
+    private Submit Submitter(string role, string actor)
     {
         var ops = Substitute.For<IOperationIdSource>();
         ops.Next().Returns(_ => new OperationId($"op-{++_ops}"));
@@ -51,12 +52,12 @@ public class SubmitTests
             reader, HierarchyOptions.Default, writer,
             new ChildIdReservation(_vault.Allocator(), new IdAllocationOptions { MaxAttempts = 1 }, _time, new Random(1)),
             _runtime, ActorSession(role, actor), _time, ops,
-            new RollupCascade(reader, HierarchyOptions.Default, writer, _runtime, _time, rollups ?? RollupOptions.Default),
+            new CascadePlanner(_runtime, HierarchyOptions.Default),
             new TransitionCommands(_catalog, _runner, new WorktreeLayout("", "task/{id}", "wt/{id}")));
     }
 
-    private Task<Outcome<SubmitView>> Run(string id, string role, string actor, string output = "{}", string? trigger = null, RollupOptions? rollups = null) =>
-        Submitter(role, actor, rollups).RunAsync(id, JsonSerializer.Deserialize<JsonElement>(output), trigger, Ct);
+    private Task<Outcome<SubmitView>> Run(string id, string role, string actor, string output = "{}", string? trigger = null, bool dryRun = false) =>
+        Submitter(role, actor).RunAsync(id, JsonSerializer.Deserialize<JsonElement>(output), trigger, dryRun, Ct);
 
     private async Task<WorkItem> Stored(string id) => (await _vault.Reader().GetAsync(new(id), Ct)).ShouldNotBeNull().Value;
 
@@ -224,7 +225,44 @@ public class SubmitTests
     }
 
     [Fact]
-    public async Task Rollup_step_over_max_cascade_is_skipped_and_reported()
+    public async Task A_cascade_over_the_step_limit_refuses_the_submit_and_writes_nothing()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(EffectLoadingTests.ReReviewAll, "flag-type: flag", "flag-type: flag\ncascade: {max-steps: 1}"));
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
+            .Note("AW-US-1-SR1", "security-review", "passed", Parent(Story));
+
+        var refused = Failed(await Run("AW-US-1-CR1-R1", "dev", "dev-1")).ShouldHaveSingleItem();
+
+        refused.Code.ShouldBe(ViolationCode.CascadeLimit);
+        refused.Message.ShouldContain("AW-US-1-CR1-R1 open>fixed");
+        refused.Message.ShouldContain("AW-US-1-CR1 changes-requested>pending");
+        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldBe("open");
+        (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("changes-requested");
+        (await Stored("AW-US-1-SR1")).State.Value.ShouldBe("passed");
+    }
+
+    [Fact]
+    public async Task An_item_moved_by_an_effect_fires_its_own_effects()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            EffectLoadingTests.ReReviewAll,
+            "      - {from: passed, to: pending, trigger: rereview, roles: effect}",
+            "      - {from: passed, to: pending, trigger: rereview, roles: effect, effects: [{target: parent, set: {priority: 5}}]}"));
+        Note(Story, "story", "in-review")
+            .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
+            .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
+            .Note("AW-US-1-SR1", "security-review", "passed", Parent(Story));
+
+        Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1"));
+
+        (await Stored("AW-US-1-SR1")).State.Value.ShouldBe("pending");
+        (await Stored(Story)).Priority.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task A_dry_run_lists_every_planned_step_and_writes_nothing()
     {
         _runtime = Runtime(EffectLoadingTests.ReReviewAll);
         Note(Story, "story", "in-review")
@@ -232,11 +270,12 @@ public class SubmitTests
             .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
             .Note("AW-US-1-SR1", "security-review", "passed", Parent(Story));
 
-        var view = Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1", rollups: new RollupOptions(1)));
+        var view = Ok(await Run("AW-US-1-CR1-R1", "dev", "dev-1", dryRun: true));
 
-        view.Moved.ShouldBeEmpty();
-        view.Unfired.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.UnfiredRollup.Value);
-        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldBe("fixed");
+        view.DryRun.ShouldBeTrue();
+        view.Steps.Select(s => $"{s.Item} {s.From}>{s.To}").ShouldBe(
+            ["AW-US-1-CR1-R1 open>fixed", "AW-US-1-CR1 changes-requested>pending", "AW-US-1-SR1 passed>pending"], ignoreOrder: true);
+        (await Stored("AW-US-1-CR1-R1")).State.Value.ShouldBe("open");
         (await Stored("AW-US-1-CR1")).State.Value.ShouldBe("changes-requested");
         (await Stored("AW-US-1-SR1")).State.Value.ShouldBe("passed");
     }
@@ -389,9 +428,9 @@ public class SubmitTests
             if (!raced && IsPatchOf(r, Story))
             {
                 raced = true;
-                var reader = _vault.Reader();
-                await new RollupCascade(reader, HierarchyOptions.Default, _vault.Writer(), _runtime, _time, RollupOptions.Default)
-                    .RunAsync(new("AW-US-1-T2"), [await Stored("AW-US-1-T2")], new("op-B"), Ct);
+                var read = (await _vault.Reader().GetAsync(new(Story), Ct)).ShouldNotBeNull();
+                read.Value.ApplyTransition(new("in-review"), WorkflowRoles.Rollup, new(WorkflowRoles.Rollup.Value), _time.GetUtcNow(), new("op-B"));
+                await _vault.Writer().SaveAsync(read.Value, read.Token, Ct);
             }
 
             return null;
@@ -405,9 +444,9 @@ public class SubmitTests
         (await Stored("AW-US-1-T1")).State.Value.ShouldBe("done");
     }
 
-    // Cascade: an advance whose effect would move the submitted item again is skipped and reported.
+    // Cascade: an advance whose effect would move the submitted item again refuses the submit.
     [Fact]
-    public async Task Rollup_whose_effect_revisits_the_submitted_item_is_skipped()
+    public async Task Rollup_whose_effect_revisits_the_submitted_item_refuses_the_submit()
     {
         _runtime = Runtime(WorkflowYaml.Mutate(
             WorkflowYaml.Mutate(
@@ -421,12 +460,11 @@ public class SubmitTests
             .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
             .Note("AW-US-1-T2", "task", "done", Parent(Story));
 
-        var view = Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean));
+        var refused = Failed(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean)).ShouldHaveSingleItem();
 
-        view.Moved.ShouldBeEmpty();
-        var skipped = view.Unfired.ShouldHaveSingleItem();
-        (skipped.Code, skipped.Target).ShouldBe((ViolationCode.UnfiredRollup.Value, "AW-US-1-T1"));
+        (refused.Code, refused.Target).ShouldBe((ViolationCode.CascadeCycle, "AW-US-1-T1"));
         (await Stored(Story)).State.Value.ShouldBe("in-progress");
+        (await Stored("AW-US-1-T1")).State.Value.ShouldBe("in-review");
         (await Stored("AW-US-1-T2")).State.Value.ShouldBe("done");
     }
 

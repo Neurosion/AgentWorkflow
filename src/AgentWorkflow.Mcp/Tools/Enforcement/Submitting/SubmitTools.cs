@@ -16,6 +16,7 @@ public sealed class SubmitTools(Submit submit)
         [Description("Work item id.")] string item,
         [Description("Stage output object, per the stage's output schema; {} when the state has no stage.")] JsonElement output,
         [Description("Trigger to fire; needed only when more than one could apply (see list_permitted_actions).")] string? trigger = null,
+        [Description("Plan only: returns every state change the submit would cascade into and writes nothing.")] bool dryRun = false,
         CancellationToken ct = default) =>
-        ToolResults.From(await submit.RunAsync(item, output, trigger, ct));
+        ToolResults.From(await submit.RunAsync(item, output, trigger, dryRun, ct));
 }

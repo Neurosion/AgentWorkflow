@@ -106,7 +106,6 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:NotesFolder` | `Obsidian__NotesFolder` | Vault-relative; empty = root. |
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
 | `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
-| `Rollups:MaxCascade` | `Rollups__MaxCascade` | Advance cascade bound, default 8. |
 | `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
@@ -168,6 +167,7 @@ Validated at load by the embedded `workflow.schema.json` plus domain invariants 
 id: kanban
 flag-type: flag            # type raise_flag creates
 finding-type: finding      # default child type for child-items reviews
+cascade: {max-steps: 50}   # optional: most state changes one submit may cause (default 50)
 
 types:
   story:
@@ -300,7 +300,9 @@ Submit `output` top-level keys allowed for a stage (`workflow_state` shows them 
   - Value: scalar = literal; object = JsonLogic. Operators: `var`, `if`, `==`, `!=`, `===`, `!==`, `<`, `<=`, `>`, `>=`, `and`, `or` (narrow with `Workflow:ExpressionOperators`).
   - `var` roots: `item`, `target`, `parent`, `children`, `siblings` (each `{id, type, status, assignee, priority, parent}`), `output`. E.g. `{priority: {if: [{"==": [{var: output.outcome}, findings]}, 1, {var: target.priority}]}}`.
   - Literal `status` needs a `roles: effect` transition from every selected state; targets' gates apply; target leases are released.
-  - Effect transitions (`roles: effect`) may not have `effects` or `when`; `ask`/`answer` may not have effects.
+  - Effect transitions (`roles: effect`) may declare `effects` of their own (an item an effect moves fires them) but not `when`; `ask`/`answer` may not have effects.
+  - A submit plans its whole cascade (effects, effects of moved items, parent advances) before writing. Each item may change state once per submit (`cascade-cycle`), and the total is capped by `cascade.max-steps` (`cascade-limit`; the message lists the steps). Either refuses the submit and writes nothing; `record`/`related` writes are not counted, only state changes. `submit(..., dry_run: true)` returns the planned steps and writes nothing.
+  - Writes are still one note at a time, not atomic: if a write fails after the item commits, the rest of the advances stop and `unfired` says why.
 
 - **Leave a record on related items**: an effect may `record` an activity instead of (or with) `set`. Target `related` follows one relation of the firing item (`relation:` required, and only valid with `related`). The record's `ref` is the firing item's id; a re-fire adds nothing while an open record of that kind and ref stands. Written in the same operation as the transition.
 
@@ -375,7 +377,7 @@ Tool errors: `{"violations": [{"code", "message", "target"}]}`.
 | `ambiguous-transition` | Several triggers apply to the output. | Pass `trigger` (see `list_permitted_actions`). |
 | `illegal-transition` / `role-denied` / `guard-failed` / `schema-invalid` / `rollup-blocked` | Move not allowed, wrong role, guard, output invalid, gate unmet. | `workflow_state(item)` → `moves[].requires`/`blockers`. |
 | `legacy-format` | Note has no `type` frontmatter (legacy layout). Read-only until migration (T16). | Don't write it via the server. |
-| `unfired-rollup` (warning) | An advance's condition holds but its trigger didn't fire (crash, race, cascade skipped). | Inspect with `workflow_state(parent)`; submit `unfired` lists skipped steps. |
+| `unfired-rollup` (warning) | An advance's condition holds but its trigger didn't fire (crash, race, a failed write). | Inspect with `workflow_state(parent)`; submit `unfired` lists skipped steps. |
 | `uncommitted-child` (blocking) / `uncommitted-effect` (warning) | Submit wrote children/effect targets, then the item's commit failed. Orphan child can't be claimed. | Retry the submit (new ids); clean up orphans by hand. |
 | `internal-error` | Unexpected exception. | Server stderr. |
 | Hook blocks every edit | No live lease on a file-scoped item, or several (ambiguous), or path out of scope/outside repo. | `claim_next` first; one file-scoped item per actor; check `scope`. |

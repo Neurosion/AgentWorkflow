@@ -30,7 +30,7 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 2. `get_context(item, stage)` → sections the stage may read (`stage` = the item's current state) plus declared parent sections.
 3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
 4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).
-5. `submit(item, output, trigger?)` → `{item, state, created[], moved[], unfired[]}`. Lease released. `unfired` lists skipped rollup steps (informational).
+5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released. `steps` = every state change the submit cascades into. `dry_run: true` returns them and writes nothing. `unfired` lists advances that failed to write after the commit (informational).
 6. Repeat. `no-ready-task` = nothing claimable for this role now.
 
 Rules:
@@ -62,7 +62,7 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 |---|---|---|---|
 | `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
 | `get_context` | `item`, `stage` | `{id, type, stage, sections, parent?: {id, sections}, feedback: [{kind, outcome, by, at, note?, findings: [{title, text}]}]}`; `feedback` = unresolved review findings on the item (activity-records reviews), cleared when your resubmit resolves them | `not-found` (item, or state is no stage of the type) |
-| `submit` | `item`, `output` (object; `{}` if the state has no stage; `resolved: [ref, ...]` where the stage cites each record, see `get_workflow`), `trigger?` | `{item, state, created, moved, unfired}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect` |
+| `submit` | `item`, `output` (object; `{}` if the state has no stage; `resolved: [ref, ...]` where the stage cites each record, see `get_workflow`), `trigger?`, `dry_run?` | `{item, state, created, moved, unfired, steps, dryRun}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect`, `cascade-limit`, `cascade-cycle` |
 | `workflow_state` | `item_id`, `from?`, `to?` (ISO 8601, inclusive) | `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history, pendingDecision}` | `not-found`, `rejected` (bad range) |
 | `workflow_summary` | `from?`, `to?` (ISO 8601, inclusive) | `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `rejected` (bad range) |
 | `list_ready_work` | `role` | `[{item, type, parent, held}]`, in claim order, no lease taken | `role-denied` |

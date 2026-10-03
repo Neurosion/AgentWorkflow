@@ -20,6 +20,8 @@ internal sealed class WorkflowDto
 
     public Dictionary<string, ItemTypeDto> Types { get; init; } = [];
 
+    public CascadeDto? Cascade { get; init; }
+
     public List<ChildRuleDto> Children { get; init; } = [];
 
     public RollupsDto Rollups { get; init; } = new();
@@ -198,6 +200,11 @@ internal sealed class ChildRuleDto
 
     [JsonConverter(typeof(NamesConverter))]
     public IReadOnlyList<string> Child { get; init; } = [];
+}
+
+internal sealed class CascadeDto
+{
+    public int? MaxSteps { get; init; }
 }
 
 internal sealed class RollupsDto

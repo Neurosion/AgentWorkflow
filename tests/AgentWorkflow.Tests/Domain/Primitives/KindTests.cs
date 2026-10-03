@@ -73,6 +73,7 @@ public class KindTests
             "rollup-blocked", "unfired-rollup", "uncommitted-child",
             "legacy-format", "legacy-unparseable", "migration-incomplete",
             "malformed-note", "already-exists", "not-ready", "store-unavailable", "uncommitted-effect", "unknown-assignee", "command-failed",
+            "cascade-limit", "cascade-cycle",
         ]);
     }
 

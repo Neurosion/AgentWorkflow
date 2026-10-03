@@ -62,7 +62,7 @@ public class EffectDefinitionTests
     }
 
     [Fact]
-    public void Effect_transition_declares_no_effects_and_no_when()
+    public void Effect_transition_declares_no_when_but_may_declare_effects()
     {
         var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
         {
@@ -76,7 +76,7 @@ public class EffectDefinitionTests
             ],
         });
 
-        b.BuildFailed().Count(v => v.Target == Reopen.Value).ShouldBe(2);
+        b.BuildFailed().Count(v => v.Target == Reopen.Value).ShouldBe(1);
     }
 
     [Fact]

@@ -77,9 +77,9 @@ samples/                     kanban.basic.workflow.yaml, schemas/, claude-code/
 
 1. Parse output; reject blanks. Load context with a `TokenLedger` (records each read's token).
 2. Reconcile blocking → fail. Choose trigger (explicit, `when` match, single forward move).
-3. `WorkflowPolicy.Evaluate` (role, lease, guards incl. the stage `output-schema`, gates) → `OutputApplier.Apply` (sections, activities, relations, children, review) → transition + lease release → `Effects.PlanAsync` (evaluate every effect, then apply). Any failure → all violations, nothing written.
+3. `WorkflowPolicy.Evaluate` (role, lease, guards incl. the stage `output-schema`, gates) → `OutputApplier.Apply` (sections, activities, relations, children, review) → transition + lease release → `Effects.PlanAsync` (evaluate every effect, then apply) → `CascadePlanner.PlanAsync`: the rest of the cascade in memory (effect-moved items fire their own effects; each parent whose advance now holds advances as `rollup`, with its effects), over one instance per item (`TokenLedger`). Each item changes state at most once (`cascade-cycle`); total steps ≤ the workflow's `cascade.max-steps` (`cascade-limit`). Any failure → all violations, nothing written. `dry_run` stops here and returns the steps.
 4. Write order: reserve child ids on the item (parent token t0 → t1) → create new children → updated children + effect targets (`OrderedWrites`: children, siblings, parent) → **item last** (commit marker; `status` is its last PATCH).
-5. `RollupCascade`: re-read parents of moved items; fire advances as `rollup` (with their effects), bounded by `Rollups:MaxCascade` and one move per item per operation. Failures don't fail the submit; they come back in `unfired` and as `unfired-rollup` on read.
+5. Advances: `CascadePlanner.PlanAdvancesAsync` re-reads the moved items' parents (so the later of two racing sibling commits sees both) and `Submit` saves each advance in order, targets before the parent. Not atomic: a failed write stops the remaining advances and comes back in `unfired`, and as `unfired-rollup` on read; the submit stays committed.
 6. Partial failure: commit failed → `uncommitted-child` / `uncommitted-effect` naming what was written; reconcile marks orphans via the operation id (`origin.op`) the item never recorded.
 
 ```mermaid
@@ -99,8 +99,9 @@ sequenceDiagram
     Writer->>Store: create new children
     Writer->>Store: write updated children + effect targets
     Writer->>Store: write item last (commit marker)
-    UC->>Policy: RollupCascade (re-read parents, fire advances)
-    Policy-->>UC: unfired[] on any skipped advance
+    UC->>Policy: CascadePlanner (re-read parents, plan advances)
+    UC->>Writer: write each advance in order
+    Writer-->>UC: unfired[] on a failed write
 ```
 
 **Note creation** (`ObsidianClient`): POST whole note to `_agentworkflow/tmp/<utc-ticks>-<guid>.md` → MOVE (no overwrite) to `<NotesFolder>/<id>.md` (409 = exists) → nonce re-read. `TempNoteSweeper` deletes stale temp notes (`TempNoteMaxAge`, ≤ `TempSweepMaxDeletes` per interval), `DELETE ?permanent=true`.

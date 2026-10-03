@@ -13,7 +13,8 @@ public sealed class WorkflowDefinition
         ItemTypeName flagType,
         ItemTypeName? findingType,
         IReadOnlyList<GateRule> gates,
-        IReadOnlyList<AdvanceRule> advances)
+        IReadOnlyList<AdvanceRule> advances,
+        CascadeSettings cascade)
     {
         Id = id;
         _scope = scope;
@@ -21,6 +22,7 @@ public sealed class WorkflowDefinition
         FindingType = findingType;
         Gates = gates;
         Advances = advances;
+        Cascade = cascade;
     }
 
     public WorkflowId Id { get; }
@@ -42,6 +44,8 @@ public sealed class WorkflowDefinition
 
     public IReadOnlyList<AdvanceRule> Advances { get; }
 
+    public CascadeSettings Cascade { get; }
+
     public static Outcome<WorkflowDefinition> Create(
         WorkflowId id,
         IEnumerable<ItemTypeDefinition> types,
@@ -49,7 +53,8 @@ public sealed class WorkflowDefinition
         ItemTypeName? findingType,
         IEnumerable<ChildRule> children,
         IEnumerable<GateRule> gates,
-        IEnumerable<AdvanceRule> advances)
+        IEnumerable<AdvanceRule> advances,
+        CascadeSettings? cascade = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         var typeList = types.ToList().AsReadOnly();
@@ -66,7 +71,7 @@ public sealed class WorkflowDefinition
 
         var loaded = typeList.Select(t => Load(t, findingType)).ToList().AsReadOnly();
         return Outcome.Ok(new WorkflowDefinition(
-            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList));
+            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList, cascade ?? CascadeSettings.Default));
     }
 
     public Outcome<ItemTypeDefinition> TypeOf(ItemTypeName? type) =>

@@ -227,29 +227,3 @@ public class EffectPlannerTests
         public Outcome<JsonNode?> Evaluate(JsonObject data) => Outcome.Ok(eval(data));
     }
 }
-
-public class CascadeGuardTests
-{
-    private static readonly WorkItemId Submitted = new("S-1");
-
-    [Fact]
-    public void Item_already_moved_in_the_operation_is_skipped()
-    {
-        var guard = new CascadeGuard(new RollupOptions(8), Submitted);
-
-        guard.Admit([Submitted]).ShouldNotBeNull().Code.ShouldBe(ViolationCode.UnfiredRollup);
-    }
-
-    [Fact]
-    public void Writes_past_the_cap_are_skipped()
-    {
-        var guard = new CascadeGuard(new RollupOptions(2), Submitted);
-
-        guard.Admit([new WorkItemId("P-1"), new WorkItemId("P-2")]).ShouldBeNull();
-        guard.Admit([new WorkItemId("P-3")]).ShouldNotBeNull().Code.ShouldBe(ViolationCode.UnfiredRollup);
-    }
-
-    [Fact]
-    public void Cap_must_be_positive() =>
-        Should.Throw<ArgumentOutOfRangeException>(() => new RollupOptions(0));
-}
