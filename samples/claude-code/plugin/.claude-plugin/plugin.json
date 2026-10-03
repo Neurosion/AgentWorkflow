@@ -1,7 +1,6 @@
 {
   "name": "agentworkflow",
   "displayName": "AgentWorkflow",
-  "version": "0.1.0-beta",
   "description": "MCP server + setup skill for the AgentWorkflow kanban workflow server (Obsidian-backed).",
   "author": { "name": "James Winter" }
 }

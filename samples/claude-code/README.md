@@ -50,7 +50,7 @@ That runs the `setup-agentworkflow` skill. It will:
 | 🔍 Discover | Finds your Obsidian API key + cert thumbprint on its own, if it can |
 | 🙋 Ask | Only asks you for what it *couldn't* find (vault location, workflow file, role, actor) |
 | 🔐 Write | Saves connection settings to `.env` — never printed in chat, never written anywhere else |
-| 🔑 Mint | Runs `dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role <role> --actor <actor>` and gives you the token |
+| 🔑 Mint | Runs `dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow default --role <role> --actor <actor>` and gives you the token |
 | 📊 Confirm | Shows you the live workflow diagram so you can check it's the right one before finishing |
 
 The server is one process serving whatever persona's token accompanies
@@ -86,7 +86,7 @@ can do.
    with the call.
 4. Mint one token per persona you'll use in this session:
    ```sh
-   dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role dev --actor dev-1
+   dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow default --role dev --actor dev-1
    ```
    Tell the agent (its own instructions, not this repo's) to send that
    token as the `token` argument on every AgentWorkflow tool call.

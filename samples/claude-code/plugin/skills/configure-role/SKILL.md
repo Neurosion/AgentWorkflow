@@ -14,7 +14,7 @@ description: Guided setup of role-level access to an AgentWorkflow MCP server
 
 To mint a token:
 ```sh
-dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow <workflow-id> --role <role> --actor <actor>
+dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow <workflow-id> --role <role> --actor <actor>
 ```
 
 Where:

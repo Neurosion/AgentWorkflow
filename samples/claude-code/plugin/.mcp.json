@@ -3,7 +3,7 @@
     "workflow": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes"],
+      "args": ["dnx", "AgentWorkflow.Mcp", "--prerelease", "--yes"],
       "env": {
         "Obsidian__BaseAddress": "${OBSIDIAN_BASE_ADDRESS}",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",

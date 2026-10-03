@@ -13,7 +13,7 @@ rulebook allows it.
 ## The board
 
 A kanban board. Cards move through columns as work finishes. A card is a
-piece of work — story, task, code review. A column is a stage — not started,
+piece of work — story, task, code review. A column is a state — not started,
 being built, under review, done.
 
 Cards are notes in Obsidian, plain text, readable by anyone. The rulebook is
@@ -64,8 +64,9 @@ stateDiagram-v2
 
 - **Reviewer finds a problem** — card goes back a column, problem recorded
   as its own card, fixed and closed before the story finishes.
-- **Agent needs a human call** — parks the card with a question; human
-  answers, work resumes.
+- **Agent needs a human call** — the agent files the question as a decision
+  card and the asking card waits; a human answers the decision card and the
+  asking card resumes where it was.
 - **Something's off but not blocking** — agent raises a flag, visible to
   humans, work continues.
 
@@ -74,7 +75,7 @@ flowchart LR
     A[Agent tries a move] --> B{Rulebook checks it}
     B -->|allowed| C[Card moves, work continues]
     B -->|missing output| D[Refused, agent told why]
-    B -->|needs a human call| E[Card parked with a question]
+    B -->|needs a human call| E[Card waits on a decision card]
     B -->|reviewer found a problem| F[Card goes back a column\n+ finding recorded]
     B -->|not blocking| G[Flag raised, work continues]
 ```
@@ -83,7 +84,7 @@ flowchart LR
 
 - Read any card as a note in Obsidian.
 - Check the whole board, or one card's full state and history, on demand.
-- Approve final done, answer parked questions, resolve flags, cancel or
+- Approve final done, answer decision cards, resolve flags, cancel or
   reassign by hand. Everything else runs through agents and the rulebook.
 
 ## Where to go next

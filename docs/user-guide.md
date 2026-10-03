@@ -135,7 +135,7 @@ There is no `open_worktree` tool. A worktree is opened by a catalog command a wo
 Identity is no longer a process-startup concern: one server process serves whichever persona's token accompanies each call. Mint one token per persona:
 
 ```sh
-dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow default --role dev --actor dev-1
+dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow default --role dev --actor dev-1
 ```
 
 Prints an HMAC-signed token (same secret as `Session:TokenSecret`) to stdout. The token carries `workflowId`/`role`/`actor` as claims; the server verifies it server-side, so it's unforgeable — but it rides as a normal, visible tool-call argument (`token`), not a hidden channel, since no MCP client (including Claude Code's) lets an agent attach custom per-call metadata. **The agent must be told, in its own instructions, to pass its token as the `token` argument on every call** (see [agent-instructions.md](agent-instructions.md)); nothing forwards it automatically, and nothing server-side stops an agent from using the wrong persona's token if its instructions don't tell it not to (the persona-file-read guard that would close that gap isn't built yet).
@@ -156,7 +156,7 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
     "workflow": {
       "type": "stdio",
       "command": "dotnet",
-      "args": ["dnx", "AgentWorkflow.Mcp@0.1.0-beta", "--yes"],
+      "args": ["dnx", "AgentWorkflow.Mcp", "--prerelease", "--yes"],
       "env": {
         "Obsidian__BaseAddress": "https://127.0.0.1:27124/",
         "Obsidian__ApiKey": "${OBSIDIAN_TOKEN}",
@@ -171,7 +171,7 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 ```
 
 - One process now serves every persona in the session; mint a token per persona (above) and give each agent its own.
-- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp --prerelease --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
 - Paste [agent-instructions.md](agent-instructions.md)'s short block (including the `token` argument instruction) into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 

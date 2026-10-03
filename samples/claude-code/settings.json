@@ -12,7 +12,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "Obsidian__BaseAddress=\"$OBSIDIAN_BASE_ADDRESS\" Obsidian__ApiKey=\"$OBSIDIAN_TOKEN\" Obsidian__CertificateThumbprint=\"$OBSIDIAN_CERT_THUMBPRINT\" Obsidian__NotesFolder=\"$OBSIDIAN_NOTES_FOLDER\" Workflows__default__Path=\"$WORKFLOW_PATH\" dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- hook pre-tool-use --role \"$AGENT_ROLE\" --actor \"$AGENT_ACTOR\"",
+            "command": "Obsidian__BaseAddress=\"$OBSIDIAN_BASE_ADDRESS\" Obsidian__ApiKey=\"$OBSIDIAN_TOKEN\" Obsidian__CertificateThumbprint=\"$OBSIDIAN_CERT_THUMBPRINT\" Obsidian__NotesFolder=\"$OBSIDIAN_NOTES_FOLDER\" Workflows__default__Path=\"$WORKFLOW_PATH\" dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- hook pre-tool-use --role \"$AGENT_ROLE\" --actor \"$AGENT_ACTOR\"",
             "timeout": 30
           }
         ]

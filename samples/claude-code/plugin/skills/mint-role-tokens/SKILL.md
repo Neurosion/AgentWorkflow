@@ -6,7 +6,7 @@ description: For an orchestrator spawning role subagents - mint one AgentWorkflo
 1. List the roles to run (`get_roles`, or the ones the plan needs).
 2. Mint them in one call; the output is a JSON object `role -> token`:
    ```sh
-   dotnet dnx AgentWorkflow.Mcp@0.1.0-beta --yes -- mint-token --workflow <workflow-id> --roles dev,qa,code-reviewer --actor <run-id>
+   dotnet dnx AgentWorkflow.Mcp --prerelease --yes -- mint-token --workflow <workflow-id> --roles dev,qa,code-reviewer --actor <run-id>
    ```
    Each token's actor is `<run-id>-<role>`, so leases never collide across roles.
 3. Spawn each subagent with its own token in its prompt, with the instruction to pass it as `token` on every AgentWorkflow call. Never put another role's token, or `SESSION_TOKEN_SECRET`, in a subagent prompt.
