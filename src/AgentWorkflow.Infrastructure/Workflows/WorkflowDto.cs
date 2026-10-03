@@ -81,6 +81,24 @@ internal sealed class TransitionDto
     public List<RunDto> After { get; init; } = [];
 
     public bool KeepLease { get; init; }
+
+    // Set by TreeCompiler: the transition already carries its own output, lease and context, so the mapper skips the stage lookup.
+    public bool Compiled { get; init; }
+
+    // YAML path of the tree action this came from, for load errors.
+    public string? Path { get; init; }
+
+    public bool Claim { get; init; }
+
+    public string? Lease { get; init; }
+
+    public ContextDto? Context { get; init; }
+
+    public OutputDto? Output { get; init; }
+
+    public string? OutputSchema { get; init; }
+
+    public ReviewDto? Review { get; init; }
 }
 
 internal sealed class RunDto

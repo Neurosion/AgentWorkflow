@@ -21,14 +21,16 @@ internal static class StageSchemas
         foreach (var (typeName, type) in dto.Types)
         {
             var stages = YamlPath.Key(YamlPath.Key("types", typeName), "stages");
-            for (var i = 0; i < type.Stages.Count; i++)
+            var references = type.Stages
+                .Select((s, i) => (s.OutputSchema, Path: YamlPath.Key(YamlPath.Index(stages, i), "output-schema")))
+                .Concat(type.Transitions.Where(t => t.Compiled).Select(t => (t.OutputSchema, Path: YamlPath.Key(t.Path ?? "", "output"))));
+            foreach (var (schemaReference, path) in references)
             {
-                if (type.Stages[i].OutputSchema is not { } reference)
+                if (schemaReference is not { } reference)
                 {
                     continue;
                 }
 
-                var path = YamlPath.Key(YamlPath.Index(stages, i), "output-schema");
                 var file = Path.GetFullPath(Path.Combine(root, reference));
                 if (Path.IsPathRooted(reference) || !file.StartsWith(root, StringComparison.Ordinal))
                 {

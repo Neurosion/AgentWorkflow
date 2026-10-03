@@ -28,7 +28,7 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
             return Outcome.Fail<ContextView>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        if (type.ClaimAt(state) is not { Context: var context })
+        if ((type.ClaimAt(state) ?? type.ClaimInto(state)) is not { Context: var context })
         {
             return Outcome.Fail<ContextView>(new Violation(
                 ViolationCode.NotFound, $"'{state}' is not a stage of type '{type.Name}'.", state.Value));

@@ -60,16 +60,34 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
     private IEnumerable<TransitionDefinition> Transitions(
         TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages, IReadOnlyList<StateDefinition> states)
     {
+        path = dto.Path ?? path;
         var declared = dto.Guards.Select((g, j) => Guard(g, YamlPath.Index(YamlPath.Key(path, "guards"), j))).ToList();
         TransitionTarget target = dto.ReturnToOrigin ? TransitionTarget.ReturnToOrigin.Instance : new TransitionTarget.State(new(Required(dto.To)));
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
         var effects = dto.Effects.Select((e, j) => Effect(e, YamlPath.Index(YamlPath.Key(path, "effects"), j))).ToList();
-        var runs = dto.Run.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "run"), j))).ToList();
+        var runs = dto.Run.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, dto.Compiled ? "before" : "run"), j))).ToList();
         var after = dto.After.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "after"), j))).ToList();
         if (after.Any(r => r.Records is not null))
         {
             _violations.Add(tree.At(YamlPath.Key(path, "after"), ViolationCode.CommandFailed, "An 'after' command runs once the transition is committed, so it may not record an activity."));
+        }
+
+        if (dto.Compiled)
+        {
+            var checks = dto.OutputSchema is { } schema ? [.. declared, new GuardRef(OutputSchemaGuard.GuardName, [schema])] : declared;
+            return dto.From.Select(from => new TransitionDefinition(new(from), target, new(dto.Trigger), roles, when, checks)
+            {
+                Effects = effects,
+                Runs = runs,
+                After = after,
+                KeepLease = dto.KeepLease,
+                Output = dto.Output is { } output ? Output(output) : OutputMap.Empty,
+                OutputSchema = dto.OutputSchema is { } s ? new SchemaRef(s) : null,
+                Review = dto.Review is { } review ? Review(review) : null,
+                Lease = dto.Claim ? new LeaseSpec(Lease(dto.Lease, YamlPath.Key(path, "lease"))) : null,
+                Context = dto.Context is { } context ? new ContextSpec([.. context.Sections.Select(x => new SectionName(x))], [.. context.Parent.Select(x => new SectionName(x))]) : null,
+            });
         }
 
         var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
@@ -165,13 +183,19 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             [.. dto.ParentProjection.Select(s => new SectionName(s))],
             [.. dto.ParentStates.Select(s => new StateName(s))],
             dto.OutputSchema is { } schema ? new SchemaRef(schema) : null,
-            new(
-                dto.Output.Sections.ToDictionary(p => p.Key, p => new SectionName(p.Value)),
-                [.. dto.Output.Activities.Select(a => new ActivityKind(a))],
-                [.. dto.Output.Resolves.Select(a => new ResolveRule(new ActivityKind(a.Kind), a.Cite == "each"))],
-                [.. dto.Output.Relations.Select(r => new RelationKind(r))],
-                [.. dto.Output.Children.Select(c => new ItemTypeName(c))]),
-            dto.Review is { } review ? new ReviewSettings(Feedback(review.Feedback), Name(review.ActivityKind, v => new ActivityKind(v))) : null);
+            Output(dto.Output),
+            dto.Review is { } review ? Review(review) : null);
+
+    private static OutputMap Output(OutputDto dto) =>
+        new(
+            dto.Sections.ToDictionary(p => p.Key, p => new SectionName(p.Value)),
+            [.. dto.Activities.Select(a => new ActivityKind(a))],
+            [.. dto.Resolves.Select(a => new ResolveRule(new ActivityKind(a.Kind), a.Cite == "each"))],
+            [.. dto.Relations.Select(r => new RelationKind(r))],
+            [.. dto.Children.Select(c => new ItemTypeName(c))]);
+
+    private static ReviewSettings Review(ReviewDto dto) =>
+        new(Feedback(dto.Feedback), Name(dto.ActivityKind, v => new ActivityKind(v)));
 
     // Bare child-items stays null: the Domain resolves it to the definition's finding type.
     private static FeedbackMode? Feedback(FeedbackDto? dto) => dto switch

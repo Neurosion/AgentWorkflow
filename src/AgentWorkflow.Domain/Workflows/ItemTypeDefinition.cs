@@ -27,6 +27,10 @@ public sealed record ItemTypeDefinition(
 
     public TransitionDefinition? ClaimAt(StateName state) => Claims.FirstOrDefault(t => t.From == state);
 
+    // The claim that lands an item in this state; its context is what the holder reads there.
+    public TransitionDefinition? ClaimInto(StateName state) =>
+        Claims.FirstOrDefault(t => t.Target is TransitionTarget.State { Name: var name } && name == state);
+
     // A lease is required to act in a state some claim enters.
     public bool IsClaimed(StateName state) => Claims.Any(t => t.Target is TransitionTarget.State { Name: var name } && name == state);
 

@@ -33,7 +33,7 @@ public sealed class ClaimNext(IWorkItemReader reader, Submit submit, IWorkflowRu
         var reasons = new List<Violation>();
         foreach (var candidate in await CandidateScan.OrderAsync(candidates, reader, actor, ct))
         {
-            switch (await submit.RunAsync(candidate.Item.Id.Value, NoOutput, WorkflowTriggers.Claim.Value, false, ct))
+            switch (await submit.RunAsync(candidate.Item.Id.Value, NoOutput, candidate.Claim.Trigger.Value, false, ct))
             {
                 case Outcome<SubmitView>.Ok { Value: var claimed }:
                     return Outcome.Ok(new ClaimView(

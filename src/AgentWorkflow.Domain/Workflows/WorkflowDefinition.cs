@@ -96,9 +96,15 @@ public sealed class WorkflowDefinition
         return type with
         {
             Stages = stages,
-            Transitions = [.. transitions.Select(t => WithOutput(t, stages)), .. stages.Select(SynthesizeClaim)],
+            Transitions = [.. transitions.Select(t => WithFeedback(WithOutput(t, stages), findingType)), .. stages.Select(SynthesizeClaim)],
         };
     }
+
+    // A review declared without a feedback mode files findings as the definition's finding type.
+    private static TransitionDefinition WithFeedback(TransitionDefinition transition, ItemTypeName? findingType) =>
+        transition.Review is { Feedback: null } review
+            ? transition with { Review = review with { Feedback = new FeedbackMode.ChildItems(findingType!) } }
+            : transition;
 
     // The stage owns its state's output for the role it belongs to; every other action out of the state takes none.
     private static TransitionDefinition WithOutput(TransitionDefinition transition, IReadOnlyList<StageDefinition> stages) =>
