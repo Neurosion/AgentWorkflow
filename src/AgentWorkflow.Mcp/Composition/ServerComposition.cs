@@ -22,7 +22,6 @@ using AgentWorkflow.Mcp.Tools.Enforcement.Submitting;
 using AgentWorkflow.Mcp.Tools.Reading;
 using AgentWorkflow.Mcp.Tools.Reporting;
 using AgentWorkflow.Mcp.Tools.Scoping;
-using AgentWorkflow.Mcp.Tools.Worktrees;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -108,7 +107,6 @@ public static class ServerComposition
             .WithTools<SubmitTools>()
             .WithTools<AssignTools>()
             .WithTools<FileScopeTools>()
-            .WithTools<WorktreeTools>()
             .WithRequestFilters(filters => filters
                 .AddListToolsFilter(TokenFilters.DeclareToken)
                 // Contained wraps everything after it, including a bad-token throw from DecodeForCall, into the same internal-error Violation as a tool failure.

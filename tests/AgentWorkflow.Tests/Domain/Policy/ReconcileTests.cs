@@ -9,8 +9,6 @@ namespace AgentWorkflow.Tests.Domain.Policy;
 public class ReconcileTests
 {
     private static readonly TransitionRecord[] ToInProgress = [Moved(Backlog, Architected), Moved(Architected, InProgress)];
-    private static readonly Decision Pending = new("Which?", ["a"], DevActor.Id, Now);
-    private static readonly Decision Answered = Pending with { Answer = "a", AnsweredBy = HumanActor.Id, AnsweredAt = Now };
 
     private readonly WorkflowPolicy _policy = new(new TestGuards());
 
@@ -132,8 +130,7 @@ public class ReconcileTests
     {
         var report = Reconcile(Item(
             InProgress,
-            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InProgress)],
-            decisions: [Answered]));
+            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InProgress)]));
 
         report.Blocking.ShouldBeEmpty();
     }
@@ -143,8 +140,7 @@ public class ReconcileTests
     {
         var report = Reconcile(Item(
             InReview,
-            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InReview)],
-            decisions: [Answered]));
+            transitions: [.. ToInProgress, Moved(InProgress, Parked), Moved(Parked, InReview)]));
 
         Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
     }
@@ -164,34 +160,6 @@ public class ReconcileTests
         var report = Reconcile(Item(Backlog, type: FlagType));
 
         Pairs(report.Blocking).ShouldBe([(ViolationCode.UndeclaredState, "AGENTWF-US-001")]);
-    }
-
-    [Fact]
-    public void Pending_decision_on_stageless_type_blocks()
-    {
-        var report = Reconcile(Item(Open, decisions: [Pending], type: FlagType));
-
-        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
-    }
-
-    // TP-43
-    public static TheoryData<string, Decision[]> DecisionMismatches() => new()
-    {
-        { "awaiting-human", [Answered] },
-        { "awaiting-human", [] },
-        { "in-progress", [Pending] },
-    };
-
-    [Theory]
-    [MemberData(nameof(DecisionMismatches))]
-    public void Park_and_decisions_must_agree(string state, Decision[] decisions)
-    {
-        var stateName = new StateName(state);
-        var history = stateName == Parked ? [.. ToInProgress, Moved(InProgress, Parked)] : ToInProgress;
-
-        var report = Reconcile(Item(stateName, transitions: history, decisions: decisions));
-
-        Pairs(report.Blocking).ShouldBe([(ViolationCode.UnreachableState, "AGENTWF-US-001")]);
     }
 
     // TP-43

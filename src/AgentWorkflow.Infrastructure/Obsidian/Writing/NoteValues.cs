@@ -43,15 +43,6 @@ internal static class NoteValues
         (K.Op, t.Op?.Value),
         (K.Cause, t.Cause?.Value)))]);
 
-    public static JsonNode Decisions(IEnumerable<Decision> decisions) => new JsonArray([.. decisions.Select(d => Entry(
-        (K.Question, d.Question),
-        (K.Options, Strings(d.Options)),
-        (K.AskedBy, d.AskedBy.Value),
-        (K.AskedAt, Time(d.AskedAt)),
-        (K.Answer, d.Answer),
-        (K.AnsweredBy, d.AnsweredBy?.Value),
-        (K.AnsweredAt, d.AnsweredAt is { } answered ? Time(answered) : null)))]);
-
     // UTC with only the fraction it needs: reads back to an equal DateTimeOffset.
     private static string Time(DateTimeOffset at) => at.UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.FFFFFFFZ", CultureInfo.InvariantCulture);
 

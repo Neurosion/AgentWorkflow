@@ -1,5 +1,4 @@
 using AgentWorkflow.Application.Worktrees;
-using AgentWorkflow.Infrastructure.Worktrees;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
@@ -24,15 +23,13 @@ internal static class WorktreeComposition
         services.AddOptions<WorktreeOptions>().Bind(config.GetSection(Section))
             .Validate(o => o.BranchPattern.Contains(WorktreeLayout.IdToken, StringComparison.Ordinal)
                 && o.PathPattern.Contains(WorktreeLayout.IdToken, StringComparison.Ordinal), $"{Section} patterns must contain {WorktreeLayout.IdToken}.");
-        services.AddSingleton<IWorktreeGateway, GitWorktreeGateway>();
 
-        // A server with no Worktree:RepoRoot still starts; open_worktree then fails and {worktree} has no value.
+        // A server with no Worktree:RepoRoot still starts; {worktree} then has no value.
         services.AddScoped(sp =>
         {
             var o = sp.GetRequiredService<IOptions<WorktreeOptions>>().Value;
             return new WorktreeLayout(o.RepoRoot, o.BranchPattern, o.PathPattern);
         });
-        services.AddScoped<OpenWorktree>();
         return services;
     }
 }

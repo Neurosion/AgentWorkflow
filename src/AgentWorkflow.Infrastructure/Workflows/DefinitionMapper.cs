@@ -35,10 +35,9 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
     private ItemTypeDefinition Type(string name, ItemTypeDto dto)
     {
         var path = YamlPath.Key("types", name);
-        var stages = dto.Stages.Select((s, i) => Stage(s, YamlPath.Index(YamlPath.Key(path, "stages"), i))).ToList();
         var states = dto.States.Select(State).ToList();
         var transitions = dto.Transitions
-            .SelectMany((t, i) => Transitions(t, YamlPath.Index(YamlPath.Key(path, "transitions"), i), stages, states))
+            .SelectMany((t, i) => Transitions(t, YamlPath.Index(YamlPath.Key(path, "transitions"), i)))
             .ToList();
         return new(
             new(name),
@@ -46,7 +45,6 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             new(Required(dto.Initial)),
             states,
             transitions,
-            stages,
             [.. dto.Derived.Select(Derived)],
             dto.FileScope);
     }
@@ -54,11 +52,8 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
     private static StateDefinition State(StateDto dto) =>
         new(new(dto.Name), dto.Kind is { } kind ? ClosedValues<StateKind>.Parse(kind) : StateKind.Normal, dto.SatisfiesDependencies, dto.SatisfiesSiblings);
 
-    // One transition per `from`. The stage schema checks the stage role's submit only, so the other roles'
-    // share (obsolete, cancel, a human confirm) is split off without it. Abandoning the item (a terminal target
-    // that satisfies no dependency) produces no stage output, so it carries no schema guard for any role.
-    private IEnumerable<TransitionDefinition> Transitions(
-        TransitionDto dto, string path, IReadOnlyList<StageDefinition> stages, IReadOnlyList<StateDefinition> states)
+    // One transition per `from`.
+    private IEnumerable<TransitionDefinition> Transitions(TransitionDto dto, string path)
     {
         path = dto.Path ?? path;
         var declared = dto.Guards.Select((g, j) => Guard(g, YamlPath.Index(YamlPath.Key(path, "guards"), j))).ToList();
@@ -66,55 +61,31 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
         var when = dto.When?.Single() is { } w ? new OutputMatch(w.Key, Text(w.Value)) : null;
         var roles = dto.Roles.Select(r => new RoleName(r)).ToList();
         var effects = dto.Effects.Select((e, j) => Effect(e, YamlPath.Index(YamlPath.Key(path, "effects"), j))).ToList();
-        var runs = dto.Run.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, dto.Compiled ? "before" : "run"), j))).ToList();
+        var before = dto.Before.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "before"), j))).ToList();
         var after = dto.After.Select((r, j) => Run(r, YamlPath.Index(YamlPath.Key(path, "after"), j))).ToList();
         if (after.Any(r => r.Records is not null))
         {
             _violations.Add(tree.At(YamlPath.Key(path, "after"), ViolationCode.CommandFailed, "An 'after' command runs once the transition is committed, so it may not record an activity."));
         }
 
-        if (dto.Compiled)
+        // A declared output-schema guard is the same check; don't double it.
+        var checks = dto.OutputSchema is { } schema && !declared.Any(g => g.Name == OutputSchemaGuard.GuardName)
+            ? [.. declared, new GuardRef(OutputSchemaGuard.GuardName, [schema])]
+            : declared;
+        return dto.From.Select(from => new TransitionDefinition(new(from), target, new(dto.Trigger), roles, when, checks)
         {
-            var checks = dto.OutputSchema is { } schema && !declared.Any(g => g.Name == OutputSchemaGuard.GuardName)
-                ? [.. declared, new GuardRef(OutputSchemaGuard.GuardName, [schema])]
-                : declared;
-            return dto.From.Select(from => new TransitionDefinition(new(from), target, new(dto.Trigger), roles, when, checks)
-            {
-                Effects = effects,
-                Runs = runs,
-                After = after,
-                KeepLease = dto.KeepLease,
-                OnExpiry = dto.OnExpiry,
-                Output = dto.Output is { } output ? Output(output) : OutputMap.Empty,
-                OutputSchema = dto.OutputSchema is { } s ? new SchemaRef(s) : null,
-                Review = dto.Review is { } review ? Review(review) : null,
-                Lease = dto.Claim ? new LeaseSpec(Lease(dto.Lease, YamlPath.Key(path, "lease"))) : null,
-                Context = dto.Context is { } context ? new ContextSpec([.. context.Sections.Select(x => new SectionName(x))], [.. context.Parent.Select(x => new SectionName(x))]) : null,
-            });
-        }
-
-        var asDeclared = declared.Any(g => g.Name == OutputSchemaGuard.GuardName) || Abandons(target, states);
-        return dto.From.SelectMany<string, TransitionDefinition>(from =>
-        {
-            var state = new StateName(from);
-            TransitionDefinition For(IReadOnlyList<RoleName> by, IReadOnlyList<GuardRef> checks) =>
-                new(state, target, new(dto.Trigger), by, when, checks) { Effects = effects, Runs = runs, After = after, KeepLease = dto.KeepLease };
-
-            if (asDeclared || stages.FirstOrDefault(s => s.State == state) is not { OutputSchema: { } schema, Role: var owner } || !roles.Contains(owner))
-            {
-                return [For(roles, declared)];
-            }
-
-            var owned = For([owner], [.. declared, new(OutputSchemaGuard.GuardName, [schema.Value])]);
-            var others = roles.Where(r => r != owner).ToList();
-            return others.Count == 0 ? [owned] : [owned, For(others, declared)];
+            Effects = effects,
+            Runs = before,
+            After = after,
+            KeepLease = dto.KeepLease,
+            OnExpiry = dto.OnExpiry,
+            Output = dto.Output is { } output ? Output(output) : OutputMap.Empty,
+            OutputSchema = dto.OutputSchema is { } s ? new SchemaRef(s) : null,
+            Review = dto.Review is { } review ? Review(review) : null,
+            Lease = dto.Claim ? new LeaseSpec(Lease(dto.Lease, YamlPath.Key(path, "lease"))) : null,
+            Context = dto.Context is { } context ? new ContextSpec([.. context.Sections.Select(x => new SectionName(x))], [.. context.Parent.Select(x => new SectionName(x))]) : null,
         });
     }
-
-    private static bool Abandons(TransitionTarget target, IReadOnlyList<StateDefinition> states) =>
-        target is TransitionTarget.State { Name: var name }
-        && states.FirstOrDefault(s => s.Name == name) is { Kind: var kind, SatisfiesDependencies: false }
-        && kind == StateKind.Terminal;
 
     // A workflow may only name commands the server config declares, and must supply their required inputs and no others.
     private RunRef Run(RunDto dto, string path)
@@ -176,18 +147,6 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
 
         return guard;
     }
-
-    private StageDefinition Stage(StageDto dto, string path) =>
-        new(
-            new(dto.State),
-            new(dto.Role),
-            Lease(dto.Lease, YamlPath.Key(path, "lease")),
-            [.. dto.Projection.Select(s => new SectionName(s))],
-            [.. dto.ParentProjection.Select(s => new SectionName(s))],
-            [.. dto.ParentStates.Select(s => new StateName(s))],
-            dto.OutputSchema is { } schema ? new SchemaRef(schema) : null,
-            Output(dto.Output),
-            dto.Review is { } review ? Review(review) : null);
 
     private static OutputMap Output(OutputDto dto) =>
         new(

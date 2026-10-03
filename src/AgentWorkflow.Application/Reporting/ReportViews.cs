@@ -25,8 +25,7 @@ public sealed record ItemStateView(
     IReadOnlyList<MoveView> Moves,
     IReadOnlyList<ViolationView>? ClaimBlockers,
     IReadOnlyList<ChildView> Children,
-    IReadOnlyList<HistoryView> History,
-    DecisionView? PendingDecision);
+    IReadOnlyList<HistoryView> History);
 
 public sealed record TypeCountsView(string Type, IReadOnlyDictionary<string, int> States);
 

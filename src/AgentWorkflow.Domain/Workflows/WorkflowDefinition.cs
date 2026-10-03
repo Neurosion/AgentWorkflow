@@ -30,12 +30,12 @@ public sealed class WorkflowDefinition
 
     public IReadOnlyList<ItemTypeDefinition> Types => _scope.Types;
 
-    // An agent is any role that owns a stage, in any type; every other role is human.
+    // An agent is any role that holds a claim, in any type; every other role is human.
     public IReadOnlySet<RoleName> AgentRoles => field ??= Types.SelectMany(t => t.Claims).SelectMany(c => c.Roles).ToHashSet();
 
     public ItemTypeName FlagType { get; }
 
-    // Default feedback type for review stages without an explicit mode.
+    // Default feedback type for reviews without an explicit mode.
     public ItemTypeName? FindingType { get; }
 
     // `*` parents already expanded.
@@ -83,45 +83,12 @@ public sealed class WorkflowDefinition
 
     public bool IsAllowedChild(ItemTypeName parent, ItemTypeName child) => _scope.IsAllowed(parent, child);
 
-    private static ItemTypeDefinition Load(ItemTypeDefinition type, ItemTypeName? findingType)
-    {
-        var stages = type.Stages.Select(s => s.Review is { Feedback: null } review
-                ? s with { Review = review with { Feedback = new FeedbackMode.ChildItems(findingType!) } }
-                : s)
-            .ToList()
-            .AsReadOnly();
-        IReadOnlyList<TransitionDefinition> transitions = type.Park is { } park
-            ? [.. type.Transitions, .. stages.Select(stage => SynthesizeAsk(stage, park.Name))]
-            : type.Transitions;
-        return type with
-        {
-            Stages = stages,
-            Transitions = [.. transitions.Select(t => WithFeedback(WithOutput(t, stages), findingType)), .. stages.Select(SynthesizeClaim)],
-        };
-    }
+    private static ItemTypeDefinition Load(ItemTypeDefinition type, ItemTypeName? findingType) =>
+        type with { Transitions = [.. type.Transitions.Select(t => WithFeedback(t, findingType))] };
 
     // A review declared without a feedback mode files findings as the definition's finding type.
     private static TransitionDefinition WithFeedback(TransitionDefinition transition, ItemTypeName? findingType) =>
         transition.Review is { Feedback: null } review
             ? transition with { Review = review with { Feedback = new FeedbackMode.ChildItems(findingType!) } }
             : transition;
-
-    // The stage owns its state's output for the role it belongs to; every other action out of the state takes none.
-    private static TransitionDefinition WithOutput(TransitionDefinition transition, IReadOnlyList<StageDefinition> stages) =>
-        stages.FirstOrDefault(s => s.State == transition.From && transition.Roles.Contains(s.Role)) is { } stage
-            ? transition with { Output = stage.Output, OutputSchema = stage.OutputSchema, Review = stage.Review }
-            : transition;
-
-    // Claiming a stage is the stage role's self-loop; it carries no output.
-    private static TransitionDefinition SynthesizeClaim(StageDefinition stage) =>
-        new(stage.State, new TransitionTarget.State(stage.State), WorkflowTriggers.Claim, [stage.Role], null,
-            stage.ParentStates.Count > 0 ? [new GuardRef(ParentInGuard.GuardName, [.. stage.ParentStates.Select(s => s.Value)])] : [])
-        {
-            Lease = new LeaseSpec(stage.LeaseDuration),
-            Context = new ContextSpec(stage.Projection, stage.ParentProjection),
-        };
-
-    // Every stage state gets an ask for its own role, so "ask is always a way out" holds by construction.
-    private static TransitionDefinition SynthesizeAsk(StageDefinition stage, StateName park) =>
-        new(stage.State, new TransitionTarget.State(park), WorkflowTriggers.Ask, [stage.Role], null, []);
 }

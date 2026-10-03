@@ -44,7 +44,6 @@ internal static partial class NoteRenderer
         fields.AddRange(relations.GroupBy(r => r.Kind).Select(g => (g.Key.Value, (JsonNode?)NoteValues.Links(g.Select(r => r.Target)))));
         fields.Add((K.Activities, item.Activities.Count == 0 ? null : NoteValues.Activities(item.Activities)));
         fields.Add((K.Transitions, item.Transitions.Count == 0 ? null : NoteValues.Transitions(item.Transitions)));
-        fields.Add((K.Decisions, item.Decisions.Count == 0 ? null : NoteValues.Decisions(item.Decisions)));
         fields.Add((K.Tags, item.Tags.Count == 0 ? null : NoteValues.Strings(item.Tags)));
 
         var note = new StringBuilder("---\n");

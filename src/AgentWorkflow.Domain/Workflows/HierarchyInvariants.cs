@@ -1,9 +1,10 @@
+using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using static AgentWorkflow.Domain.Workflows.Invalid;
 
 namespace AgentWorkflow.Domain.Workflows;
 
-// Parent→child pairs, id suffixes, and every stage reference that crosses into another type.
+// Parent→child pairs, id suffixes, and every action reference that crosses into another type.
 internal sealed class HierarchyInvariants(
     DefinitionScope scope,
     IReadOnlyList<ChildRule> declaredRules,
@@ -16,8 +17,7 @@ internal sealed class HierarchyInvariants(
         .. ChildRules(),
         .. FlagEverywhere(),
         .. Suffixes(),
-        .. scope.Types.SelectMany(t => t.Stages.SelectMany(s => Stage(t, s))),
-        .. scope.Types.Where(t => t.Stages.Count == 0).SelectMany(t => t.Transitions.SelectMany(tr => Action(t, tr))),
+        .. scope.Types.SelectMany(t => t.Transitions.SelectMany(tr => Action(t, tr))),
     ];
 
     private IEnumerable<Violation> SpecialTypes()
@@ -71,32 +71,6 @@ internal sealed class HierarchyInvariants(
         }
     }
 
-    private IEnumerable<Violation> Stage(ItemTypeDefinition type, StageDefinition stage)
-    {
-        var what = $"Stage '{stage.State}' of type '{type.Name}'";
-        foreach (var child in stage.Output.Children)
-        {
-            foreach (var v in scope.Declared(child, $"{what} output child").Concat(scope.Allowed(type.Name, child, $"{what} output")))
-            {
-                yield return v;
-            }
-        }
-
-        foreach (var v in Review(type, stage, what))
-        {
-            yield return v;
-        }
-
-        var parents = scope.ParentsOf(type.Name).ToList();
-        foreach (var state in stage.ParentStates.Where(s => !parents.Any(p => p.IsDeclared(s))))
-        {
-            yield return new(
-                ViolationCode.UndeclaredState,
-                $"{what} parent state '{state}' is not a state of any allowed parent type.",
-                state.Value);
-        }
-    }
-
     private IEnumerable<Violation> Action(ItemTypeDefinition type, TransitionDefinition action)
     {
         var what = $"Action '{action.Trigger}' from '{action.From}' of type '{type.Name}'";
@@ -112,10 +86,14 @@ internal sealed class HierarchyInvariants(
         {
             yield return v;
         }
-    }
 
-    private IEnumerable<Violation> Review(ItemTypeDefinition type, StageDefinition stage, string what) =>
-        Review(type, stage.Review, stage.State, what);
+        var parents = scope.ParentsOf(type.Name).ToList();
+        var parentStates = action.Guards.Where(g => g.Name == ParentInGuard.GuardName).SelectMany(g => g.Args);
+        foreach (var state in parentStates.Where(s => !parents.Any(p => p.IsDeclared(new StateName(s)))))
+        {
+            yield return new(ViolationCode.UndeclaredState, $"{what} parent state '{state}' is not a state of any allowed parent type.", state);
+        }
+    }
 
     private IEnumerable<Violation> Review(ItemTypeDefinition type, ReviewSettings? review, StateName state, string what)
     {

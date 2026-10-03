@@ -46,7 +46,6 @@ public static class WorkItemNoteMapper
             note.FirstSections().Select(s => KeyValuePair.Create(new SectionName(s.Key), s.Value)),
             read.Activities(),
             read.Transitions(),
-            read.Decisions(),
             note.Get(K.Priority).Integer(),
             note.Get(K.Assignee).NonBlank() is { } assignee ? new RoleName(assignee) : null);
     }
@@ -250,29 +249,6 @@ public static class WorkItemNoteMapper
                     e.Get(K.Op).NonBlank() is { } op ? new OperationId(op) : null,
                     e.Get(K.Cause).NonBlank() is { } cause ? new WorkItemId(cause) : null)
                 : null);
-
-        public List<Decision> Decisions() => Entries(K.Decisions, e =>
-        {
-            if (e.Get(K.Question).NonBlank() is not { } question || e.Get(K.AskedBy).NonBlank() is not { } askedBy
-                || e.Get(K.AskedAt).Timestamp() is not { } askedAt)
-            {
-                return null;
-            }
-
-            var optionsNode = e.Get(K.Options);
-            var options = optionsNode.IsNull() ? [] : Strings(optionsNode);
-            var answerNode = e.Get(K.Answer);
-            var answer = answerNode.NonBlank();
-            if (options is null || (!answerNode.IsNull() && answer is null))
-            {
-                return null;
-            }
-
-            return new Decision(
-                question, options, new ActorId(askedBy), askedAt, answer,
-                e.Get(K.AnsweredBy).NonBlank() is { } by ? new ActorId(by) : null,
-                e.Get(K.AnsweredAt).Timestamp());
-        });
 
         // A bad entry is dropped and reported blocking: partial history must not pass as complete.
         private List<T> Entries<T>(string key, Func<YamlMappingNode, T?> read)

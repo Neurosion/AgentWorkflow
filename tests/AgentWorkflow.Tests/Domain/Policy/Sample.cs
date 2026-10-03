@@ -73,8 +73,9 @@ internal sealed class Sample
             [
                 S(Backlog), S(Architected), S(TestPlanned), S(InProgress), S(InReview),
                 new(Done, StateKind.Terminal, SatisfiesDependencies: true),
-                new(Obsolete, StateKind.Terminal), new(Cancelled, StateKind.Terminal), new(Parked, StateKind.Park),
+                new(Obsolete, StateKind.Terminal), new(Cancelled, StateKind.Terminal), new(Parked, StateKind.Normal),
             ],
+            Stages.Expand(
             [
                 T(Backlog, Architected, Plan, Architect),
                 T(Architected, TestPlanned, Submit, Architect),
@@ -92,6 +93,7 @@ internal sealed class Sample
                 Stage(InProgress, Lead),
                 Stage(InReview, Reviewer, review: new ReviewSettings()),
             ],
+            Parked),
             [
                 new(Reviewed, InReview,
                 [
@@ -109,8 +111,9 @@ internal sealed class Sample
                 new(InReview, StateKind.Normal, SatisfiesSiblings: true),
                 new(Done, StateKind.Terminal, SatisfiesDependencies: true, SatisfiesSiblings: true),
                 new(Obsolete, StateKind.Terminal),
-                new(Parked, StateKind.Park),
+                new(Parked, StateKind.Normal),
             ],
+            Stages.Expand(
             [
                 T(Backlog, InReview, Submitted, Dev),
                 T(InReview, Done, Approved, Reviewer, new OutputMatch(OutputKeys.Outcome, "clean")),
@@ -123,6 +126,7 @@ internal sealed class Sample
                 Stage(Backlog, Dev, parentStates: [InProgress], output: Output(resolves: [ActivityKind.ReviewPass])),
                 Stage(InReview, Reviewer, review: new ReviewSettings(FeedbackMode.ActivityRecords.Instance)),
             ],
+            Parked),
             [],
             true),
         new(
@@ -131,8 +135,9 @@ internal sealed class Sample
                 S(Open), S(Fixed),
                 new(Verified, StateKind.Terminal, SatisfiesDependencies: true, SatisfiesSiblings: true),
                 new(WontFix, StateKind.Terminal),
-                new(Parked, StateKind.Park),
+                new(Parked, StateKind.Normal),
             ],
+            Stages.Expand(
             [
                 T(Open, Fixed, FixedTrigger, Dev),
                 T(Fixed, Verified, VerifiedTrigger, Reviewer),
@@ -141,13 +146,13 @@ internal sealed class Sample
                 AnswerFromPark(),
             ],
             [Stage(Open, Dev), Stage(Fixed, Reviewer)],
+            Parked),
             [],
             false),
         new(
             Flag, "F", Open,
             [S(Open), new(Resolved, StateKind.Terminal, SatisfiesDependencies: true), new(Superseded, StateKind.Terminal)],
             [T(Open, Resolved, new TriggerName("resolved"), Human), T(Open, Superseded, new TriggerName("superseded"), Human)],
-            [],
             [],
             false),
     ];
@@ -182,21 +187,19 @@ internal sealed class Sample
     public static ItemTypeDefinition TypeOf(ItemTypeName type) =>
         Definition.TypeOf(type).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
 
-    public static StageDefinition StageOf(ItemTypeName type, StateName state) => TypeOf(type).StageAt(state)!;
-
     public static TransitionDefinition ClaimOf(ItemTypeName type, StateName state) => TypeOf(type).ClaimAt(state)!;
 
     // The stage owner's action out of `state`, which carries that stage's output.
     public static TransitionDefinition ActionOf(WorkflowDefinition def, ItemTypeName type, StateName state)
     {
         var declared = def.TypeOf(type).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
-        var role = declared.StageAt(state)!.Role;
+        var role = declared.ClaimAt(state)!.Roles[0];
         return declared.Transitions.First(t => t.From == state && t.Roles.Contains(role) && t.Trigger != WorkflowTriggers.Ask);
     }
 
     public static TransitionDefinition ActionOf(ItemTypeName type, StateName state) => ActionOf(Definition, type, state);
 
-    public static TransitionDefinition AsAction(StageDefinition stage, OutputMatch? when = null) =>
+    public static TransitionDefinition AsAction(StageSpec stage, OutputMatch? when = null) =>
         new(stage.State, new TransitionTarget.State(stage.State), new TriggerName("act"), [stage.Role], when, [])
         {
             Output = stage.Output,
@@ -223,11 +226,10 @@ internal sealed class Sample
         IEnumerable<TransitionRecord>? transitions = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<Relation>? relations = null,
-        IEnumerable<Decision>? decisions = null,
         string? title = null) =>
         new(
             new WorkItemId(id), type, title ?? id, state, parent: parent, origin: origin, lease: lease,
-            transitions: transitions, activities: activities, relations: relations, decisions: decisions);
+            transitions: transitions, activities: activities, relations: relations);
 
     public static WorkItem StoryItem(StateName state, string id = "S", IEnumerable<TransitionRecord>? transitions = null, Lease? lease = null) =>
         Item(id, Story, state, transitions: transitions, lease: lease);
@@ -256,13 +258,13 @@ internal sealed class Sample
     private static TransitionDefinition AnswerFromPark() =>
         new(Parked, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []);
 
-    public static StageDefinition Stage(
+    public static StageSpec Stage(
         StateName state,
         RoleName role,
         IReadOnlyList<StateName>? parentStates = null,
         OutputMap? output = null,
         ReviewSettings? review = null) =>
-        new(state, role, TimeSpan.FromHours(1), [], [], parentStates ?? [], null, output ?? OutputMap.Empty, review);
+        StageSpec.Of(state, role, output, review, parentStates);
 
     public static OutputMap Output(
         IReadOnlyDictionary<string, SectionName>? sections = null,

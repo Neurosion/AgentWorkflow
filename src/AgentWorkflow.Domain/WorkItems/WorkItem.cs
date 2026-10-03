@@ -11,7 +11,6 @@ public sealed class WorkItem
     private readonly Dictionary<SectionName, string> _sections;
     private readonly List<Activity> _activities;
     private readonly List<TransitionRecord> _transitions;
-    private readonly List<Decision> _decisions;
     private readonly List<WorkItemChange> _changes = [];
 
     public WorkItem(
@@ -29,7 +28,6 @@ public sealed class WorkItem
         IEnumerable<KeyValuePair<SectionName, string>>? sections = null,
         IEnumerable<Activity>? activities = null,
         IEnumerable<TransitionRecord>? transitions = null,
-        IEnumerable<Decision>? decisions = null,
         int? priority = null,
         RoleName? assignee = null)
     {
@@ -49,7 +47,6 @@ public sealed class WorkItem
         _sections = new(sections ?? []);
         _activities = [.. activities ?? []];
         _transitions = [.. transitions ?? []];
-        _decisions = [.. decisions ?? []];
     }
 
     public WorkItemId Id { get; }
@@ -87,10 +84,6 @@ public sealed class WorkItem
     public IReadOnlyList<Activity> Activities => _activities.AsReadOnly();
 
     public IReadOnlyList<TransitionRecord> Transitions => _transitions.AsReadOnly();
-
-    public IReadOnlyList<Decision> Decisions => _decisions.AsReadOnly();
-
-    public Decision? PendingDecision => _decisions.LastOrDefault() is { IsPending: true } last ? last : null;
 
     public IReadOnlyList<WorkItemChange> PendingChanges => _changes.AsReadOnly();
 
@@ -212,27 +205,6 @@ public sealed class WorkItem
         _activities[index] = resolved;
         _changes.Add(new ActivityResolved(index, resolved));
         return Outcome.Ok(resolved);
-    }
-
-    public Decision AskDecision(string question, IEnumerable<string> options, ActorId actor, DateTimeOffset now)
-    {
-        var decision = new Decision(question, [.. options], actor, now);
-        _decisions.Add(decision);
-        _changes.Add(new DecisionsReplaced(_decisions));
-        return decision;
-    }
-
-    public Outcome<Decision> AnswerDecision(string answer, ActorId actor, DateTimeOffset now)
-    {
-        if (PendingDecision is not { } pending)
-        {
-            return Outcome.Fail<Decision>(new Violation(ViolationCode.NotFound, "No pending decision.", Id.Value));
-        }
-
-        var answered = pending with { Answer = answer, AnsweredBy = actor, AnsweredAt = now };
-        _decisions[^1] = answered;
-        _changes.Add(new DecisionsReplaced(_decisions));
-        return Outcome.Ok(answered);
     }
 
     public void ReplaceSection(SectionName section, string content)

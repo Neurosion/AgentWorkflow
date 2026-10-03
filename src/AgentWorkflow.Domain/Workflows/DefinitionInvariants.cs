@@ -14,8 +14,8 @@ internal sealed class DefinitionInvariants(
 {
     public IReadOnlyList<Violation> Check()
     {
-        // Answering is human-only; an agent is any role that owns a stage, in any type.
-        var agentRoles = scope.Types.SelectMany(t => t.Stages).Select(s => s.Role).ToHashSet();
+        // Answering is human-only; an agent is any role that holds a claim, in any type.
+        var agentRoles = scope.Types.SelectMany(t => t.Claims).SelectMany(c => c.Roles).ToHashSet();
         return
         [
             .. Types(),

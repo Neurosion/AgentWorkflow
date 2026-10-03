@@ -35,14 +35,8 @@ public static class NoteKeys
     public const string From = "from";
     public const string To = "to";
     public const string Role = "role";
+    // Written by earlier versions; still never a relation list.
     public const string Decisions = "decisions";
-    public const string Question = "question";
-    public const string Options = "options";
-    public const string AskedBy = "asked-by";
-    public const string AskedAt = "asked-at";
-    public const string Answer = "answer";
-    public const string AnsweredBy = "answered-by";
-    public const string AnsweredAt = "answered-at";
     public const string NextChild = "next-child";
     public const string Migration = "migration";
 

@@ -75,26 +75,6 @@ public class ReportToolsTests
     }
 
     [Fact]
-    public async Task Pending_decision_question_is_returned_by_item_reads()
-    {
-        var vault = new FakeVault().Add("AW-US-3", Notes.Typed("story", "awaiting-human", """
-            transitions:
-              - {from: architected, to: awaiting-human, role: architect, actor: arch-1, at: 2026-09-01T10:00:00Z}
-            decisions:
-              - {question: "Split the story?", options: [yes, no], asked-by: arch-1, asked-at: 2026-09-01T10:00:00Z}
-            """));
-        await using var server = await Start("human", vault: vault);
-
-        foreach (var (tool, arg) in new[] { (ToolNames.GetWorkItem, "item"), (ToolNames.WorkflowState, "item_id") })
-        {
-            var decision = (await Ok(server.CallAsync(tool, new() { [arg] = "AW-US-3" }))).GetProperty("pendingDecision");
-            decision.GetProperty("question").GetString().ShouldBe("Split the story?");
-            decision.GetProperty("options").EnumerateArray().Select(o => o.GetString()).ShouldBe(["yes", "no"]);
-            decision.GetProperty("askedBy").GetString().ShouldBe("arch-1");
-        }
-    }
-
-    [Fact]
     public async Task Child_gate_blocks_a_move()
     {
         await using var server = await Start("human", vault: WithReviewedStory());

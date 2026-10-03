@@ -16,16 +16,10 @@ internal static class Given
     public static readonly WorkItemId ItemId = new("AGENTWF-US-001");
     public static readonly ItemTypeName Story = new("story");
 
-    public static Decision Asked(string question, string? answer = null) =>
-        answer is null
-            ? new(question, ["yes", "no"], Actor, Now.AddDays(-1))
-            : new(question, ["yes", "no"], Actor, Now.AddDays(-1), answer, Human, Now.AddHours(-1));
-
     public static WorkItem Item(
         Lease? lease = null,
         IEnumerable<Relation>? relations = null,
         IEnumerable<Activity>? activities = null,
-        IEnumerable<Decision>? decisions = null,
         string? malformedLease = null,
         int? priority = null) =>
         new(
@@ -37,6 +31,5 @@ internal static class Given
             malformedLease: malformedLease,
             relations: relations,
             activities: activities,
-            decisions: decisions,
             priority: priority);
 }

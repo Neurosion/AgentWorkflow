@@ -103,8 +103,7 @@ public class TypedItemTests
     {
         var task = Item(
             "S-T1", TaskType, Parked, parent: new WorkItemId("S"),
-            transitions: [Moved(Backlog, InReview), Moved(InReview, Parked)],
-            decisions: [new("Which?", ["a"], ReviewerActor.Id, Now)]);
+            transitions: [Moved(Backlog, InReview), Moved(InReview, Parked)]);
 
         var answer = Value(_policy.Evaluate(Definition, Ctx(task), HumanActor, WorkflowTriggers.Answer, StageOutput.Empty, Now));
 

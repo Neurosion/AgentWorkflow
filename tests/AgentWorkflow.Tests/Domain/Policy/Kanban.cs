@@ -6,7 +6,7 @@ using Shouldly;
 
 namespace AgentWorkflow.Tests.Domain.Policy;
 
-// Trimmed vault pipeline: one story type with architect, dev and reviewer stages, park with human answer; plus a stageless flag type.
+// Trimmed vault pipeline: one story type with architect, dev and reviewer claims, a park with human answer; plus a claimless flag type.
 internal static class Kanban
 {
     public static readonly DateTimeOffset Now = new(2026, 9, 25, 12, 0, 0, TimeSpan.Zero);
@@ -46,15 +46,15 @@ internal static class Kanban
 
     public static readonly GuardRef DesignPresent = new(SectionsPresentGuard.GuardName, [Design.Value]);
 
-    public static StageDefinition ArchitectStage { get; } = Stage(
+    public static StageSpec ArchitectStage { get; } = Stage(
         Architected, Architect,
         new OutputMap(new Dictionary<string, SectionName> { ["design"] = Design }, [], [], [RelationKind.DependsOn, RelationKind.Blocks], []));
 
-    public static StageDefinition DevStage { get; } = Stage(
+    public static StageSpec DevStage { get; } = Stage(
         InProgress, Dev,
         new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.Build], [ActivityKind.ReviewPass], [], []));
 
-    public static StageDefinition ReviewStage { get; } = Stage(
+    public static StageSpec ReviewStage { get; } = Stage(
         InReview, Reviewer,
         new OutputMap(new Dictionary<string, SectionName>(), [ActivityKind.ReviewPass], [], [], []));
 
@@ -70,8 +70,9 @@ internal static class Kanban
                         new(InProgress, StateKind.Normal),
                         new(InReview, StateKind.Normal),
                         new(Done, StateKind.Terminal, SatisfiesDependencies: true),
-                        new(Parked, StateKind.Park),
+                        new(Parked, StateKind.Normal),
                     ],
+                    Stages.Expand(
                     [
                         new(Backlog, To(Architected), Plan, [Architect], null, []),
                         new(Architected, To(InProgress), Submit, [Architect], null, [DesignPresent]),
@@ -81,7 +82,7 @@ internal static class Kanban
                         new(Parked, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []),
                         .. extra,
                     ],
-                    [ArchitectStage, DevStage, ReviewStage],
+                    [ArchitectStage, DevStage, ReviewStage], Parked),
                     [
                         new(Reviewed, InReview, [new DerivedCondition.Activity(ActivityKind.ReviewPass, ActivityOutcome.Clean, false)]),
                         new(NeedsRevision, InReview, [new DerivedCondition.Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, true)]),
@@ -92,7 +93,6 @@ internal static class Kanban
                     [new(Open, StateKind.Normal), new(Resolved, StateKind.Terminal)],
                     [new(Open, To(Resolved), new TriggerName("resolve"), [Human], null, [])],
                     [],
-                    [],
                     false),
             ],
             FlagType,
@@ -101,8 +101,7 @@ internal static class Kanban
             [],
             []).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
 
-    public static StageDefinition Stage(StateName state, RoleName role, OutputMap output) =>
-        new(state, role, TimeSpan.FromHours(1), [], [], [], null, output);
+    public static StageSpec Stage(StateName state, RoleName role, OutputMap output) => StageSpec.Of(state, role, output);
 
     public static TransitionTarget To(StateName state) => new TransitionTarget.State(state);
 
@@ -118,7 +117,6 @@ internal static class Kanban
         Lease? lease = null,
         IEnumerable<TransitionRecord>? transitions = null,
         IEnumerable<Activity>? activities = null,
-        IEnumerable<Decision>? decisions = null,
         IEnumerable<KeyValuePair<SectionName, string>>? sections = null,
         IEnumerable<Relation>? relations = null,
         string? malformedLease = null,
@@ -133,7 +131,6 @@ internal static class Kanban
             malformedLease: malformedLease,
             transitions: transitions,
             activities: activities,
-            decisions: decisions,
             sections: sections,
             relations: relations);
 

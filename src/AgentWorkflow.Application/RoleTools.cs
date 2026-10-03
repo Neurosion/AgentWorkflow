@@ -35,7 +35,7 @@ public static class RoleTools
         Add(tools, answers, ToolNames.Assign);
         Add(tools, owned.Count > 0, ToolNames.ClaimNext);
         Add(tools, transitions.Count > 0, ToolNames.Submit);
-        Add(tools, owned.Any(t => t.HasFileScope), ToolNames.CheckFileScope, ToolNames.OpenWorktree);
+        Add(tools, owned.Any(t => t.HasFileScope), ToolNames.CheckFileScope);
         return tools;
     }
 

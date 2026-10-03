@@ -20,10 +20,7 @@ internal static class StageSchemas
         var root = Path.EndsInDirectorySeparator(full) ? full : full + Path.DirectorySeparatorChar;
         foreach (var (typeName, type) in dto.Types)
         {
-            var stages = YamlPath.Key(YamlPath.Key("types", typeName), "stages");
-            var references = type.Stages
-                .Select((s, i) => (s.OutputSchema, Path: YamlPath.Key(YamlPath.Index(stages, i), "output-schema")))
-                .Concat(type.Transitions.Where(t => t.Compiled).Select(t => (t.OutputSchema, Path: YamlPath.Key(t.Path ?? "", "output"))));
+            var references = type.Transitions.Select(t => (t.OutputSchema, Path: YamlPath.Key(t.Path ?? "", "output")));
             foreach (var (schemaReference, path) in references)
             {
                 if (schemaReference is not { } reference)

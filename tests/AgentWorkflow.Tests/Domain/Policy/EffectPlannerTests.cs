@@ -39,10 +39,10 @@ public class EffectPlannerTests
     private static (WorkflowDefinition Def, TransitionDefinition Fired) Definition(IEnumerable<GateRule>? gates, params EffectDefinition[] effects)
     {
         var fired = Transition(Backlog, InReview, Submit, Dev) with { Effects = effects };
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => (t with
         {
             Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.System], null, [])],
-        });
+        }).ReplaceStages(Parked, Stage(Backlog, Dev), Stage(InReview, Reviewer)));
         b.Gates.AddRange(gates ?? []);
         return (b.BuildOk(), fired);
     }

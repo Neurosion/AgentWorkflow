@@ -31,16 +31,14 @@ internal sealed class DefinitionBuilder
     [
         new(
             Story, null, Work,
-            [new(Work, StateKind.Normal), new(Done, StateKind.Terminal, SatisfiesDependencies: true), new(Parked, StateKind.Park)],
-            [Transition(Work, Done, Submit, Dev), Answer(Human)],
-            [Stage(Work, Dev)],
+            [new(Work, StateKind.Normal), new(Done, StateKind.Terminal, SatisfiesDependencies: true), new(Parked, StateKind.Normal)],
+            Stages.Expand([Transition(Work, Done, Submit, Dev), Answer(Human)], [Stage(Work, Dev)], Parked),
             [],
             false),
         new(
             Flag, "F", Open,
             [new(Open, StateKind.Normal), new(Resolved, StateKind.Terminal)],
             [Transition(Open, Resolved, Resolve, Human)],
-            [],
             [],
             false),
     ];
@@ -80,18 +78,20 @@ internal sealed class DefinitionBuilder
                 new(Backlog, StateKind.Normal),
                 new(InReview, StateKind.Normal, SatisfiesSiblings: true),
                 new(Done, StateKind.Terminal, SatisfiesDependencies: true, SatisfiesSiblings: true),
-                new(Parked, StateKind.Park),
+                new(Parked, StateKind.Normal),
             ],
-            [Transition(Backlog, InReview, Submit, Dev), Transition(InReview, Done, Submit, Reviewer), Answer(Human)],
-            [Stage(Backlog, Dev), Stage(InReview, Reviewer)],
+            Stages.Expand(
+                [Transition(Backlog, InReview, Submit, Dev), Transition(InReview, Done, Submit, Reviewer), Answer(Human)],
+                [Stage(Backlog, Dev), Stage(InReview, Reviewer)],
+                Parked),
             [],
             true));
         Children.Add(new(Story, TaskType));
         return this;
     }
 
-    public static StageDefinition Stage(StateName state, RoleName role, OutputMap? output = null, ReviewSettings? review = null) =>
-        new(state, role, TimeSpan.FromHours(1), [], [], [], null, output ?? OutputMap.Empty, review);
+    public static StageSpec Stage(StateName state, RoleName role, OutputMap? output = null, ReviewSettings? review = null) =>
+        StageSpec.Of(state, role, output, review);
 
     public static TransitionDefinition Transition(
         StateName from, StateName to, TriggerName trigger, RoleName role, OutputMatch? when = null) =>

@@ -82,7 +82,7 @@ public class EffectDefinitionTests
     [Fact]
     public void Stage_may_not_be_owned_by_effect()
     {
-        var b = new DefinitionBuilder().Edit(Story, t => t with { Stages = [Stage(Work, WorkflowRoles.System)] });
+        var b = new DefinitionBuilder().Edit(Story, t => t.ReplaceStages(Parked, Stage(Work, WorkflowRoles.System)));
 
         b.BuildFailed().ShouldContain(v => v.Target == WorkflowRoles.System.Value);
     }

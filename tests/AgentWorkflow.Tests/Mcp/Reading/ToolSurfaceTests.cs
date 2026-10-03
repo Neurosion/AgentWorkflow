@@ -13,7 +13,7 @@ public class ToolSurfaceTests
     private static readonly string[] Registered =
     [
         .. ToolNames.Read, ToolNames.ClaimNext, ToolNames.RaiseFlag, ToolNames.Submit,
-        ToolNames.Assign, ToolNames.CheckFileScope, ToolNames.OpenWorktree, ToolNames.GetRoles,
+        ToolNames.Assign, ToolNames.CheckFileScope, ToolNames.GetRoles,
     ];
 
     public static TheoryData<string> SampleRoles => [.. RoleTools.Roles(WorkflowYaml.Definition).Select(r => r.Value)];

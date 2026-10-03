@@ -3,24 +3,20 @@ using Json.Schema;
 
 namespace AgentWorkflow.Infrastructure.Workflows;
 
-// The embedded workflow.schema.json (stages) or tree.schema.json (state tree): shape, closed values and
-// scalar-or-list unions, checked before mapping.
+// The embedded workflow.schema.json: shape, closed values and scalar-or-list unions, checked before mapping.
 internal static class DefinitionSchema
 {
-    private const string Prefix = "AgentWorkflow.Infrastructure.Workflows.";
+    private const string Resource = "AgentWorkflow.Infrastructure.Workflows.workflow.schema.json";
 
-    private static readonly Lazy<JsonSchema> Stages = new(() => Load("workflow.schema.json"));
+    private static readonly Lazy<JsonSchema> Schema = new(Load);
 
-    private static readonly Lazy<JsonSchema> Tree = new(() => Load("tree.schema.json"));
+    public static IReadOnlyList<Violation> Check(YamlTree tree) =>
+        [.. SchemaErrors.Of(Schema.Value, tree.Root).Select(e => tree.Locate(e.Pointer, e.Message))];
 
-    public static IReadOnlyList<Violation> Check(YamlTree tree, bool stateTree = false) =>
-        [.. SchemaErrors.Of((stateTree ? Tree : Stages).Value, tree.Root).Select(e => tree.Locate(e.Pointer, e.Message))];
-
-    private static JsonSchema Load(string file)
+    private static JsonSchema Load()
     {
-        var resource = Prefix + file;
-        using var stream = typeof(DefinitionSchema).Assembly.GetManifestResourceStream(resource)
-            ?? throw new InvalidOperationException($"Embedded resource '{resource}' is missing.");
+        using var stream = typeof(DefinitionSchema).Assembly.GetManifestResourceStream(Resource)
+            ?? throw new InvalidOperationException($"Embedded resource '{Resource}' is missing.");
         using var reader = new StreamReader(stream);
         return JsonSchema.FromText(reader.ReadToEnd(), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
     }

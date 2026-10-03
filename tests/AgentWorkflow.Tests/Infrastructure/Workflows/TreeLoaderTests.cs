@@ -17,7 +17,16 @@ public class TreeLoaderTests
           cancel: {roles: human, to: cancelled}
           claim: {roles: workers, lease: true}
         types:
+          epic:
+            id-suffix: E
+            initial: open
+            states:
+              open:
+                actions:
+                  finish: {roles: human, to: done}
+              done: {kind: terminal, satisfies-dependencies: true}
           job:
+            id-suffix: J
             initial: open
             states:
               all:
@@ -48,6 +57,7 @@ public class TreeLoaderTests
               closed: {kind: terminal}
         children:
           - {parent: "*", child: flag}
+          - {parent: epic, child: job}
         """;
 
     private static ItemTypeDefinition Job => Loaded(Parse(Tree)).Definition.TypeOf(new("job")) is Outcome<ItemTypeDefinition>.Ok { Value: var type }
@@ -58,7 +68,6 @@ public class TreeLoaderTests
     public void A_state_tree_loads_into_the_same_definition_the_engine_runs()
     {
         Job.States.Select(s => s.Name.Value).ShouldBe(["open", "working", "done", "cancelled"]);
-        Job.Stages.ShouldBeEmpty();
     }
 
     [Fact]

@@ -35,16 +35,14 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
         }
 
         var tree = ((Outcome<YamlTree>.Ok)parsed).Value;
-        var stateTree = IsStateTree(tree.Root);
-        var shape = DefinitionSchema.Check(tree, stateTree);
+        var shape = DefinitionSchema.Check(tree);
         if (shape.Count > 0)
         {
             return Outcome.Fail<LoadedWorkflow>(shape);
         }
 
         var treeViolations = new List<Violation>();
-        var dto = stateTree ? Expand(tree, treeViolations) : tree.Root.Deserialize<WorkflowDto>(WorkflowDto.Json)
-            ?? throw new InvalidOperationException("The definition root deserialized to null.");
+        var dto = Expand(tree, treeViolations);
         var (schemas, loaded) = StageSchemas.Compile(dto, tree, baseDirectory);
         IReadOnlyList<Violation> schemaViolations = [.. treeViolations, .. loaded];
         var guards = new GuardResolver(schemas);
@@ -58,12 +56,6 @@ public sealed class YamlWorkflowDefinitionReader(IOptionsMonitor<WorkflowOptions
             _ => Outcome.Fail<LoadedWorkflow>(schemaViolations),
         };
     }
-
-    // The state tree names its states as a map; the stage format lists them.
-    private static bool IsStateTree(JsonElement root) =>
-        root.TryGetProperty("types", out var types) && types.ValueKind == JsonValueKind.Object
-        && types.EnumerateObject().Any(t => t.Value.ValueKind == JsonValueKind.Object
-            && t.Value.TryGetProperty("states", out var states) && states.ValueKind == JsonValueKind.Object);
 
     private static WorkflowDto Expand(YamlTree tree, List<Violation> violations)
     {

@@ -35,12 +35,9 @@ internal sealed class ItemTypeDto
 
     public string? Initial { get; init; }
 
-    [JsonConverter(typeof(StateListConverter))]
     public IReadOnlyList<StateDto> States { get; init; } = [];
 
     public List<TransitionDto> Transitions { get; init; } = [];
-
-    public List<StageDto> Stages { get; init; } = [];
 
     public List<DerivedDto> Derived { get; init; } = [];
 }
@@ -76,14 +73,11 @@ internal sealed class TransitionDto
 
     public List<EffectDto> Effects { get; init; } = [];
 
-    public List<RunDto> Run { get; init; } = [];
+    public List<RunDto> Before { get; init; } = [];
 
     public List<RunDto> After { get; init; } = [];
 
     public bool KeepLease { get; init; }
-
-    // Set by TreeCompiler: the transition already carries its own output, lease and context, so the mapper skips the stage lookup.
-    public bool Compiled { get; init; }
 
     public bool OnExpiry { get; init; }
 
@@ -135,30 +129,6 @@ internal sealed class GuardDto
 
     [JsonConverter(typeof(NamesConverter))]
     public IReadOnlyList<string> Args { get; init; } = [];
-}
-
-internal sealed class StageDto
-{
-    public string State { get; init; } = "";
-
-    public string Role { get; init; } = "";
-
-    public string? Lease { get; init; }
-
-    [JsonConverter(typeof(NamesConverter))]
-    public IReadOnlyList<string> Projection { get; init; } = [];
-
-    [JsonConverter(typeof(NamesConverter))]
-    public IReadOnlyList<string> ParentProjection { get; init; } = [];
-
-    [JsonConverter(typeof(NamesConverter))]
-    public IReadOnlyList<string> ParentStates { get; init; } = [];
-
-    public string? OutputSchema { get; init; }
-
-    public OutputDto Output { get; init; } = new();
-
-    public ReviewDto? Review { get; init; }
 }
 
 internal sealed class OutputDto
@@ -322,25 +292,6 @@ internal sealed class NamesConverter : JsonConverter<IReadOnlyList<string>>
 }
 
 // A bare name is a normal state.
-internal sealed class StateListConverter : JsonConverter<IReadOnlyList<StateDto>>
-{
-    public override IReadOnlyList<StateDto> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
-    {
-        var states = new List<StateDto>();
-        while (reader.Read() && reader.TokenType != JsonTokenType.EndArray)
-        {
-            states.Add(reader.TokenType == JsonTokenType.String
-                ? new StateDto { Name = reader.GetString()! }
-                : JsonSerializer.Deserialize<StateDto>(ref reader, options)!);
-        }
-
-        return states;
-    }
-
-    public override void Write(Utf8JsonWriter writer, IReadOnlyList<StateDto> value, JsonSerializerOptions options) =>
-        throw new NotSupportedException();
-}
-
 internal sealed class SelectorConverter : JsonConverter<SelectorDto>
 {
     public override SelectorDto Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>

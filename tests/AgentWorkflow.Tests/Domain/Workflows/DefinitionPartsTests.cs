@@ -63,11 +63,11 @@ public class DefinitionPartsTests
     }
 
     [Fact]
-    public void State_class_is_closed_to_the_five_classes()
+    public void State_class_is_closed_to_the_four_classes()
     {
         typeof(StateClass).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
             .Select(f => ((StateClass)f.GetValue(null)!).Value)
-            .ShouldBe(["terminal", "non-terminal", "park", "satisfies-dependencies", "satisfies-siblings"], ignoreOrder: true);
+            .ShouldBe(["terminal", "non-terminal", "satisfies-dependencies", "satisfies-siblings"], ignoreOrder: true);
         typeof(StateClass).GetConstructors().ShouldBeEmpty();
     }
 

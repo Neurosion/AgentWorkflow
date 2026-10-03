@@ -49,8 +49,7 @@ public sealed class GetWorkflowState(
                     : null,
                 [.. ctx.Children.Select(c => new ChildView(c.Id.Value, c.Type.Value, c.State.Value))],
                 [.. item.Transitions.Where(r => range.Contains(r.At)).Select(r => new HistoryView(
-                    r.From.Value, r.To.Value, r.Role.Value, r.Actor.Value, r.At, r.Cause?.Value))],
-                DecisionView.PendingOf(item));
+                    r.From.Value, r.To.Value, r.Role.Value, r.Actor.Value, r.At, r.Cause?.Value))]);
         }, ct);
     }
 

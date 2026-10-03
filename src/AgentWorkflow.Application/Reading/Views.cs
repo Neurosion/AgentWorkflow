@@ -21,15 +21,6 @@ public sealed record ChildView(string Id, string Type, string State);
 
 public sealed record RelationView(string Kind, string Target);
 
-public sealed record DecisionView(string Question, IReadOnlyList<string> Options, string AskedBy, DateTimeOffset AskedAt)
-{
-    public static DecisionView? PendingOf(WorkItem item)
-    {
-        ArgumentNullException.ThrowIfNull(item);
-        return item.PendingDecision is { } d ? new(d.Question, d.Options, d.AskedBy.Value, d.AskedAt) : null;
-    }
-}
-
 public sealed record LeaseView(string Owner, DateTimeOffset Expires);
 
 public sealed record WorkItemView(
@@ -43,8 +34,7 @@ public sealed record WorkItemView(
     int? Priority,
     IReadOnlyList<string> Tags,
     IReadOnlyList<RelationView> Relations,
-    ReconcileView Reconcile,
-    DecisionView? PendingDecision);
+    ReconcileView Reconcile);
 
 public sealed record WorkItemSummary(string Id, string Type, string Title, string State, string? Parent, string? Owner)
 {

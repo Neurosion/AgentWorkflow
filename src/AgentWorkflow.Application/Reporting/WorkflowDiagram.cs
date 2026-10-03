@@ -24,11 +24,9 @@ public static class WorkflowDiagram
             Line(text, $"{Id(from)} --> {Id(to)} : {t.Trigger} ({string.Join(", ", t.Roles)})");
         }
 
-        foreach (var state in type.States)
+        foreach (var state in type.States.Where(s => s.Kind == StateKind.Terminal))
         {
-            Line(text, state.Kind == StateKind.Terminal ? $"{Id(state.Name)} --> [*]"
-                : state.Kind == StateKind.Park ? $"note right of {Id(state.Name)} : park"
-                : null);
+            Line(text, $"{Id(state.Name)} --> [*]");
         }
 
         return text.ToString();

@@ -138,7 +138,7 @@ public class DefinitionSchemaTests
         .. def.Gates.Select(g => $"gate {g.ParentType}>{string.Join(",", g.To)} [{string.Join(",", g.ChildTypes)}] {g.Quantifier} {Describe(g.Selector)} {g.Min}"),
         .. def.Advances.Select(a => $"advance {a.ChildType} {Describe(a.Selector)} {a.ParentType} {a.Trigger}"),
         .. def.Types.SelectMany(t => t.Transitions.Select(x => $"{t.Name} {x.From}>{x.Target} {x.Trigger} [{string.Join(",", x.Roles)}]")),
-        .. def.Types.SelectMany(t => t.Stages.Select(s => $"{t.Name} stage {s.State} [{string.Join(",", s.ParentStates)}]")),
+        .. def.Types.SelectMany(t => t.Claims.Select(c => $"{t.Name} claim {c.From} [{string.Join(",", c.Roles)}]")),
     ]);
 
     private static string Describe(StateSelector selector) => selector switch

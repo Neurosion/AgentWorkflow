@@ -7,7 +7,6 @@ public sealed record StateKind : NonBlankString
 {
     public static readonly StateKind Normal = new("normal");
     public static readonly StateKind Terminal = new("terminal");
-    public static readonly StateKind Park = new("park");
 
     private StateKind(string value) : base(value) { }
 }

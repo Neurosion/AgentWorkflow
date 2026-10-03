@@ -79,9 +79,7 @@ internal sealed class RuleInvariants(
             yield return State(type, state, $"{what} state");
         }
 
-        var emitted = type.Stages
-            .SelectMany(s => s.Review is { } review ? [.. s.Output.Activities, review.ActivityKind] : s.Output.Activities)
-            .Concat(type.Transitions.SelectMany(t => t.Output.Activities))
+        var emitted = type.Transitions.SelectMany(t => t.Output.Activities)
             .Concat(type.Transitions.Select(t => t.Review?.ActivityKind).OfType<ActivityKind>())
             .Concat(type.Transitions.SelectMany(t => t.Runs).Select(r => r.Records).OfType<ActivityKind>())
             .ToHashSet();
@@ -90,7 +88,7 @@ internal sealed class RuleInvariants(
             IEnumerable<Violation> violations = condition switch
             {
                 DerivedCondition.Activity a when !emitted.Contains(a.Kind) =>
-                    [Rejected($"{what} uses activity '{a.Kind}' that no stage or action of the type emits.", a.Kind.Value)],
+                    [Rejected($"{what} uses activity '{a.Kind}' that no action of the type emits.", a.Kind.Value)],
                 DerivedCondition.Children c =>
                 [
                     .. scope.Declared(c.Type, $"{what} child"),

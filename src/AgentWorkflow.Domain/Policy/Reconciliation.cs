@@ -21,7 +21,6 @@ internal static class Reconciliation
         [
             .. ItemState(type, item),
             .. ItemHistory(type, item),
-            .. Decisions(type, item),
             .. Hierarchy(def, ctx),
             .. Cycle(ctx, hierarchy),
             .. Uncommitted(ctx),
@@ -66,20 +65,6 @@ internal static class Reconciliation
         TransitionTarget.ReturnToOrigin => origin == to,
         _ => false,
     };
-
-    private static IEnumerable<Violation> Decisions(ItemTypeDefinition type, WorkItem item)
-    {
-        var parked = type.Park is { } park && item.State == park.Name;
-        if (parked && item.PendingDecision is null)
-        {
-            yield return Unreachable($"Item is parked in '{item.State}' without a pending decision.", item.Id.Value);
-        }
-
-        if (!parked && item.PendingDecision is not null)
-        {
-            yield return Unreachable("Item has a pending decision but is not parked in its type's park state.", item.Id.Value);
-        }
-    }
 
     // The reader surfaces extra parent values as `parent` relations rather than picking one.
     private static IEnumerable<Violation> Hierarchy(WorkflowDefinition def, ItemContext ctx)

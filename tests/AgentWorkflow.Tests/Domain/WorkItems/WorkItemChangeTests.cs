@@ -19,8 +19,6 @@ public class WorkItemChangeTests
         ("ApplyTransition", w => w.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, new OperationId("op-1")), [typeof(TransitionAppended), typeof(StateSet)]),
         ("AppendActivity", w => w.AppendActivity(ActivityKind.Build, ActivityOutcome.Clean, null, Given.Actor, Given.Now), [typeof(ActivityAppended)]),
         ("ResolveActivity", w => w.ResolveActivity(0, Given.Now), [typeof(ActivityResolved)]),
-        ("AskDecision", w => w.AskDecision("Which?", ["a", "b"], Given.Actor, Given.Now), [typeof(DecisionsReplaced)]),
-        ("AnswerDecision", w => w.AnswerDecision("yes", Given.Human, Given.Now), [typeof(DecisionsReplaced)]),
         ("ReplaceSection", w => w.ReplaceSection(new SectionName("Description"), "text"), [typeof(SectionReplaced)]),
         ("SetRelations", w => w.SetRelations(RelationKind.DependsOn, [new WorkItemId("X-1")]), [typeof(RelationsReplaced)]),
     ];
@@ -42,8 +40,7 @@ public class WorkItemChangeTests
     {
         var item = Given.Item(
             lease: Given.ItemLease,
-            activities: [new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now)],
-            decisions: [Given.Asked("Q?")]);
+            activities: [new Activity(ActivityKind.ReviewPass, ActivityOutcome.Findings, null, Given.Actor, Given.Now)]);
 
         act(item);
 
@@ -65,7 +62,7 @@ public class WorkItemChangeTests
             .Select(t => t.Name)
             .ShouldBe(
                 ["Created", "LeaseSet", "StateSet", "AssigneeSet", "PrioritySet", "TitleSet", "ScopeSet", "TransitionAppended", "ActivityAppended",
-                 "ActivityResolved", "SectionReplaced", "RelationsReplaced", "DecisionsReplaced"],
+                 "ActivityResolved", "SectionReplaced", "RelationsReplaced"],
                 ignoreOrder: true);
 
     [Fact]

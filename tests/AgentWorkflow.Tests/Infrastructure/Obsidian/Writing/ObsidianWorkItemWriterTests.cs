@@ -51,7 +51,6 @@ public class ObsidianWorkItemWriterTests
         item.SetScope(new FileScope(["src/Writing/**"]));
         item.AppendActivity(new ActivityKind("review-pass"), new ActivityOutcome("passed"), "ok", Dev, Now);
         item.SetRelations(RelationKind.DependsOn, [Task1, new WorkItemId("AW-US-1-T4")]);
-        item.AskDecision("Which store?", ["a", "b"], Dev, Now);
         item.Claim(new Lease(Dev, Now.AddHours(1)));
         item.SetPriority(5);
         item.Assign(new RoleName("code-reviewer"));
@@ -68,7 +67,7 @@ public class ObsidianWorkItemWriterTests
         (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
 
         Patches().Select(Target).ShouldBe(
-            ["#AW-US-1-T2 - Build the reader/Plan", "title", "scope", "priority", "assignee", "activities", "depends-on", "decisions", "lease", "transitions", "status"]);
+            ["#AW-US-1-T2 - Build the reader/Plan", "title", "scope", "priority", "assignee", "activities", "depends-on", "lease", "transitions", "status"]);
     }
 
     [Fact]
@@ -173,7 +172,6 @@ public class ObsidianWorkItemWriterTests
         patches.Count(p => Target(p) == "activities").ShouldBe(1);
         patches.Single(p => Target(p) == "activities")["value"]!.AsArray().Count.ShouldBe(2);
         patches.Single(p => Target(p) == "transitions")["value"]!.AsArray().Count.ShouldBe(3);
-        patches.Single(p => Target(p) == "decisions")["value"]!.AsArray().Count.ShouldBe(2);
         patches.Single(p => Target(p) == "scope")["value"]!.AsArray().Select(v => (string)v!).ShouldBe(["src/Writing/**"]);
     }
 
@@ -227,7 +225,6 @@ public class ObsidianWorkItemWriterTests
         read.Value.ReplaceSection(new SectionName("Plan"), Hostile);
         read.Value.ReplaceSection(new SectionName("Notes"), Hostile);
         read.Value.AppendActivity(new ActivityKind("review-pass"), new ActivityOutcome("passed"), Hostile, Dev, Now);
-        read.Value.AskDecision(Hostile, [Hostile], Dev, Now);
 
         (await _vault.Writer().SaveAsync(read.Value, read.Token, Ct)).ShouldBeOfType<Outcome<ConcurrencyToken>.Ok>();
 
@@ -238,8 +235,6 @@ public class ObsidianWorkItemWriterTests
         reread.Store.Blocking.ShouldBeEmpty();
         reread.Value.Title.ShouldBe("Build the reader");
         reread.Value.Activities[^1].Note.ShouldBe(Hostile);
-        reread.Value.Decisions[^1].Question.ShouldBe(Hostile);
-        reread.Value.Decisions[^1].Options.ShouldBe([Hostile]);
     }
 
     [Fact]
@@ -323,7 +318,6 @@ public class ObsidianWorkItemWriterTests
         back.Sections.ShouldBe(item.Sections, ignoreOrder: true);
         back.Activities.ShouldBeEmpty();
         back.Transitions.ShouldBeEmpty();
-        back.Decisions.ShouldBeEmpty();
     }
 
     [Fact]

@@ -44,14 +44,6 @@ internal static class Notes
             actor: dev-1
             at: 2026-09-26T09:30:00Z
             op: op-2
-        decisions:
-          - question: Which store?
-            options: [obsidian, github]
-            asked-by: dev-1
-            asked-at: 2026-09-26T09:10:00Z
-            answer: obsidian
-            answered-by: james
-            answered-at: 2026-09-26T09:20:00Z
         tags:
           - mcp
         ---

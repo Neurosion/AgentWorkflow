@@ -23,7 +23,6 @@ public sealed class GetWorkItem(ItemContextLoader loader, IWorkflowRuntime workf
                 item.Priority,
                 item.Tags,
                 [.. item.Relations.Where(r => !r.Kind.IsHierarchy).Select(r => new RelationView(r.Kind.Value, r.Target.Value))],
-                new ReconcileView(ViolationView.Of(reconcile.Blocking), ViolationView.Of(reconcile.Warnings)),
-                DecisionView.PendingOf(item));
+                new ReconcileView(ViolationView.Of(reconcile.Blocking), ViolationView.Of(reconcile.Warnings)));
         }, ct);
 }

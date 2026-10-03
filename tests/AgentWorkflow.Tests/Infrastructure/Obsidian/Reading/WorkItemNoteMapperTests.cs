@@ -59,8 +59,6 @@ public class WorkItemNoteMapperTests
                 new TransitionRecord(new StateName("backlog"), new StateName("in-progress"), new RoleName("dev"), new ActorId("dev-1"), Nine),
                 new TransitionRecord(new StateName("in-progress"), new StateName("in-review"), new RoleName("dev"), new ActorId("dev-1"), Nine.AddMinutes(30), new OperationId("op-2")),
             ]),
-            i => i.Decisions.ShouldHaveSingleItem().ShouldBe(new Decision(
-                "Which store?", ["obsidian", "github"], new ActorId("dev-1"), Nine.AddMinutes(10), "obsidian", new ActorId("james"), Nine.AddMinutes(20))),
             i => i.Sections.Keys.Select(k => k.Value).ShouldBe(["Description", "Detail", "Plan"], ignoreOrder: true),
             i => i.Sections[new SectionName("Description")].ShouldBe("Read notes. See [[AW-US-9]].\n\n### Detail\n\nNested."),
             i => i.PendingChanges.ShouldBeEmpty());
@@ -269,7 +267,6 @@ public class WorkItemNoteMapperTests
     [InlineData("activities:\n  - kind: build\n    outcome: clean\n    actor: a\n    at: 2026-09-26T10:00:00Z\n    findings:\n      - title: t", "activities[0]")]
     [InlineData("transitions:\n  - from: a\n    to: b", "transitions[0]")]
     [InlineData("transitions: backlog", "transitions")]
-    [InlineData("decisions:\n  - question: q\n    asked-by: a\n    asked-at: 2026-09-26T10:00:00Z\n    answer: \"\"", "decisions[0]")]
     [InlineData("origin:\n  op: o", "origin")]
     [InlineData("scope: [\"/abs/**\"]", "scope")]
     [InlineData("scope: src/**", "scope")]
@@ -328,6 +325,5 @@ public class WorkItemNoteMapperTests
         Sections = string.Join(',', i.Sections.OrderBy(s => s.Key.Value).Select(s => $"{s.Key}={s.Value}")),
         Activities = string.Join(',', i.Activities),
         Transitions = string.Join(',', i.Transitions),
-        Decisions = string.Join(',', i.Decisions),
     };
 }

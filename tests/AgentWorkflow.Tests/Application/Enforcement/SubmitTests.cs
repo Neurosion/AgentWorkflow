@@ -588,8 +588,8 @@ public class SubmitTests
                 new(working, new TransitionTarget.State(done), new TriggerName("finish"), [dev], null, []),
                 new(working, new TransitionTarget.State(open), new TriggerName("reclaim"), [WorkflowRoles.System], null, []) { OnExpiry = true },
             ],
-            [], [], false);
-        var flag = new ItemTypeDefinition(new("flag"), "F", open, [new(open, StateKind.Normal)], [], [], [], false);
+            [], false);
+        var flag = new ItemTypeDefinition(new("flag"), "F", open, [new(open, StateKind.Normal)], [], [], false);
         var created = WorkflowDefinition.Create(new WorkflowId("jobs"), [job, flag], flag.Name, null, [new(ChildRule.AnyParent, flag.Name)], [], []);
         var definition = created.ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>(created is Outcome<WorkflowDefinition>.Failed f ? string.Join("; ", f.Violations.Select(v => v.Message)) : null).Value;
         _runtime = Substitute.For<IWorkflowRuntime>();

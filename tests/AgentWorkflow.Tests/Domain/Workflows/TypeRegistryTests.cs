@@ -35,15 +35,14 @@ public class TypeRegistryTests
             [new(Open, StateKind.Normal), new(Verified, StateKind.Terminal, SatisfiesDependencies: true)],
             [Transition(Open, Verified, new TriggerName("verified"), Reviewer)],
             [],
-            [],
             false));
         b.Children.Add(new(Story, Finding));
         b.FindingType = Finding;
         return b;
     }
 
-    private static DefinitionBuilder StoryStage(DefinitionBuilder b, StageDefinition stage) =>
-        b.Edit(Story, t => t with { Stages = [stage] });
+    private static DefinitionBuilder StoryStage(DefinitionBuilder b, StageSpec stage) =>
+        b.Edit(Story, t => t.ReplaceStages(Parked, stage));
 
     private static GateRule Gate(ItemTypeName[] children, StateSelector selector, int min = 0) =>
         new(Story, [Done], children, Quantifier.AllIn, selector, min);
@@ -99,9 +98,9 @@ public class TypeRegistryTests
     [Fact]
     public void Stage_on_another_types_state_is_undeclared_state_naming_the_type()
     {
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with { Stages = [.. t.Stages, Stage(Work, Dev)] });
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t.AddStage(Stage(Work, Dev)));
 
-        Single(b, ViolationCode.UndeclaredState).Message.ShouldContain("'task'");
+        b.BuildFailed().ShouldAllBe(v => v.Code == ViolationCode.UndeclaredState && v.Message.Contains("'task'"));
     }
 
     // TP-211
@@ -111,44 +110,6 @@ public class TypeRegistryTests
         var b = new DefinitionBuilder().Edit(Flag, t => t with { DerivedRules = [new(new StateName("stale"), Work, [AnyFlagResolved])] });
 
         Single(b, ViolationCode.UndeclaredState).Message.ShouldContain("'flag'");
-    }
-
-    // TP-212
-    [Theory]
-    [InlineData(0)]
-    [InlineData(2)]
-    public void Staged_type_needs_exactly_one_park(int parks)
-    {
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
-        {
-            States = [.. t.States.Where(s => s.Kind != StateKind.Park), .. Enumerable.Range(0, parks).Select(i => new StateDefinition(new StateName($"p{i}"), StateKind.Park))],
-            Transitions = [.. t.Transitions.Where(x => x.Trigger != WorkflowTriggers.Answer),
-                .. Enumerable.Range(0, parks).Select(i => new TransitionDefinition(new StateName($"p{i}"), TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, []))],
-        });
-
-        var v = Single(b, ViolationCode.Rejected);
-
-        v.Target.ShouldBe("task");
-    }
-
-    // TP-212
-    [Fact]
-    public void Each_types_ask_targets_its_own_park()
-    {
-        var held = new StateName("held");
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
-        {
-            States = [.. t.States.Where(s => s.Kind != StateKind.Park), new(held, StateKind.Park)],
-            Transitions = [.. t.Transitions.Where(x => x.Trigger != WorkflowTriggers.Answer),
-                new(held, TransitionTarget.ReturnToOrigin.Instance, WorkflowTriggers.Answer, [Human], null, [])],
-        });
-
-        var def = b.BuildOk();
-
-        TypeOf(def, TaskType).Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).Select(t => t.Target)
-            .ShouldBe([new TransitionTarget.State(held), new TransitionTarget.State(held)]);
-        TypeOf(def, Story).Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).Select(t => t.Target)
-            .ShouldBe([new TransitionTarget.State(Parked)]);
     }
 
     // TP-213
@@ -167,24 +128,6 @@ public class TypeRegistryTests
         var b = new DefinitionBuilder().Edit(Story, t => t with { States = [.. t.States.Select(s => s with { SatisfiesDependencies = false })] });
 
         Single(b, ViolationCode.Rejected).Message.ShouldContain("satisfies dependencies");
-    }
-
-    // TP-213
-    [Fact]
-    public void Satisfies_siblings_on_park_fails()
-    {
-        var b = new DefinitionBuilder().Edit(Story, t => t with { States = [.. t.States.Select(s => s with { SatisfiesSiblings = s.Kind == StateKind.Park })] });
-
-        Single(b, ViolationCode.Rejected).Target.ShouldBe("parked");
-    }
-
-    // TP-213
-    [Fact]
-    public void Satisfies_siblings_on_any_other_state_loads()
-    {
-        var b = new DefinitionBuilder().Edit(Story, t => t with { States = [.. t.States.Select(s => s with { SatisfiesSiblings = s.Kind != StateKind.Park })] });
-
-        b.BuildOk();
     }
 
     // TP-214
@@ -296,7 +239,7 @@ public class TypeRegistryTests
     {
         var b = StoryStage(WithFinding(), Stage(Work, Dev, review: new()));
 
-        var review = TypeOf(b.BuildOk(), Story).Stages.Single().Review!;
+        var review = TypeOf(b.BuildOk(), Story).Transitions.First(t => t.Review is not null).Review!;
 
         review.Feedback.ShouldBe(new FeedbackMode.ChildItems(Finding));
         review.ActivityKind.ShouldBe(ActivityKind.ReviewPass);
@@ -315,19 +258,18 @@ public class TypeRegistryTests
     {
         var b = StoryStage(new DefinitionBuilder(), Stage(Work, Dev, review: new(FeedbackMode.ActivityRecords.Instance)));
 
-        TypeOf(b.BuildOk(), Story).Stages.Single().Review!.Feedback.ShouldBe(FeedbackMode.ActivityRecords.Instance);
+        TypeOf(b.BuildOk(), Story).Transitions.First(t => t.Review is not null).Review!.Feedback.ShouldBe(FeedbackMode.ActivityRecords.Instance);
     }
 
     // TP-216
     [Fact]
     public void Child_items_type_not_allowed_under_stage_type_fails()
     {
-        var b = WithFinding().Edit(Flag, t => t with
+        var b = WithFinding().Edit(Flag, t => (t with
         {
-            States = [.. t.States, new(Parked, StateKind.Park)],
-            Transitions = [.. t.Transitions, Answer(Human)],
-            Stages = [Stage(Open, Dev, review: new(new FeedbackMode.ChildItems(Finding)))],
-        });
+            States = [.. t.States, new(Parked, StateKind.Normal)],
+            Transitions = [.. t.Transitions, Transition(Open, Resolved, Submit, Dev), Answer(Human)],
+        }).AddStage(Stage(Open, Dev, review: new(new FeedbackMode.ChildItems(Finding))), Parked));
 
         var v = Single(b, ViolationCode.IllegalChild);
 
@@ -368,7 +310,7 @@ public class TypeRegistryTests
     [Fact]
     public void Parent_states_must_be_states_of_an_allowed_parent_type()
     {
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with { Stages = [t.Stages[0] with { ParentStates = [Work, Backlog] }, t.Stages[1]] });
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t.ReplaceStages(Parked, Stage(Backlog, Dev) with { ParentStates = [Work, Backlog] }, Stage(InReview, Reviewer)));
 
         var v = Single(b, ViolationCode.UndeclaredState);
 
@@ -389,15 +331,13 @@ public class TypeRegistryTests
     public void Parent_states_and_projection_load_in_order()
     {
         SectionName[] projection = [new("Technical Direction"), new("Test Plan"), new("Acceptance Criteria")];
-        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t with
-        {
-            Stages = [t.Stages[0] with { ParentStates = [Work], ParentProjection = projection }, t.Stages[1]],
-        });
+        var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => t.ReplaceStages(Parked,
+            Stage(Backlog, Dev) with { ParentStates = [Work], ParentProjection = projection }, Stage(InReview, Reviewer)));
 
-        var stage = TypeOf(b.BuildOk(), TaskType).Stages[0];
+        var claim = TypeOf(b.BuildOk(), TaskType).ClaimAt(Backlog)!;
 
-        stage.ParentStates.ShouldBe([Work]);
-        stage.ParentProjection.ShouldBe(projection);
+        claim.Guards.Single().Args.ShouldBe(["work"]);
+        claim.Context!.Parent.ShouldBe(projection);
     }
 
     // TP-218
@@ -561,9 +501,8 @@ public class TypeRegistryTests
     public void Derived_rules_sharing_a_name_load()
     {
         var needsRevision = new StateName("needs-revision");
-        var b = WithFinding().Edit(Story, t => t with
+        var b = WithFinding().Edit(Story, t => t.ReplaceStages(Parked, Stage(Work, Dev, review: new())) with
         {
-            Stages = [Stage(Work, Dev, review: new())],
             DerivedRules =
             [
                 new(needsRevision, null, [new DerivedCondition.Children(Finding, Quantifier.AnyIn, Class(StateClass.NonTerminal))]),
@@ -602,12 +541,12 @@ public class TypeRegistryTests
     public void Class_resolving_empty_for_a_listed_child_type_fails_naming_type_and_class()
     {
         var b = new DefinitionBuilder().AddTask();
-        b.Gates.Add(Gate([TaskType, Flag], Class(StateClass.Park)));
+        b.Gates.Add(Gate([TaskType, Flag], Class(StateClass.SatisfiesDependencies)));
 
         var v = Single(b, ViolationCode.Rejected);
 
         v.Target.ShouldBe("flag");
-        v.Message.ShouldContain("'park'");
+        v.Message.ShouldContain("'satisfies-dependencies'");
     }
 
     // TP-223
@@ -618,7 +557,6 @@ public class TypeRegistryTests
 
         Class(StateClass.Terminal).Resolve(task).ShouldBe([Done], ignoreOrder: true);
         Class(StateClass.NonTerminal).Resolve(task).ShouldBe([Backlog, InReview, Parked], ignoreOrder: true);
-        Class(StateClass.Park).Resolve(task).ShouldBe([Parked], ignoreOrder: true);
         Class(StateClass.SatisfiesDependencies).Resolve(task).ShouldBe([Done], ignoreOrder: true);
         Class(StateClass.SatisfiesSiblings).Resolve(task).ShouldBe([InReview, Done], ignoreOrder: true);
         In(Backlog, Work).Resolve(task).ShouldBe([Backlog], ignoreOrder: true);
@@ -647,14 +585,13 @@ public class TypeRegistryTests
 
     // TP-224
     [Fact]
-    public void Stageless_type_has_no_park_no_ask_and_no_claim_entry()
+    public void Unclaimed_type_has_no_ask_and_no_claim()
     {
         var flag = TypeOf(new DefinitionBuilder().BuildOk(), Flag);
 
-        flag.Park.ShouldBeNull();
-        flag.Stages.ShouldBeEmpty();
+        flag.Claims.ShouldBeEmpty();
         flag.Transitions.ShouldNotContain(t => t.Trigger == WorkflowTriggers.Ask);
-        flag.States.Select(s => s.Name).ShouldAllBe(s => flag.StageAt(s) == null);
+        flag.States.Select(s => s.Name).ShouldAllBe(s => flag.ClaimAt(s) == null);
     }
 
     // TP-224
@@ -692,23 +629,20 @@ public class TypeRegistryTests
             Transitions = [.. t.Transitions, Transition(Work, new StateName("review"), Submit, Dev)],
         }), ViolationCode.AmbiguousTransition),
         ["agent-answer"] = (b => b.Edit(Story, t => t with { Transitions = [.. t.Transitions, Answer(Dev)] }), ViolationCode.RoleDenied),
-        ["rollup-stage"] = (b => b.Edit(Story, t => t with
-        {
-            States = [.. t.States, new(new StateName("auto"), StateKind.Normal)],
-            Stages = [.. t.Stages, Stage(new StateName("auto"), WorkflowRoles.System)],
-        }), ViolationCode.Rejected),
+        ["rollup-stage"] = (b => b.Edit(Story, t => (t with { States = [.. t.States, new(new StateName("auto"), StateKind.Normal)] })
+            .AddStage(Stage(new StateName("auto"), WorkflowRoles.System))), ViolationCode.Rejected),
         ["undeclared-flag-type"] = (b => b.FlagType = Ghost, ViolationCode.UndeclaredType),
         ["undeclared-child-rule"] = (b => b.Children.Add(new(new ItemTypeName("phantom"), Flag)), ViolationCode.UndeclaredType),
         ["illegal-output-child"] = (b => b.Edit(Story, t => t with
         {
-            Stages = [.. t.Stages.Select(s => s.State == Work ? s with { Output = OutputMap.Empty with { Children = [Story] } } : s)],
+            Transitions = [.. t.Transitions.Select(x => x.Trigger == Submit && x.Target == new TransitionTarget.State(Done) ? x with { Output = OutputMap.Empty with { Children = [Story] } } : x)],
         }), ViolationCode.IllegalChild),
         ["no-suffix"] = (b => b.Edit(Flag, t => t with { IdSuffix = null }), ViolationCode.Rejected),
         ["foreign-derived-state"] = (b => b.Edit(Flag, t => t with { DerivedRules = [new(new StateName("x"), Work, [AnyFlagResolved])] }), ViolationCode.UndeclaredState),
         ["suffix-not-letters"] = (b => b.Edit(Story, t => t with { IdSuffix = "S1" }), ViolationCode.Rejected),
         ["empty-derived"] = (b => b.Edit(Story, t => t with { DerivedRules = [new(new StateName("y"), null, [])] }), ViolationCode.Rejected),
         ["gate-min"] = (b => b.Gates.Add(Gate([Flag], Class(StateClass.Terminal), -1)), ViolationCode.Rejected),
-        ["class-empty"] = (b => b.Gates.Add(Gate([Flag], Class(StateClass.Park))), ViolationCode.Rejected),
+        ["class-empty"] = (b => b.Gates.Add(Gate([Flag], Class(StateClass.SatisfiesDependencies))), ViolationCode.Rejected),
         ["advance-no-rollup"] = (b => b.Advances.Add(new(Flag, Class(StateClass.Terminal), Story, TasksComplete)), ViolationCode.Rejected),
         ["no-dependency-satisfying"] = (b => b.Edit(Story, t => t with { States = [.. t.States.Select(s => s with { SatisfiesDependencies = false })] }), ViolationCode.Rejected),
     };

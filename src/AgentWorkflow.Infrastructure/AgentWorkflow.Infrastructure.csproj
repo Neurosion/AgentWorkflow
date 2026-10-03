@@ -16,8 +16,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Commands\commands.schema.json" LogicalName="AgentWorkflow.Infrastructure.Commands.commands.schema.json" />
-    <EmbeddedResource Include="Workflows\workflow.schema.json" LogicalName="AgentWorkflow.Infrastructure.Workflows.workflow.schema.json" />
-    <EmbeddedResource Include="Workflows/tree.schema.json" LogicalName="AgentWorkflow.Infrastructure.Workflows.tree.schema.json" />
+    <EmbeddedResource Include="Workflows/workflow.schema.json" LogicalName="AgentWorkflow.Infrastructure.Workflows.workflow.schema.json" />
   </ItemGroup>
 
 </Project>

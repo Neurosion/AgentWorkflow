@@ -14,7 +14,7 @@ public class OutputApplierTests
     private static readonly WorkItemId X1 = new("X-1");
     private static readonly WorkItemId X2 = new("X-2");
 
-    private static Outcome<WorkItem> Apply(StageDefinition stage, WorkItem item, string json, OutputMatch? when = null) =>
+    private static Outcome<WorkItem> Apply(StageSpec stage, WorkItem item, string json, OutputMatch? when = null) =>
         OutputApplier.Apply(Definition(), Sample.AsAction(stage, when), new ItemContext(item), Output(json), DevActor.Id, new OperationId("op-1"), Now) switch
         {
             Outcome<SubmitPlan>.Ok ok => Outcome.Ok(ok.Value.Item),
@@ -62,7 +62,7 @@ public class OutputApplierTests
         ]);
     }
 
-    private static StageDefinition CitingStage { get; } = Stage(
+    private static StageSpec CitingStage { get; } = Stage(
         InProgress, Dev, new OutputMap(new Dictionary<string, SectionName>(), [], [new ResolveRule(new ActivityKind("decision.answered"), CiteEach: true)], [], []));
 
     private static Activity Answered(string @ref) =>

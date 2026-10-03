@@ -164,8 +164,7 @@ public class EvaluateTests
                 Moved(Architected, InProgress),
                 Moved(InProgress, from == InProgress ? Parked : InReview),
                 .. from == InReview ? new[] { Moved(InReview, Parked) } : [],
-            ],
-            decisions: [new("Which?", ["a"], DevActor.Id, Now)]);
+            ]);
 
         var answer = Value(_policy.Evaluate(Definition(), new ItemContext(item), HumanActor, WorkflowTriggers.Answer, Empty, Now));
 
@@ -176,7 +175,7 @@ public class EvaluateTests
     [Fact]
     public void Answer_without_park_record_is_unreachable()
     {
-        var item = Item(Parked, decisions: [new("Which?", ["a"], DevActor.Id, Now)]);
+        var item = Item(Parked);
 
         Codes(Failures(_policy.Evaluate(Definition(), new ItemContext(item), HumanActor, WorkflowTriggers.Answer, Empty, Now)))
             .ShouldBe([ViolationCode.UnreachableState]);
@@ -227,7 +226,7 @@ public class EvaluateTests
     };
 
     private static RoleName StageRole(StateName state) =>
-        Value(Definition().TypeOf(Story)).StageAt(state)!.Role;
+        Value(Definition().TypeOf(Story)).ClaimAt(state)!.Roles[0];
 
     [Theory]
     [MemberData(nameof(AskAllowed))]
