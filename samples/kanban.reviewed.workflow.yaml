@@ -34,7 +34,14 @@ types:
       all:
         actions:
           obsoleted:
-          cancelled: {roles: human, to: cancelled}
+          # Terminates every open descendant in the same action; each child type needs a system exit (checked at load).
+          cancelled:
+            roles: human
+            to: cancelled
+            effects:
+              - {target: children, types: [task, code-review, security-review, decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       # Producers. Each resolves the review findings left by its reviewer on a bounce.
       backlog:
         actions:
@@ -186,7 +193,12 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: [human, system]}
+          obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       backlog:
         context: {parent: [Technical Direction, Test Plan]}
         actions:
@@ -220,6 +232,14 @@ types:
     id-suffix: R
     initial: open
     states:
+      all:
+        actions:
+          cancelled:
+            roles: [human, system]
+            to: wont-fix
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       open:
         actions:
           claim: {roles: dev}
@@ -241,7 +261,12 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: [human, system]}
+          obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       pending:
         context: {parent: Acceptance Criteria}
         output:
@@ -267,7 +292,12 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: [human, system]}
+          obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       pending:
         context: {parent: Acceptance Criteria}
         output:
@@ -293,7 +323,9 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: human}
+          obsoleted:
+            roles: [human, system]
+            effects: [{target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}]
       open:
         actions:
           answer: {roles: human, to: answered, output: {sections: {answer: Answer}}}
@@ -307,7 +339,7 @@ types:
       open:
         actions:
           resolved: {roles: human, to: resolved}
-          superseded: {roles: human, to: superseded}
+          superseded: {roles: [human, system], to: superseded}
       resolved: {kind: terminal, satisfies-dependencies: true}
       superseded: {kind: terminal}
 
@@ -320,11 +352,14 @@ children:
   - {parent: security-review, child: [finding, decision]}
   - {parent: "*", child: flag}
 
+# A cascading cancel plans the story and every open descendant as steps; a plan over the limit is refused whole.
+cascade: {max-steps: 200}
+
 rollups:
   gates:
     - {parent: story, to: done, child: task, all-in: {class: satisfies-dependencies}}
     - {parent: story, to: done, child: finding, all-in: {class: terminal}}
-    - {parent: story, to: [obsolete, cancelled], child: [task, finding, code-review, security-review],
+    - {parent: story, to: obsolete, child: [task, finding, code-review, security-review],
        all-in: {class: terminal}}
     - {parent: story, to: done, child: [code-review, security-review],
        all-in: {class: satisfies-dependencies}}

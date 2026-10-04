@@ -95,4 +95,22 @@ public class ReviewedSampleTests
             new StateName("done"), type: story, activities: [new(ActivityKind.Merge, ActivityOutcome.Clean, "abc123", DevActor.Id, Now, null)])), Now)
             .ShouldBe([new StateName("landed")]);
     }
+
+    private static string ReviewedText => File.ReadAllText(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
+
+    // A child type added under story without a cancel effect would survive a cancelled story.
+    [Fact]
+    public void Story_cancel_sweeps_every_child_type_the_story_allows()
+    {
+        var swept = Story.Transitions.Single(t => t.From == new StateName("in-progress") && t.Trigger == new TriggerName("cancelled"))
+            .Effects.SelectMany(e => e.Types).ToHashSet();
+
+        Reviewed.ChildRules.Where(r => r.Parent.Value == "story").Select(r => r.Child).ToList()
+            .ShouldAllBe(child => swept.Contains(child));
+    }
+
+    [Fact]
+    public void Definition_fails_to_load_when_a_swept_state_has_no_system_exit() =>
+        Failures(Parse(Mutate(ReviewedText, "superseded: {roles: [human, system], to: superseded}", "superseded: {roles: human, to: superseded}"), SampleDir, CommandCatalogs.Permissive()))
+            .ShouldNotBeEmpty();
 }
