@@ -167,4 +167,43 @@ public class OutputApplierTests
             ignoreOrder: true);
         item.PendingChanges.ShouldBeEmpty();
     }
+
+    private static SubmitPlan PlanOf(string json) =>
+        Value(OutputApplier.Apply(Definition(), Sample.AsAction(ArchitectStage, null), new ItemContext(Item(Architected)), Output(json), DevActor.Id, new OperationId("op-1"), Now));
+
+    private static SubmitPlan ChildPlan(ItemContext ctx, string json) =>
+        Value(OutputApplier.Apply(Sample.Definition, Sample.ActionOf(Sample.Story, Sample.Architected), ctx, Output(json), Sample.ArchitectActor.Id, Sample.Op, Sample.Now));
+
+    [Fact]
+    public void Relations_part_plans_a_link_per_target()
+    {
+        var plan = PlanOf("""{"relations": {"depends-on": ["X-1"]}}""");
+
+        plan.Links.ShouldBe([new PlannedLink("relations.depends-on", RelationKind.DependsOn, X1)]);
+    }
+
+    [Fact]
+    public void New_child_depends_on_plans_a_link_at_the_child_path()
+    {
+        var plan = ChildPlan(Sample.Ctx(Sample.StoryItem(Sample.Architected)), """{"children": {"task": [{"title": "Build it", "depends-on": ["T1"]}]}}""");
+
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, new WorkItemId("T1"))]);
+    }
+
+    [Fact]
+    public void Updated_child_depends_on_plans_a_link_at_the_child_path()
+    {
+        var story = Sample.StoryItem(Sample.Architected);
+        var own = Sample.Child(story, Sample.TaskType, Sample.Backlog, "T1", origin: new(Sample.Op, Sample.Architected));
+
+        var plan = ChildPlan(Sample.Ctx(story, children: [own]), """{"children": {"task": [{"id": "S-T1", "depends-on": ["X-1"]}]}}""");
+
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, X1)]);
+    }
+
+    [Fact]
+    public void Output_without_relations_plans_no_links()
+    {
+        PlanOf("""{"design": "the design"}""").Links.ShouldBeEmpty();
+    }
 }

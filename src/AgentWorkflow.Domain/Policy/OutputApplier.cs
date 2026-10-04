@@ -42,7 +42,7 @@ public static class OutputApplier
         }
 
         plan.Commands.ForEach(command => command());
-        return Outcome.Ok(new SubmitPlan(ctx.Item, plan.Drafts, plan.Updated));
+        return Outcome.Ok(new SubmitPlan(ctx.Item, plan.Drafts, plan.Updated) { Links = plan.Links });
     }
 
     private static void UnknownKeys(TransitionDefinition transition, StageOutput output, Plan plan)
@@ -205,6 +205,7 @@ public static class OutputApplier
                 continue;
             }
 
+            plan.Link(target, kind, ids);
             plan.Commands.Add(() => plan.Item.SetRelations(kind, ids));
         }
     }
@@ -238,7 +239,7 @@ public static class OutputApplier
 
                 if (spec.Id is { } id && plan.Ctx.Children.FirstOrDefault(c => c.Id == id && c.Parent == plan.Item.Id) is { } known)
                 {
-                    Update(known, childType, spec, plan);
+                    Update(known, childType, spec, entryTarget, plan);
                 }
                 else
                 {
@@ -249,7 +250,7 @@ public static class OutputApplier
     }
 
     // Only a child this stage created and nobody has moved yet may change; anything else is someone else's work.
-    private static void Update(WorkItem child, ItemTypeDefinition childType, ChildSpec spec, Plan plan)
+    private static void Update(WorkItem child, ItemTypeDefinition childType, ChildSpec spec, string target, Plan plan)
     {
         if (child.Type != childType.Name || child.Origin?.Stage != plan.Transition.From || child.State != childType.Initial)
         {
@@ -260,6 +261,7 @@ public static class OutputApplier
             return;
         }
 
+        plan.Link($"{target}.{OutputKeys.DependsOn}", RelationKind.DependsOn, spec.DependsOn);
         plan.Commands.Add(() =>
         {
             if (spec.Title is { } title)
@@ -296,6 +298,7 @@ public static class OutputApplier
             return;
         }
 
+        plan.Link($"{target}.{OutputKeys.DependsOn}", RelationKind.DependsOn, spec.DependsOn);
         plan.Drafts.Add(new(
             childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Transition.From),
             spec.Scope ?? FileScope.Empty, spec.DependsOn ?? [], spec.Sections ?? []));
@@ -492,6 +495,11 @@ public static class OutputApplier
         public List<ChildDraft> Drafts { get; } = [];
 
         public List<WorkItem> Updated { get; } = [];
+
+        public List<PlannedLink> Links { get; } = [];
+
+        public void Link(string path, RelationKind kind, IEnumerable<WorkItemId>? targets) =>
+            Links.AddRange((targets ?? []).Select(t => new PlannedLink(path, kind, t)));
 
         // Output child and finding types are validated at load, so they always resolve.
         public ItemTypeDefinition TypeOf(ItemTypeName type) =>
