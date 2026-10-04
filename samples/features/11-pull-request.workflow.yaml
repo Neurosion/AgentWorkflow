@@ -2,7 +2,8 @@
 # Worktree:RepoRoot and a server variable AW_GH_TOKEN holding a narrowly scoped GitHub token (the child sees it as GH_TOKEN).
 # Flow: dev claims (worktree opens), submits with a PR title (lint, tests, branch pushed, PR opened, all before the
 # commit, so any failure leaves the item where it was), a human reviews the PR on GitHub and approves here, the worktree goes.
-# Keys shown: before, after, command, with, output.schema (the title is checked against a pattern before it reaches `gh`).
+# Keys shown: before, after, command, with, guards (fields-present declares the `title` output key), output.schema (the title is checked against a pattern before it reaches `gh`).
+# A title is a single token (letters, digits, . _ : , ( ) / -; no spaces), e.g. Add-login-page.
 # open-pr fails if a PR already exists for the branch: a retry after a later failure needs a different step order.
 id: Pull request
 flag-type: flag
@@ -23,6 +24,7 @@ types:
           submitted:
             roles: dev
             to: in-review
+            guards: {fields-present: title}
             output: {schema: schemas/pr-submit.json}
             before:
               - lint

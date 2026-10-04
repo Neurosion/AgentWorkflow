@@ -491,7 +491,7 @@ Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an i
         args: [-C, "{repo}", merge, --no-ff, {if: message, args: [-m, "{message}"]}, "{ref}"]
       inputs:
         ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"                       # bare pattern = required
-        message: {pattern: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}", required: false}
+        message: {pattern: "(?!-)[A-Za-z0-9._:,()/-]{1,120}", required: false}
       env: [PATH, HOME, GIT_TERMINAL_PROMPT: "0"]
       records: merge
   ```

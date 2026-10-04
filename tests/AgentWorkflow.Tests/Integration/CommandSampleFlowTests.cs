@@ -134,10 +134,6 @@ public sealed class PullRequestSampleFlowTests
     private const string Id = "AW-T-1";
     private const string Title = "Add-login-page";
 
-    // samples/features/11-pull-request.workflow.yaml declares no `title` output key (OutputApplier.KnownKeys), so a dev cannot
-    // submit the title it requires. Un-skip once the sample carries `guards: {fields-present: title}` (flag raised on the story).
-    private const string TitleKeyUnknown = "Sample 11 rejects the title key it requires.";
-
     private static readonly string[] BeforeCommit = ["lint", "run-tests", "push-branch", "open-pr"];
 
     private static CommandPipeline Seeded(string status = "backlog")
@@ -159,7 +155,7 @@ public sealed class PullRequestSampleFlowTests
         p.Runner.Names.ShouldBe(["open-worktree"]);
     }
 
-    [Fact(Skip = TitleKeyUnknown)]
+    [Fact]
     public async Task Submitting_pushes_the_branch_and_opens_the_pull_request_before_the_commit()
     {
         await using var p = Seeded();
@@ -175,6 +171,8 @@ public sealed class PullRequestSampleFlowTests
         pr.Args.ShouldBe(["pr", "create", "--head", p.Branch(Id), "--title", Title, "--body", Id]);
         pr.WorkingDirectory.ShouldBe(p.RepoRoot);
         (await p.Stored(Id)).State.Value.ShouldBe("in-review");
+        // The title only feeds the command; it is not written to the note as a section.
+        p.Vault.Markdown(Id)!.ShouldNotContain("## Title");
     }
 
     [Fact]
@@ -200,9 +198,11 @@ public sealed class PullRequestSampleFlowTests
         p.Runner.Calls.ShouldBeEmpty();
     }
 
-    [Theory(Skip = TitleKeyUnknown)]
+    [Theory]
     [InlineData("-bad")]
     [InlineData("bad;title")]
+    [InlineData("Add login page")]
+    [InlineData("a b")]
     [InlineData("")]
     public async Task A_title_the_schema_rejects_runs_no_command(string title)
     {
@@ -229,8 +229,33 @@ public sealed class PullRequestSampleFlowTests
         var result = await p.Submit("dev", "d1", Id, "submitted");
 
         (await Pipeline.Errors(Task.FromResult(result))).ShouldContain("schema-invalid");
-        Pointers(result).ShouldBe([""]);
         p.Runner.Calls.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task A_title_with_a_space_is_rejected_at_the_title_only()
+    {
+        await using var p = Seeded();
+        await p.Claim("dev", "d1");
+        p.Runner.Calls.Clear();
+
+        var result = await p.Submit("dev", "d1", Id, "submitted", Output("Add login page"));
+
+        (await Pipeline.Errors(Task.FromResult(result))).ShouldContain("schema-invalid");
+        Pointers(result).ShouldBe(["/title"]);
+    }
+
+    [Fact]
+    public async Task The_catalog_patterns_take_single_token_titles_and_messages_only()
+    {
+        await using var p = Seeded();
+        var openPr = p.Catalog.Find("open-pr")!.Inputs["title"].Pattern;
+        var message = p.Catalog.Find("merge-branch")!.Inputs["message"].Pattern;
+
+        Matches("Add-login-page", openPr).ShouldBeTrue();
+        Matches("Add login page", openPr).ShouldBeFalse();
+        Matches("Merge-feature-x", message).ShouldBeTrue();
+        Matches("Merge feature x", message).ShouldBeFalse();
     }
 
     [Fact]
@@ -246,7 +271,7 @@ public sealed class PullRequestSampleFlowTests
         fromSchema.ShouldBe($"^{fromCatalog}$");
     }
 
-    [Theory(Skip = TitleKeyUnknown)]
+    [Theory]
     [InlineData("lint", 0)]
     [InlineData("run-tests", 1)]
     [InlineData("push-branch", 2)]
@@ -265,6 +290,8 @@ public sealed class PullRequestSampleFlowTests
         (await p.Stored(Id)).State.Value.ShouldBe("backlog");
         p.Vault.Markdown(Id).ShouldBe(before);
     }
+
+    private static bool Matches(string value, string pattern) => System.Text.RegularExpressions.Regex.IsMatch(value, $"^(?:{pattern})$");
 
     private static IEnumerable<string?> Pointers(ModelContextProtocol.Protocol.CallToolResult result) =>
         Mcp.Reading.TestServer.Json(result).GetProperty("violations").EnumerateArray()
