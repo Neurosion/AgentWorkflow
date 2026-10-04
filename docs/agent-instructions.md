@@ -49,11 +49,11 @@ Triggers are the action names; pass them as `trigger` where not inferred.
 |---|---|---|
 | `business-analyst` | story `backlog` | `defined`: `{description, use-cases, acceptance-criteria}` → `defined` |
 | `architect` | story `defined` | `architected`: `{technical-direction, relations?: {depends-on, blocks}, children: {task: [{title, scope?, depends-on?, sections?}], code-review: [{title}], security-review: [{title}]}}` → `architected`. Needs a `Description` section. |
-| `qa` | story `architected` | `test-planned`: `{test-plan}` → `test-planned` (gate: tasks in `backlog`, reviews `pending`, ≥ 1 each) |
+| `qa` | story `architected` | `test-planned`: `{test-plan}` → `test-planned` (gate: tasks in `backlog` or `obsolete`, reviews `pending` or `obsolete`, ≥ 1 each) |
 | `dev` | task `backlog` once story `in-progress` (`submitted`: `{commit?}` → `in-review`, resolves open review records); finding `open` (`fixed`: `{}`). Story `test-planned` has no claim: find it (`query_work_items`) and `submit(story, {}, "started")` → `in-progress`. | Code lives in the repo, not the output. |
 | `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: []}` or `{outcome: findings, findings: [{title, text}]}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). Triggers `approved` / `changes-requested`. |
 | `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
-| `human` | none | `assign`; `submit(decision, {"answer": "..."}, "answer")`; `submit(story, {}, "approved"\|"cancelled")`; `submit(flag, {}, "resolved"\|"superseded")`; finding `wont-fix`. Human-only moves need no lease, even from a claim state. |
+| `human` | none | `assign`; `submit(decision, {"answer": "..."}, "answer")`; `submit(story, {}, "approved"\|"cancelled")`; `submit(flag, {}, "resolved"\|"superseded")`; finding `wont-fix`; `submit(task\|code-review\|security-review, {}, "obsoleted")` (leaf `obsoleted` is human-only in the kanban samples; stage roles get `role-denied`). `cancelled` on a story sweeps every open descendant. Human-only moves need no lease, even from a claim state. |
 
 Every claiming role may `ask`. `get_workflow(type)` is authoritative for any other definition.
 

@@ -6,7 +6,7 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Reads: Description, Use Cases, Acceptance Criteria (`get_context`); the code and ADRs it touches, per context budget.
 - Output → `submit(story, {technical-direction, children: {task, code-review, security-review}, relations?})`.
   - `technical-direction`: the format in `definitions.md`.
-  - `children.task[]`: `{title, scope: [globs], depends-on: [sibling ids], sections?}`. Resubmitting with a child `id` updates it.
+  - `children.task[]`: `{title, scope: [globs], depends-on: [sibling ids], sections?}`. Resubmitting with a child `id` updates it, unless a design-review bounce already swept the set (reviewed and commands samples): swept children are `obsolete`, revising one by id is refused, so resubmit without ids to create a fresh set.
   - `children.code-review[]`, `children.security-review[]`: ≥ 1 each, `{title}`.
   - `relations`: `{depends-on: [ids], blocks: [ids]}`, optional.
 

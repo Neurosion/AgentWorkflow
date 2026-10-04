@@ -51,7 +51,14 @@ types:
       all:
         actions:
           obsoleted:
-          cancelled: {roles: human, to: cancelled}
+          # Terminates every open descendant in the same action; each child type needs a system exit (checked at load).
+          cancelled:
+            roles: human
+            to: cancelled
+            effects:
+              - {target: children, types: [task, code-review, security-review, decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}
       backlog:
         actions:
           claim: {roles: business-analyst}
@@ -105,8 +112,8 @@ types:
       cancelled: {kind: terminal}
     derived:
       - {name: reviewed, state: in-review,
-         when: [{child: code-review, all-in: {class: satisfies-dependencies}},
-                {child: security-review, all-in: {class: satisfies-dependencies}}]}
+         when: [{child: code-review, all-in: [passed, obsolete]},
+                {child: security-review, all-in: [passed, obsolete]}]}
       - {name: needs-revision, when: [{child: code-review, any-in: changes-requested}]}
       - {name: needs-revision, when: [{child: security-review, any-in: changes-requested}]}
       # Findings filed directly on a story (by hand, or legacy).
@@ -120,6 +127,11 @@ types:
       all:
         actions:
           obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}
       backlog:
         context: {parent: [Technical Direction, Test Plan]}
         actions:
@@ -153,6 +165,14 @@ types:
     id-suffix: R
     initial: open
     states:
+      all:
+        actions:
+          cancelled:
+            roles: [human, system]
+            to: wont-fix
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}
       open:
         actions:
           claim: {roles: dev}
@@ -174,7 +194,12 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: reviewers}
+          obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}
       pending:
         context: {parent: Acceptance Criteria}
         output:
@@ -200,7 +225,12 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: reviewers}
+          obsoleted:
+            roles: [human, system]
+            effects:
+              - {target: children, types: [decision], states: {class: non-terminal}, set: {status: obsolete}}
+              - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
+              - {target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}
       pending:
         context: {parent: Acceptance Criteria}
         output:
@@ -226,7 +256,9 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: human}
+          obsoleted:
+            roles: [human, system]
+            effects: [{target: children, types: [flag], states: {class: non-terminal}, set: {status: wont-fix}}]
       open:
         actions:
           answer: {roles: human, to: answered, output: {sections: {answer: Answer}}}
@@ -243,7 +275,7 @@ types:
     states:
       all:
         actions:
-          wont-fix: {roles: human, to: wont-fix}
+          wont-fix: {roles: [human, system], to: wont-fix}
       open:
         actions:
           route-scope-question: {roles: dispatcher, to: routed-to-business-analyst}
@@ -301,21 +333,24 @@ children:
   - {parent: security-review, child: [finding, decision]}
   - {parent: "*", child: flag}
 
+# A cascading cancel plans the story and every open descendant as steps; a plan over the limit is refused whole.
+cascade: {max-steps: 200}
+
 rollups:
   gates:
-    - {parent: story, to: done, child: task, all-in: {class: satisfies-dependencies}}
+    - {parent: story, to: done, child: task, all-in: [done, obsolete]}
     - {parent: story, to: done, child: finding, all-in: {class: terminal}}
-    - {parent: story, to: [obsolete, cancelled], child: [task, finding, code-review, security-review],
+    - {parent: story, to: obsolete, child: [task, finding, code-review, security-review],
        all-in: {class: terminal}}
-    - {parent: story, to: done, child: [code-review, security-review],
-       all-in: {class: satisfies-dependencies}}
-    - {parent: story, to: test-planned, child: task, all-in: backlog, min: 1}
-    - {parent: story, to: test-planned, child: code-review, all-in: pending, min: 1}
-    - {parent: story, to: test-planned, child: security-review, all-in: pending, min: 1}
+    - {parent: story, to: done, child: code-review, all-in: [passed, obsolete]}
+    - {parent: story, to: done, child: security-review, all-in: [passed, obsolete]}
+    - {parent: story, to: test-planned, child: task, all-in: [backlog, obsolete], min: 1}
+    - {parent: story, to: test-planned, child: code-review, all-in: [pending, obsolete], min: 1}
+    - {parent: story, to: test-planned, child: security-review, all-in: [pending, obsolete], min: 1}
     - {parent: code-review, to: passed, child: finding, all-in: {class: terminal}}
     - {parent: security-review, to: passed, child: finding, all-in: {class: terminal}}
   advances:
-    - {child: task, states: {class: satisfies-dependencies}, parent: story,
+    - {child: task, states: [done, obsolete], parent: story,
        trigger: tasks-complete}
     - {child: finding, states: {class: terminal}, parent: code-review,
        trigger: findings-resolved}

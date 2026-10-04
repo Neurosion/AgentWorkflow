@@ -14,14 +14,14 @@ public class GetWorkflowTests
             [*] --> backlog
             backlog --> awaiting_decision : ask (dev)
             backlog --> in_review : submitted (dev)
-            backlog --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
+            backlog --> obsolete : obsoleted (human, system)
             in_review --> awaiting_decision : ask (code-reviewer)
             in_review --> done : approved (code-reviewer)
             in_review --> backlog : changes-requested (code-reviewer)
-            in_review --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
+            in_review --> obsolete : obsoleted (human, system)
             awaiting_decision --> backlog : resume (system)
             awaiting_decision --> in_review : resume (system)
-            awaiting_decision --> obsolete : obsoleted (business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human)
+            awaiting_decision --> obsolete : obsoleted (human, system)
             done --> [*]
             obsolete --> [*]
 
@@ -57,7 +57,7 @@ public class GetWorkflowTests
         (claim.To, claim.Lease).ShouldBe(("defined", "01:00:00"));
         claim.Roles.ShouldBe(["architect"]);
         claim.Projection.ShouldBe(["Description", "Use Cases", "Acceptance Criteria"]);
-        story.Gates.ShouldContain(g => g.To.Contains("done") && g.Children.Contains("task") && g.States.Class == "satisfies-dependencies");
+        story.Gates.ShouldContain(g => g.To.Contains("done") && g.Children.Contains("task") && g.States.States != null && g.States.States.SequenceEqual(new[] { "done", "obsolete" }));
         story.Advances.Select(a => a.Trigger).ShouldBe(["tasks-complete", "resume"]);
         story.Derived.Select(d => d.Name).ShouldContain("reviewed");
         story.Children.ShouldContain("flag");

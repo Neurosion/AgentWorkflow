@@ -45,18 +45,19 @@ public class DefinitionSchemaTests
     [InlineData("child", "{parent: finding, child: decision}", "{parent: finding, child: [decision]}")]
     [InlineData("to", "{parent: story, to: done, child: task,", "{parent: story, to: [done], child: task,")]
     [InlineData("gate child", "{parent: story, to: done, child: task,", "{parent: story, to: done, child: [task],")]
-    [InlineData("all-in", "all-in: backlog, min: 1}", "all-in: [backlog], min: 1}")]
+    [InlineData("all-in", "child: task, all-in: [done, obsolete]}", "child: task, all-in: [done]}")]
     [InlineData("parent-in", "guards: {parent-in: in-progress}", "guards: {parent-in: [in-progress]}")]
     [InlineData("roles", "ask: {roles: dev}", "ask: {roles: [dev]}")]
-    [InlineData("states", "{child: task, states: {class: satisfies-dependencies}", "{child: task, states: [done]")]
+    [InlineData("states", "{child: task, states: [done, obsolete]", "{child: task, states: [done]")]
     public void Scalar_and_one_element_list_load_identically(string field, string scalar, string list)
     {
         var baseline = SampleText;
-        if (field == "states")
+        // The sample's selectors are two-element lists; compare a scalar and a one-element list against each other.
+        if (field is "states" or "all-in")
         {
-            // Advance states have no scalar in the sample; compare scalar and list against each other.
-            baseline = Mutate(SampleText, scalar, "{child: task, states: done");
-            scalar = "{child: task, states: done";
+            var single = field == "states" ? "{child: task, states: done" : "child: task, all-in: done}";
+            baseline = Mutate(SampleText, scalar, single);
+            scalar = single;
         }
 
         Describe(Loaded(Parse(Mutate(baseline, scalar, list))).Definition)
@@ -67,13 +68,14 @@ public class DefinitionSchemaTests
     [Fact]
     public void Class_form_parses_to_a_class_selector()
     {
-        Definition.Gates[0].Selector.ShouldBe(new StateSelector.Class(StateClass.SatisfiesDependencies));
-        Definition.Gates[4].Selector.ShouldBe(new StateSelector.States([new("backlog")]));
+        Definition.Gates[1].Selector.ShouldBe(new StateSelector.Class(StateClass.Terminal));
+        Definition.Gates[0].Selector.ShouldBe(new StateSelector.States([new("done"), new("obsolete")]));
+        Definition.Gates[5].Selector.ShouldBe(new StateSelector.States([new("backlog"), new("obsolete")]));
     }
 
     // TP-57, TP-260
     [Theory]
-    [InlineData("all-in: {class: terminal}}\n    - {parent: story, to: [obsolete", "all-in: {class: finished}}\n    - {parent: story, to: [obsolete", "rollups.gates[1].all-in.class")]
+    [InlineData("to: done, child: finding, all-in: {class: terminal}}", "to: done, child: finding, all-in: {class: finished}}", "rollups.gates[1].all-in.class")]
     [InlineData("obsolete: {kind: terminal}", "obsolete: {kind: final}", "types.story.states.obsolete.kind")]
     [InlineData("{parent: story, to: done, child: task, all-in:", "{parent: story, to: done, child: task, some-in:", "rollups.gates[0].some-in")]
     [InlineData("feedback: activity-records", "feedback: records", "types.task.states.in-review.output.feedback")]

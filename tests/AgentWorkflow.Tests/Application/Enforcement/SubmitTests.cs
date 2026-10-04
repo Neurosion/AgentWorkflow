@@ -225,7 +225,7 @@ public class SubmitTests
     [Fact]
     public async Task A_cascade_over_the_step_limit_refuses_the_submit_and_writes_nothing()
     {
-        _runtime = Runtime(WorkflowYaml.Mutate(EffectLoadingTests.ReReviewAll, "flag-type: flag", "flag-type: flag\ncascade: {max-steps: 1}"));
+        _runtime = Runtime(WorkflowYaml.Mutate(EffectLoadingTests.ReReviewAll, "cascade: {max-steps: 200}", "cascade: {max-steps: 1}"));
         Note(Story, "story", "in-review")
             .Note("AW-US-1-CR1", "code-review", "changes-requested", Parent(Story))
             .Note("AW-US-1-CR1-R1", "finding", "open", Parent("AW-US-1-CR1"), Leased("dev-1"))
