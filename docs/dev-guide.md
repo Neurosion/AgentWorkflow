@@ -145,6 +145,12 @@ next-child: {"R":2}
 - Children found by `parent` link; `references` derived on read.
 - No `type` key = legacy layout: parsed by `LegacyNoteParser`, `legacy-format` warning, writes refused.
 
+## Link types
+
+- Names come from the workflow `links:` catalog (`LinkTypeDefinition`); Domain and Application name none. `LinkRules` validates a submit against it; `Readiness` and `OutputApplier` read it.
+- One direction is stored (on the source). `GetWorkItem` derives the inverse by `RelationTo` query. Only legacy notes holding both `depends-on` and `blocks` need the `RelationKind` constants, for read-time dedupe.
+- Fitness: `LinkNeutralityFitnessTests` fails on any sample link or inverse name in a Domain/Application string literal, except `Primitives/RelationKind.cs`.
+
 ## Extending
 
 - **Tool**: const in `ToolNames` → rule in `RoleTools.For` → use case in Application returning `Outcome<T>` (register in `ServerComposition`) → `[McpServerToolType]` class in `Mcp/Tools/...` (`.WithTools<T>()`) → tests (`Mcp/Reading/ToolSurfaceTests`, role surface).

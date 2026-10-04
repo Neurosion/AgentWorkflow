@@ -53,8 +53,10 @@ internal sealed class DefinitionBuilder
 
     public List<AdvanceRule> Advances { get; } = [];
 
+    public List<LinkTypeDefinition> Links { get; } = [];
+
     public Outcome<WorkflowDefinition> Build() =>
-        WorkflowDefinition.Create(new WorkflowId("wf"), Types, FlagType, FindingType, Children, Gates, Advances);
+        WorkflowDefinition.Create(new WorkflowId("wf"), Types, FlagType, FindingType, Children, Gates, Advances, links: Links);
 
     public WorkflowDefinition BuildOk() =>
         Build().ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;

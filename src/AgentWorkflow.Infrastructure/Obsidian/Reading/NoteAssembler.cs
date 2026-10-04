@@ -7,9 +7,9 @@ namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
 // Embedded = children held inside a legacy note; they share its token.
 public sealed record NoteFamily(Versioned<WorkItem> Item, IReadOnlyList<Versioned<WorkItem>> Embedded);
 
-public sealed class NoteAssembler(LegacyNoteParser legacy, ObsidianReadingOptions reading)
+public sealed class NoteAssembler(LegacyNoteParser legacy, ObsidianReadingOptions reading, IEnumerable<string>? linkNames = null)
 {
-    private readonly IReadOnlySet<RelationKind> _relations = NoteKeys.ReadableRelations(reading.RelationKinds);
+    private readonly IReadOnlySet<RelationKind> _relations = NoteKeys.ReadableRelations(reading.RelationKinds.Concat(linkNames ?? []));
 
     // WorkItem needs a type; stands in when none is readable, alongside a blocking violation.
     public static readonly ItemTypeName MissingType = new("missing-type");

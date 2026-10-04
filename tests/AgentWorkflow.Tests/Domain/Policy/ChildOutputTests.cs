@@ -34,7 +34,7 @@ public class ChildOutputTests
         draft.Title.ShouldBe("Build it");
         draft.State.ShouldBe(Backlog);
         draft.Scope.ShouldBe(new FileScope(["src/**"]));
-        draft.DependsOn.ShouldBe([new WorkItemId("S-T9")]);
+        draft.Relations.ShouldBe([new Relation(RelationKind.DependsOn, new WorkItemId("S-T9"))]);
         draft.Sections.ShouldBe([new KeyValuePair<SectionName, string>(Description, "do it")]);
     }
 
@@ -273,11 +273,11 @@ public class ChildOutputTests
         string[] keys =
         [
             OutputKeys.Activities, OutputKeys.Relations, OutputKeys.Children, OutputKeys.Outcome, OutputKeys.Findings, OutputKeys.Kind,
-            OutputKeys.Note, OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, OutputKeys.DependsOn, OutputKeys.Sections, OutputKeys.Text,
+            OutputKeys.Note, OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, OutputKeys.Sections, OutputKeys.Text,
         ];
 
         keys.ShouldBe(
-            ["activities", "relations", "children", "outcome", "findings", "kind", "note", "id", "title", "scope", "depends-on", "sections", "text"]);
+            ["activities", "relations", "children", "outcome", "findings", "kind", "note", "id", "title", "scope", "sections", "text"]);
     }
 
     // TP-244

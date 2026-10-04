@@ -30,7 +30,7 @@ public class ItemReadTests
             Item("S1-T1-R1-F1", "flag", "open", parent: "S1-T1-R1"));
         _reader.Reports[new("S1-T1")] = new ReconcileReport([], [new(ViolationCode.LegacyFormat, "Legacy layout.", "S1-T1")]);
 
-        var view = Ok(await new GetWorkItem(Loader, Sample()).RunAsync("S1-T1", Ct));
+        var view = Ok(await new GetWorkItem(Loader, Sample(), _reader).RunAsync("S1-T1", Ct));
 
         view.Type.ShouldBe("task");
         view.Parent.ShouldBe("S1");
@@ -40,12 +40,23 @@ public class ItemReadTests
         view.Reconcile.Warnings.Select(v => v.Code).ShouldContain("legacy-format");
     }
 
+    // TC32
+    [Fact]
+    public async Task A_link_shows_under_its_name_on_the_source_and_under_the_inverse_name_on_the_target()
+    {
+        _reader.Add(Item("S1", state: "in-progress"), Item("S1-T1", "task", parent: "S1", relations: [DependsOn("S1-T2")]), Item("S1-T2", "task", parent: "S1"));
+        var get = new GetWorkItem(Loader, Sample(), _reader);
+
+        Ok(await get.RunAsync("S1-T1", Ct)).Relations.ShouldBe([new RelationView("depends-on", "S1-T2")]);
+        Ok(await get.RunAsync("S1-T2", Ct)).Relations.ShouldBe([new RelationView("required-by", "S1-T1")]);
+    }
+
     [Fact]
     public async Task Clean_item_has_an_empty_reconcile()
     {
         _reader.Add(Item("S1"));
 
-        var view = Ok(await new GetWorkItem(Loader, Sample()).RunAsync("S1", Ct));
+        var view = Ok(await new GetWorkItem(Loader, Sample(), _reader).RunAsync("S1", Ct));
 
         view.Reconcile.Blocking.ShouldBeEmpty();
         view.Reconcile.Warnings.ShouldBeEmpty();
@@ -55,7 +66,7 @@ public class ItemReadTests
     [Fact]
     public async Task Missing_or_blank_id_fails()
     {
-        var get = new GetWorkItem(Loader, Sample());
+        var get = new GetWorkItem(Loader, Sample(), _reader);
 
         (await get.RunAsync("NOPE", Ct)).ShouldBeOfType<Outcome<WorkItemView>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.NotFound);
         (await get.RunAsync(" ", Ct)).ShouldBeOfType<Outcome<WorkItemView>.Failed>().Violations.ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.Rejected);

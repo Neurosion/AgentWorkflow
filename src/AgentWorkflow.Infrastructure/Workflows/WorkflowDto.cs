@@ -29,6 +29,8 @@ internal sealed class WorkflowDto
     public RollupsDto Rollups { get; init; } = new();
 
     public Dictionary<string, IReadOnlyList<string>> PathSets { get; init; } = [];
+
+    public List<LinkDto> Links { get; init; } = [];
 }
 
 internal sealed class ItemTypeDto
@@ -198,6 +200,26 @@ internal sealed class ChildRuleDto
 
     [JsonConverter(typeof(NamesConverter))]
     public IReadOnlyList<string> Child { get; init; } = [];
+}
+
+// Schema-required fields are non-null by the time this is read; cardinality is the schema's one|many.
+internal sealed class LinkDto
+{
+    public string Name { get; init; } = "";
+
+    [JsonConverter(typeof(NamesConverter))]
+    public IReadOnlyList<string> Sources { get; init; } = [];
+
+    [JsonConverter(typeof(NamesConverter))]
+    public IReadOnlyList<string> Targets { get; init; } = [];
+
+    public string Cardinality { get; init; } = "";
+
+    public bool Cycles { get; init; }
+
+    public string Inverse { get; init; } = "";
+
+    public bool Blocking { get; init; }
 }
 
 internal sealed class CascadeDto

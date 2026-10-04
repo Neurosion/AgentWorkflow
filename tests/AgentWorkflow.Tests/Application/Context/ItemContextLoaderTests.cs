@@ -43,6 +43,17 @@ public class ItemContextLoaderTests
     }
 
     [Fact]
+    public async Task Dependencies_follow_relations_of_any_kind_not_only_depends_on()
+    {
+        _reader.Add(
+            Item("T", "task", parent: "S", relations: [new(new RelationKind("needs"), new WorkItemId("Y"))]),
+            Item("S"),
+            Item("Y", "task", "done", parent: "S"));
+
+        (await Load("T")).Dependencies.Select(d => d.Id.Value).ShouldBe(["Y"]);
+    }
+
+    [Fact]
     public async Task Ancestor_walk_stops_one_past_max_depth_so_reconcile_reports_it()
     {
         _reader.Add(Item("A0"), Item("A1", parent: "A0"), Item("A2", parent: "A1"), Item("A3", parent: "A2"), Item("A4", parent: "A3"));

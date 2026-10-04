@@ -6,6 +6,7 @@ using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Infrastructure.Obsidian.Legacy.Parsing;
 using AgentWorkflow.Infrastructure.Obsidian.Transport;
+using AgentWorkflow.Infrastructure.Workflows;
 using Microsoft.Extensions.Options;
 
 namespace AgentWorkflow.Infrastructure.Obsidian.Reading;
@@ -15,9 +16,22 @@ public sealed class ObsidianWorkItemReader(
     ObsidianClient client,
     IOptionsMonitor<ObsidianOptions> obsidian,
     IOptionsMonitor<ObsidianReadingOptions> reading,
-    IOptionsMonitor<LegacyReadingOptions> legacy) : IWorkItemReader
+    IOptionsMonitor<LegacyReadingOptions> legacy,
+    ILinkNames linkNames) : IWorkItemReader
 {
-    public ProviderCapabilities Capabilities => ObsidianQueryCapabilities.For(reading.CurrentValue);
+    // The composition root resolves this one: the link names come from the registered workflows.
+    public ObsidianWorkItemReader(
+        ObsidianClient client,
+        IOptionsMonitor<ObsidianOptions> obsidian,
+        IOptionsMonitor<ObsidianReadingOptions> reading,
+        IOptionsMonitor<LegacyReadingOptions> legacy,
+        YamlWorkflowDefinitionReader definitions,
+        IOptions<WorkflowRegistryOptions> registry)
+        : this(client, obsidian, reading, legacy, new RegisteredLinkNames(definitions, registry))
+    {
+    }
+
+    public ProviderCapabilities Capabilities => ObsidianQueryCapabilities.For(reading.CurrentValue, linkNames.Names);
 
     public Task<Versioned<WorkItem>?> GetAsync(WorkItemId id, CancellationToken ct)
     {
@@ -107,7 +121,7 @@ public sealed class ObsidianWorkItemReader(
         return [.. items.Values.Where(i => spec.IsSatisfiedBy(i.Value))];
     }
 
-    private NoteAssembler Assembler() => new(new LegacyNoteParser(legacy.CurrentValue), reading.CurrentValue);
+    private NoteAssembler Assembler() => new(new LegacyNoteParser(legacy.CurrentValue), reading.CurrentValue, linkNames.Names);
 
     // Version first: an edit between the two GETs leaves the token older than the content, so a later write gets 412.
     private async Task<(ConcurrencyToken Token, string Markdown)?> ReadNoteAsync(WorkItemId id, CancellationToken ct) =>

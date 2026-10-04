@@ -28,7 +28,15 @@ internal sealed class DefinitionMapper(YamlTree tree, GuardResolver guards, Json
             dto.Rollups.Advances.Select(a => new AdvanceRule(new(a.Child), Selector(Required(a.States)), new(a.Parent), new(a.Trigger))),
             dto.Cascade?.MaxSteps is { } steps ? new CascadeSettings(steps) : null,
             dto.Fields.Select(f => new FieldDefinition(f.Key, Enum.Parse<FieldType>(f.Value, ignoreCase: true))),
-            dto.PathSets);
+            dto.PathSets,
+            dto.Links.Select(l => new LinkTypeDefinition(
+                l.Name,
+                [.. l.Sources.Select(s => new ItemTypeName(s))],
+                [.. l.Targets.Select(t => new ItemTypeName(t))],
+                Enum.Parse<LinkCardinality>(l.Cardinality, ignoreCase: true),
+                l.Cycles,
+                l.Inverse,
+                l.Blocking)));
 
         IReadOnlyList<Violation> all = [.. _violations, .. result is Outcome<WorkflowDefinition>.Failed f ? f.Violations : []];
         return all.Count == 0 ? result : Outcome.Fail<WorkflowDefinition>(all);

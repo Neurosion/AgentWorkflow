@@ -166,9 +166,12 @@ public sealed class Submit(
             return Fail(applied);
         }
 
-        if (await RelationTargets.CheckAsync(reader, plan.Links, ct) is { Count: > 0 } unresolved)
+        var reads = new PlanReads(reader);
+        var unresolved = await RelationTargets.CheckAsync(reads, plan.Links, ct);
+        var refused = await LinkRules.CheckAsync(def, reads, plan.Links, ct);
+        if (unresolved.Count + refused.Count > 0)
         {
-            return Outcome.Fail<Planned>(unresolved);
+            return Outcome.Fail<Planned>([.. unresolved, .. refused]);
         }
 
         var from = item.State;

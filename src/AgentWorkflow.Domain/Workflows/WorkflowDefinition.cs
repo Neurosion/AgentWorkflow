@@ -17,7 +17,8 @@ public sealed class WorkflowDefinition
         IReadOnlyList<AdvanceRule> advances,
         CascadeSettings cascade,
         IReadOnlyList<FieldDefinition> fields,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> pathSets)
+        IReadOnlyDictionary<string, IReadOnlyList<string>> pathSets,
+        IReadOnlyList<LinkTypeDefinition> links)
     {
         Id = id;
         _scope = scope;
@@ -28,6 +29,7 @@ public sealed class WorkflowDefinition
         Cascade = cascade;
         Fields = fields;
         PathSets = pathSets;
+        Links = links;
     }
 
     public WorkflowId Id { get; }
@@ -57,6 +59,9 @@ public sealed class WorkflowDefinition
     // Named glob sets the scope-within / scope-outside guards test a task's declared scope against.
     public IReadOnlyDictionary<string, IReadOnlyList<string>> PathSets { get; }
 
+    // The relations the workflow declares; only the declared direction is stored.
+    public IReadOnlyList<LinkTypeDefinition> Links { get; }
+
     public FieldDefinition? Field(string name) => Fields.FirstOrDefault(f => f.Name == name);
 
     public static Outcome<WorkflowDefinition> Create(
@@ -69,7 +74,8 @@ public sealed class WorkflowDefinition
         IEnumerable<AdvanceRule> advances,
         CascadeSettings? cascade = null,
         IEnumerable<FieldDefinition>? fields = null,
-        IReadOnlyDictionary<string, IReadOnlyList<string>>? pathSets = null)
+        IReadOnlyDictionary<string, IReadOnlyList<string>>? pathSets = null,
+        IEnumerable<LinkTypeDefinition>? links = null)
     {
         ArgumentNullException.ThrowIfNull(id);
         var typeList = types.ToList().AsReadOnly();
@@ -77,10 +83,11 @@ public sealed class WorkflowDefinition
         var gateList = gates.ToList().AsReadOnly();
         var advanceList = advances.ToList().AsReadOnly();
         var fieldList = (fields ?? []).ToList().AsReadOnly();
+        var linkList = (links ?? []).ToList().AsReadOnly();
         var sets = pathSets ?? new Dictionary<string, IReadOnlyList<string>>();
 
         var violations = new DefinitionInvariants(
-            new DefinitionScope(typeList, ruleList), ruleList, flagType, findingType, gateList, advanceList, fieldList, sets).Check();
+            new DefinitionScope(typeList, ruleList), ruleList, flagType, findingType, gateList, advanceList, fieldList, sets, linkList).Check();
         if (violations.Count > 0)
         {
             return Outcome.Fail<WorkflowDefinition>(violations);
@@ -88,7 +95,7 @@ public sealed class WorkflowDefinition
 
         var loaded = typeList.Select(t => Load(t, findingType)).ToList().AsReadOnly();
         return Outcome.Ok(new WorkflowDefinition(
-            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList, cascade ?? CascadeSettings.Default, fieldList, sets));
+            id, new DefinitionScope(loaded, ruleList), flagType!, findingType, gateList, advanceList, cascade ?? CascadeSettings.Default, fieldList, sets, linkList));
     }
 
     public Outcome<ItemTypeDefinition> TypeOf(ItemTypeName? type) =>

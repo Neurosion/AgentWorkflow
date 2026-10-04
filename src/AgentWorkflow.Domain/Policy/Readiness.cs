@@ -51,7 +51,8 @@ internal static class Readiness
     // F-34: a sibling edge (same non-null parent) is judged by satisfies-siblings only, any other edge by satisfies-dependencies only.
     private static IEnumerable<Violation> Dependencies(WorkflowDefinition def, WorkItem from, IReadOnlyDictionary<WorkItemId, WorkItem> deps)
     {
-        foreach (var id in from.Relations.Where(r => r.Kind == RelationKind.DependsOn).Select(r => r.Target).Distinct())
+        var blocking = def.Links.Where(l => l.Blocking).Select(l => l.Name).ToHashSet();
+        foreach (var id in from.Relations.Where(r => blocking.Contains(r.Kind.Value)).Select(r => r.Target).Distinct())
         {
             if (!deps.TryGetValue(id, out var dep))
             {

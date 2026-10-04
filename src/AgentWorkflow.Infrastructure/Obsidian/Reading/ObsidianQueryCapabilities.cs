@@ -12,14 +12,14 @@ public static class ObsidianQueryCapabilities
     ];
 
     // Single-hop only; multi-hop and aggregation stay not-supported.
-    public static ProviderCapabilities For(ObsidianReadingOptions options)
+    public static ProviderCapabilities For(ObsidianReadingOptions options, IEnumerable<string>? linkNames = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         return new(
         [
             .. Scalars.SelectMany(f => new[] { QueryTerm.OnField(f, QueryFeature.Equality), QueryTerm.OnField(f, QueryFeature.Membership) }),
             QueryTerm.OnField(WorkItemFields.Tags.Name, QueryFeature.TagContains),
-            .. NoteKeys.ReadableRelations(options.RelationKinds).Append(RelationKind.References).Select(k => QueryTerm.OnRelation(k, QueryFeature.Relation)),
+            .. NoteKeys.ReadableRelations(options.RelationKinds.Concat(linkNames ?? [])).Append(RelationKind.References).Select(k => QueryTerm.OnRelation(k, QueryFeature.Relation)),
             .. options.QueryableSections.Where(s => !string.IsNullOrWhiteSpace(s))
                 .Select(s => QueryTerm.OnSection(new SectionName(s), QueryFeature.SectionMatch)),
         ]);

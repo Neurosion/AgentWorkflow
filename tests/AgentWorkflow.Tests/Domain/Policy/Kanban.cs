@@ -99,7 +99,8 @@ internal static class Kanban
             null,
             [new(ChildRule.AnyParent, FlagType)],
             [],
-            []).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
+            [],
+            links: Sample.LegacyLinks([Story, FlagType])).ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
 
     public static StageSpec Stage(StateName state, RoleName role, OutputMap output) => StageSpec.Of(state, role, output);
 

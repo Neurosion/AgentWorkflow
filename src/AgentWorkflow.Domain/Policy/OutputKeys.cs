@@ -14,7 +14,6 @@ public static class OutputKeys
     public const string Id = "id";
     public const string Title = "title";
     public const string Scope = "scope";
-    public const string DependsOn = "depends-on";
     public const string Sections = "sections";
     public const string Text = "text";
 }

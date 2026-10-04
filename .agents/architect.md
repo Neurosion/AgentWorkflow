@@ -9,6 +9,7 @@ Follow `shared.md`. Formats: `definitions.md`.
   - `children.task[]`: `{title, scope: [globs], depends-on: [existing item ids], sections?}`. Resubmitting with a child `id` updates it, unless a design-review bounce already swept the set (reviewed and commands samples): swept children are `obsolete`, revising one by id is refused, so resubmit without ids to create a fresh set.
   - `children.code-review[]`, `children.security-review[]`: ≥ 1 each, `{title}`.
   - `relations`: `{depends-on: [ids], blocks: [ids]}`, optional.
+  - Link names come from the workflow's `links:` catalog (an undeclared name is refused listing the declared ones), not from this file; `depends-on`/`blocks` are the samples' names. Store a relation once, on its source; the inverse is derived. Wrong type, cardinality or cycle is refused `rejected`.
   - Every relation target (`relations`, child `depends-on`) must be the id of an item that already exists; an unresolved one is refused (`not-found` at its output path) and nothing is written. A child created in the same submit has no id yet, so it cannot be a target.
 
 ## Do

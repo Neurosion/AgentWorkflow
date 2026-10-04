@@ -33,6 +33,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Ask / answer | `ask` and `answer` are reserved trigger names: no effects, never inferred by `submit` (name them), cannot be advance triggers. An agent `ask`s by submitting `children: {decision: [{title: <question>}]}`: a decision child is filed, the item parks. A human `answer`s the decision (agents may not); the advance `{child: decision, states: {class: terminal}, parent: X, trigger: resume}` fires `resume` on the parent, which returns to `origin` and keeps the lease. Question = the decision's `title`. |
 | Assignment | `assign` (roles with an `answer` action) sets `assignee` to a role holding a claim on the type; that role claims it first, other roles skip it. |
 | File scope | Types with `file-scope: true` carry globs (`scope`) set by the action that created them. The PreToolUse hook blocks edits outside the actor's one live file-scoped lease. |
+| Link type | `links:` entry the workflow declares: the relation names a submit may write. Fields in [Link types](#link-types). Code names none; unknown names are refused. |
 | Reconcile | Read-time integrity report per item: `blocking` (item can't be claimed/submitted) and `warnings` (e.g. `unfired-rollup`, `legacy-format`). |
 
 ```mermaid
@@ -336,6 +337,51 @@ stateDiagram-v2
 ```
 
 `get_workflow_diagram()` renders the real diagram straight from the loaded YAML; use it after editing the definition instead of hand-updating one.
+
+### Link types
+
+`links:` is the catalog of relations a submit may write (`relations`, child `depends-on`). Each entry:
+
+| Field | Meaning |
+|---|---|
+| `name` | The stored relation name. Unique; frontmatter key on the source note. |
+| `sources`, `targets` | Item types that may start / end it. Declared types only. |
+| `cardinality` | `one`: a source holds at most one target. `many`: any number. |
+| `cycles` | `false`: a submit that would close a cycle is refused (walk bounded; past the bound it is refused too). |
+| `inverse` | How the target sees it. Must collide with no name or other inverse. |
+| `blocking` | `true`: the source cannot be claimed until each target is met (below). |
+
+```yaml
+links:
+  - {name: depends-on, sources: [task], targets: [task, story], cardinality: many, cycles: false, inverse: required-by, blocking: true}
+  - {name: blocks, sources: [task], targets: [task], cardinality: many, cycles: false, inverse: blocked-by}
+```
+
+- Stored once: the relation lives on the source note only. `get_work_item` on the target lists it under the `inverse` name, found by query. Remove or change the source link and both views change; there is no second record to edit.
+- Notes that stored both `depends-on` and `blocks` for one relationship still load; read shows it once per side. Nothing is rewritten.
+- A submit that names an undeclared link, a wrong source or target type, exceeds `one`, or closes a forbidden cycle is refused (`rejected`) and nothing is stored.
+- A new link type is a YAML edit only: any non-reserved frontmatter list of wikilinks whose key is in the catalog reads as a relation; undeclared keys are ignored.
+- The shipped samples (`kanban.basic`, `advanced`, `commands`, `reviewed`) declare `depends-on` (inverse `required-by`, `blocking: true`) and `blocks` (inverse `blocked-by`).
+
+**Two-tier dependency rule.** A `blocking` edge is judged by one state class, chosen by where the target sits:
+- Target has the same non-null parent as the source (sibling edge): the target's state must be in `satisfies-siblings`.
+- Any other target: its state must be in `satisfies-dependencies`.
+- Readiness approximates "same work item" by same parent.
+
+Worked example, from `samples/kanban.reviewed.workflow.yaml` (the other three kanban samples declare the same for `task`; `samples/claude-code` ships plugin docs and config, no workflow YAML, so declares none):
+
+```yaml
+task:
+  states:
+    in-review:
+      satisfies-siblings: true          # no satisfies-dependencies
+    done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+```
+
+- Task B `depends-on` task A, both under story S: B is claimable once A is `in-review` or `done`.
+- Task B `depends-on` task C under another story: B waits until C is `done`; `in-review` does not count.
+- To get "same work item at `in-review`, cross item at `done`", mark `in-review` `satisfies-siblings` only and `done` both. Mark `in-review` `satisfies-dependencies` and the cross-item edge also releases at `in-review`.
+- `finding` `fixed` has both flags; `obsolete` has neither.
 
 ### Output map
 

@@ -6,7 +6,7 @@ using static AgentWorkflow.Domain.Workflows.Invalid;
 namespace AgentWorkflow.Domain.Workflows;
 
 // Transition effects: targets resolve, fields are settable, and a literal status has an effect transition from every selected state.
-internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<FieldDefinition> custom)
+internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<FieldDefinition> custom, IReadOnlySet<string>? catalog)
 {
     public IEnumerable<Violation> Check() =>
         scope.Types.SelectMany(type => type.Transitions.SelectMany(t => Transition(type, t))).ToList();
@@ -34,6 +34,9 @@ internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<Fiel
         var relation = (effect.Target == EffectTarget.Related) == (effect.Relation is not null)
             ? []
             : new[] { Rejected($"{what}: 'relation' goes with target '{EffectTarget.Related}' and only there.", effect.Target.Value) };
+        var undeclared = effect.Relation is { } named && catalog is not null && !catalog.Contains(named.Value)
+            ? new[] { Rejected($"{what}: relation '{named}' is not a declared link.", named.Value) }
+            : [];
         var fields = effect.Set.Keys
             .Where(f => !f.IsSettable && custom.All(c => c.Name != f.Value))
             .Select(f => Rejected(
@@ -49,6 +52,7 @@ internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<Fiel
                     () => Rejected($"{what}: target '{EffectTarget.Self}' may not set '{ItemField.Status}'.", EffectTarget.Self.Value)),
                 .. fields,
                 .. relation,
+                .. undeclared,
             ];
         }
 
@@ -63,6 +67,7 @@ internal sealed class EffectInvariants(DefinitionScope scope, IReadOnlyList<Fiel
             .. effect.States is { } states ? scope.Selector(states, effect.Types, what) : [],
             .. fields,
             .. relation,
+            .. undeclared,
             .. LiteralStatus(effect, targetTypes, what),
         ];
     }

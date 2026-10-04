@@ -13,21 +13,25 @@ internal sealed class DefinitionInvariants(
     IReadOnlyList<GateRule> gates,
     IReadOnlyList<AdvanceRule> advances,
     IReadOnlyList<FieldDefinition> fields,
-    IReadOnlyDictionary<string, IReadOnlyList<string>> pathSets)
+    IReadOnlyDictionary<string, IReadOnlyList<string>> pathSets,
+    IReadOnlyList<LinkTypeDefinition> links)
 {
     public IReadOnlyList<Violation> Check()
     {
         // Answering is human-only; an agent is any role that holds a claim, in any type.
+        // No catalog = legacy workflow: relation names stay unchecked until it declares one.
+        var catalog = links.Count == 0 ? null : links.Select(l => l.Name).ToHashSet();
         var agentRoles = scope.Types.SelectMany(t => t.Claims).SelectMany(c => c.Roles).ToHashSet();
         return
         [
             .. Types(),
             .. Fields(),
+            .. new LinkInvariants(scope, links).Check(),
             .. PathSets(),
-            .. scope.Types.SelectMany(t => new TypeInvariants(t, agentRoles).Check()),
+            .. scope.Types.SelectMany(t => new TypeInvariants(t, agentRoles, catalog).Check()),
             .. new HierarchyInvariants(scope, declaredRules, flagType, findingType).Check(),
             .. new RuleInvariants(scope, gates, advances).Check(),
-            .. new EffectInvariants(scope, fields).Check(),
+            .. new EffectInvariants(scope, fields, catalog).Check(),
         ];
     }
 

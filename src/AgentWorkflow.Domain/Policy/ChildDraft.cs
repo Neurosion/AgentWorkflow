@@ -13,7 +13,7 @@ public sealed record ChildDraft
         WorkItemId parent,
         Origin origin,
         FileScope scope,
-        IEnumerable<WorkItemId> dependsOn,
+        IEnumerable<Relation> relations,
         IEnumerable<KeyValuePair<SectionName, string>> sections)
     {
         Type = type ?? throw new ArgumentNullException(nameof(type));
@@ -23,7 +23,7 @@ public sealed record ChildDraft
         Parent = parent ?? throw new ArgumentNullException(nameof(parent));
         Origin = origin ?? throw new ArgumentNullException(nameof(origin));
         Scope = scope ?? throw new ArgumentNullException(nameof(scope));
-        DependsOn = ValueList<WorkItemId>.From(dependsOn);
+        Relations = ValueList<Relation>.From(relations);
         Sections = ValueList<KeyValuePair<SectionName, string>>.From(sections);
     }
 
@@ -39,13 +39,13 @@ public sealed record ChildDraft
 
     public FileScope Scope { get; }
 
-    public IReadOnlyList<WorkItemId> DependsOn { get; }
+    public IReadOnlyList<Relation> Relations { get; }
 
     public IReadOnlyList<KeyValuePair<SectionName, string>> Sections { get; }
 
     public Outcome<WorkItem> Materialize(WorkItemId id) =>
         WorkItem.Create(
             id, Type, Title, State, Parent, Origin, Scope,
-            DependsOn.Select(d => new Relation(RelationKind.DependsOn, d)),
+            Relations,
             Sections);
 }
