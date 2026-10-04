@@ -145,7 +145,7 @@ public sealed class ObsoleteChildrenFlowTests : IAsyncDisposable
         await Human("AW-T-1", "obsoleted");
 
         (await _p.As("dev", "d1", ToolNames.ListReadyWork, new() { ["role"] = "dev" })).ToString().ShouldNotContain("AW-T-2");
-        (await _p.Errors(_p.CallAsync("dev", "d1", ToolNames.ClaimNext, new() { ["role"] = "dev" }))).ShouldContain("no-ready-task");
+        (await _p.Errors(_p.CallAsync("dev", "d1", ToolNames.ClaimNext, new() { ["role"] = "dev" }))).ShouldBe(["no-ready-task", "dependency-unmet"]);
     }
 
     public static TheoryData<string> MissingChildType() => new() { "task", "code-review", "security-review" };
@@ -197,5 +197,20 @@ public sealed class ObsoleteChildrenFlowTests : IAsyncDisposable
         await Pipeline.Ok(_p.Submit("architect", "arch-1", item, "drafted", Children()));
 
         await State(Story, "design-review");
+    }
+
+    [Theory]
+    [InlineData("passed", "obsolete", "reviewed")]
+    [InlineData("obsolete", "obsolete", "reviewed")]
+    [InlineData("passed", "pending", "under-review")]
+    public async Task The_reviewed_label_counts_obsolete_reviews(string code, string security, string expected)
+    {
+        _p.Vault.Add(Story, Notes.Typed("story", "in-review"));
+        Add("AW-CR-1", "code-review", code);
+        Add("AW-SR-1", "security-review", security);
+
+        var derived = await _p.As("dev", "d1", ToolNames.GetDerivedState, new() { ["item"] = Story });
+
+        derived.ToString().ShouldContain(expected);
     }
 }

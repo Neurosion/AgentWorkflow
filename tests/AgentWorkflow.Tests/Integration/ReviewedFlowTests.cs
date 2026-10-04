@@ -120,10 +120,11 @@ public sealed class ReviewedFlowTests : IAsyncDisposable
                 .GetProperty("feedback").EnumerateArray().ShouldHaveSingleItem();
         }
 
-        await _p.ClaimAndSubmit("architect", "arch-1", Design("Revised.", "AW-US-1-T1"));
+        // The bounce swept the first set to obsolete, so the resubmit creates a fresh set; a swept child cannot be revised by id.
+        await _p.ClaimAndSubmit("architect", "arch-1", Design("Revised."));
         await _p.ClaimAndSubmit("spec-reviewer", "rev-1", Clean);
         (await _p.Stored(Story)).State.Value.ShouldBe("architected");
-        (await _p.Stored("AW-US-1-T1")).State.Value.ShouldBe("backlog");
+        (await _p.Stored("AW-US-1-T1")).State.Value.ShouldBe("obsolete");
 
         await _p.ClaimAndSubmit("qa", "qa-1", new() { ["test-plan"] = "TP-1 flow." });
         (await _p.Stored(Story)).State.Value.ShouldBe("plan-review");

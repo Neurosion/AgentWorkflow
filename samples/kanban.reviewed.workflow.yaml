@@ -97,7 +97,13 @@ types:
           claim: {roles: spec-reviewer}
           ask: {roles: spec-reviewer}
           approved: {roles: spec-reviewer, to: architected, when: {outcome: clean}}
-          changes-requested: {roles: spec-reviewer, to: defined, when: {outcome: findings}}
+          # The architect resubmits children every time; sweep the stale set so the resubmit is the only live one.
+          changes-requested:
+            roles: spec-reviewer
+            to: defined
+            when: {outcome: findings}
+            effects:
+              - {target: children, types: [task, code-review, security-review], states: {class: non-terminal}, set: {status: obsolete}}
       plan-review:
         context: {sections: [Use Cases, Acceptance Criteria, Technical Direction, Test Plan]}
         output: {schema: schemas/spec-review.json, feedback: activity-records}
