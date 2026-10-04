@@ -179,6 +179,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
             Before = Runs(resolved.Before),
             After = Runs(resolved.After),
             KeepLease = resolved.KeepLease,
+            KeepAssignee = resolved.KeepAssignee,
             Path = path,
             Claim = resolved.Lease is not null,
             Lease = lease,
@@ -217,7 +218,8 @@ internal sealed class TreeCompiler(YamlTree yaml)
             own?.Before ?? action.Before,
             own?.After ?? action.After,
             own?.Lease ?? action.Lease,
-            own?.KeepLease ?? action.KeepLease ?? false);
+            own?.KeepLease ?? action.KeepLease ?? false,
+            own?.KeepAssignee ?? action.KeepAssignee ?? false);
     }
 
     // A body overlays the template it names with `uses`, or else the one named like the action; explicit keys replace the template whole.
@@ -251,6 +253,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
             After = body.After ?? template.After,
             Lease = body.Lease ?? template.Lease,
             KeepLease = body.KeepLease ?? template.KeepLease,
+            KeepAssignee = body.KeepAssignee ?? template.KeepAssignee,
             As = template.As.Concat(body.As).GroupBy(p => p.Key).ToDictionary(g => g.Key, g => g.Last().Value),
         };
 
@@ -325,5 +328,6 @@ internal sealed class TreeCompiler(YamlTree yaml)
         List<TreeRunDto>? Before,
         List<TreeRunDto>? After,
         JsonElement? Lease,
-        bool KeepLease);
+        bool KeepLease,
+        bool KeepAssignee);
 }

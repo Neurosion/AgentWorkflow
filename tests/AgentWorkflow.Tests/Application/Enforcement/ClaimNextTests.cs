@@ -69,6 +69,15 @@ public class ClaimNextTests
         await _writer.DidNotReceiveWithAnyArgs().SaveAsync(default!, default, Ct);
     }
 
+    // TC13: the refusal tells the claimer how to get unblocked.
+    [Fact]
+    public async Task The_assignment_refusal_names_the_unassign_and_assignee_claim_remedies()
+    {
+        _reader.Add(Story("S1"), Item("S1-T1", "task", "backlog", "S1", assignee: "code-reviewer"));
+
+        (await Failed()).ShouldContain(v => v.Message.Contains("Item is assigned to 'code-reviewer', not 'dev'. Unassign it (blank assignee) or have 'code-reviewer' claim it."));
+    }
+
     [Fact]
     public async Task Assignment_never_overrides_a_live_lease_of_the_same_role()
     {

@@ -40,7 +40,7 @@ internal static class Readiness
     // Assignment directs, the lease still gives exclusivity: only another role's assignment blocks.
     private static IEnumerable<Violation> Assignee(TransitionDefinition claim, WorkItem item) =>
         item.Assignee is { } assignee && !claim.Roles.Contains(assignee)
-            ? [NotReady($"Item is assigned to '{assignee}', not '{string.Join(", ", claim.Roles)}'.", assignee.Value)]
+            ? [NotReady($"Item is assigned to '{assignee}', not '{string.Join(", ", claim.Roles)}'. Unassign it (blank assignee) or have '{assignee}' claim it.", assignee.Value)]
             : [];
 
     private static IEnumerable<Violation> Lease(WorkItem item, Actor actor, DateTimeOffset now) =>

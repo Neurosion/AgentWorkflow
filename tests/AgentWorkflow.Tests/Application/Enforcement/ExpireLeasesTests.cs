@@ -22,15 +22,21 @@ public class ExpireLeasesTests
     private readonly InMemoryReader _reader = new();
     private readonly IWriter<WorkItemId, WorkItem> _writer = Substitute.For<IWriter<WorkItemId, WorkItem>>();
     private readonly FakeTimeProvider _time = new(Now);
-    private readonly IWorkflowRuntime _runtime;
+    private IWorkflowRuntime _runtime;
 
     public ExpireLeasesTests()
     {
         _writer.SaveAsync(default!, default, Ct).ReturnsForAnyArgs(Outcome.Ok(new ConcurrencyToken("v-next")));
-        var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(TreeLoaderTests.Tree));
-        _runtime = Substitute.For<IWorkflowRuntime>();
-        _runtime.Definition.Returns(loaded.Definition);
-        _runtime.Policy.Returns(new WorkflowPolicy(loaded.Guards));
+        _runtime = Runtime(TreeLoaderTests.Tree);
+    }
+
+    private static IWorkflowRuntime Runtime(string yaml)
+    {
+        var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml));
+        var runtime = Substitute.For<IWorkflowRuntime>();
+        runtime.Definition.Returns(loaded.Definition);
+        runtime.Policy.Returns(new WorkflowPolicy(loaded.Guards));
+        return runtime;
     }
 
     private Task Sweep() => ClaimFactory.Expiry(_reader, _writer, _runtime, _time).SweepAsync(Ct);
@@ -49,6 +55,31 @@ public class ExpireLeasesTests
         lapsed.Lease.ShouldBeNull();
         lapsed.Transitions[^1].Role.ShouldBe(WorkflowRoles.System);
         await _writer.Received(1).SaveAsync(lapsed, Arg.Any<ConcurrencyToken?>(), Ct);
+    }
+
+    [Fact]
+    public async Task Taking_an_item_back_clears_its_assignee()
+    {
+        var lapsed = Item("J1", "job", "working", lease: new Lease(new("dev-1"), Now.AddMinutes(-1)), assignee: "dev");
+        _reader.Add(lapsed);
+
+        await Sweep();
+
+        lapsed.State.Value.ShouldBe("open");
+        lapsed.Assignee.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task An_expiry_action_that_keeps_the_assignee_leaves_it()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(TreeLoaderTests.Tree, "reclaim: {roles: system, to: open, when: {lease: expired}}", "reclaim: {roles: system, to: open, when: {lease: expired}, keep-assignee: true}"));
+        var lapsed = Item("J1", "job", "working", lease: new Lease(new("dev-1"), Now.AddMinutes(-1)), assignee: "dev");
+        _reader.Add(lapsed);
+
+        await Sweep();
+
+        lapsed.State.Value.ShouldBe("open");
+        lapsed.Assignee.ShouldBe(new RoleName("dev"));
     }
 
     [Fact]

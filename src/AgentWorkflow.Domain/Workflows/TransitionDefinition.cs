@@ -42,6 +42,9 @@ public sealed record TransitionDefinition(
     // The holder keeps the lease through this action instead of releasing it.
     public bool KeepLease { get; init; }
 
+    // The assignee survives this action instead of being cleared with the transition.
+    public bool KeepAssignee { get; init; }
+
     // How an effect moves a target: an unconditional `system` transition into the value (a `when` needs output an effect has none of).
     public bool IsEffectInto(StateName to) =>
         Roles.Contains(WorkflowRoles.System) && When is null && Target is TransitionTarget.State { Name: var name } && name == to;

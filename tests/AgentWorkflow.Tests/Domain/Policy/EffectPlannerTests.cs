@@ -36,12 +36,15 @@ public class EffectPlannerTests
 
     private static EffectDefinition ResetDone => Effect(EffectTarget.Siblings, ItemField.Status, Literal("backlog"), In(Done), TaskType);
 
-    private static (WorkflowDefinition Def, TransitionDefinition Fired) Definition(IEnumerable<GateRule>? gates, params EffectDefinition[] effects)
+    private static (WorkflowDefinition Def, TransitionDefinition Fired) Definition(IEnumerable<GateRule>? gates, params EffectDefinition[] effects) =>
+        Definition(gates, effects, keepAssignee: false);
+
+    private static (WorkflowDefinition Def, TransitionDefinition Fired) Definition(IEnumerable<GateRule>? gates, EffectDefinition[] effects, bool keepAssignee)
     {
         var fired = Transition(Backlog, InReview, Submit, Dev) with { Effects = effects };
         var b = new DefinitionBuilder().AddTask().Edit(TaskType, t => (t with
         {
-            Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.System], null, [])],
+            Transitions = [fired, Transition(InReview, Done, Submit, Reviewer), Answer(Human), new(Done, new TransitionTarget.State(Backlog), Reopen, [WorkflowRoles.System], null, []) { KeepAssignee = keepAssignee }],
         }).ReplaceStages(Parked, Stage(Backlog, Dev), Stage(InReview, Reviewer)));
         b.Gates.AddRange(gates ?? []);
         return (b.BuildOk(), fired);
@@ -50,9 +53,12 @@ public class EffectPlannerTests
     private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<WorkItem> siblings, string output, params EffectDefinition[] effects) =>
         Plan(null, siblings, output, effects);
 
-    private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<GateRule>? gates, IEnumerable<WorkItem> siblings, string output, params EffectDefinition[] effects)
+    private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<GateRule>? gates, IEnumerable<WorkItem> siblings, string output, params EffectDefinition[] effects) =>
+        Plan(gates, siblings, output, keepAssignee: false, effects);
+
+    private Outcome<IReadOnlyList<WorkItem>> Plan(IEnumerable<GateRule>? gates, IEnumerable<WorkItem> siblings, string output, bool keepAssignee, EffectDefinition[] effects)
     {
-        var (def, fired) = Definition(gates, effects);
+        var (def, fired) = Definition(gates, effects, keepAssignee);
         var scope = new EffectScope(_a, _story, [], [_a, .. siblings], StageOutput.Parse(output));
         return new EffectPlanner(new WorkflowPolicy(new TestGuards())).Plan(def, fired, scope, Actor, Op, Now);
     }
@@ -124,6 +130,28 @@ public class EffectPlannerTests
         _b.Lease.ShouldBeNull();
         _c.PendingChanges.ShouldBeEmpty();
         _a.PendingChanges.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Status_effect_clears_the_moved_siblings_assignee()
+    {
+        _b.Assign(Dev);
+
+        Plan([_b], "{}", ResetDone).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>();
+
+        _b.State.ShouldBe(Backlog);
+        _b.Assignee.ShouldBeNull();
+    }
+
+    [Fact]
+    public void Status_effect_through_a_keep_assignee_transition_keeps_the_assignee()
+    {
+        _b.Assign(Dev);
+
+        Plan(null, [_b], "{}", keepAssignee: true, [ResetDone]).ShouldBeOfType<Outcome<IReadOnlyList<WorkItem>>.Ok>();
+
+        _b.State.ShouldBe(Backlog);
+        _b.Assignee.ShouldBe(Dev);
     }
 
     [Fact]
