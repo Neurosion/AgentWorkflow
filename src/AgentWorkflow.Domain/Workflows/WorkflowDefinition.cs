@@ -92,6 +92,8 @@ public sealed class WorkflowDefinition
 
     public bool IsAllowedChild(ItemTypeName parent, ItemTypeName child) => _scope.IsAllowed(parent, child);
 
+    public bool CanBeChild(ItemTypeName type) => _scope.CanBeChild(type);
+
     private static ItemTypeDefinition Load(ItemTypeDefinition type, ItemTypeName? findingType) =>
         type with { Transitions = [.. type.Transitions.Select(t => WithFeedback(t, findingType))] };
 

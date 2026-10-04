@@ -132,3 +132,9 @@ public sealed record WorkflowOutlineView(string Id, string FlagType, string? Fin
 public sealed record DiagramView(string Type, string Mermaid);
 
 public sealed record WorkflowDiagramsView(string Id, IReadOnlyList<DiagramView> Diagrams);
+
+// Kind: dangling-relation | missing-parent | unknown-parent. Target is the unresolved id; Relation names the link kind (dangling-relation only).
+public sealed record RelationFindingView(string Kind, string Item, string ItemState, string? Target, string? Relation);
+
+// Truncated: more than MaxItems matched; only the items scanned were checked.
+public sealed record RelationCheckView(bool Truncated, int Scanned, IReadOnlyList<RelationFindingView> Findings);
