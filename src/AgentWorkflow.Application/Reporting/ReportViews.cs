@@ -42,6 +42,14 @@ public sealed record WorkflowSummaryView(
     IReadOnlyList<LeasedItemView> ExpiredLeases,
     IReadOnlyList<ItemTransitionView> Transitions);
 
+// A send-back is a review activity with outcome findings. Stage is the state the review left; unknown when no transition shares its timestamp.
+public sealed record StageSendBacks(string Type, string Stage, int Count);
+
+public sealed record ItemSendBacks(string Id, int Count);
+
+// Truncated: more than MaxItems matched; every figure covers only the items scanned.
+public sealed record SendBacksReport(IReadOnlyList<StageSendBacks> ByStage, IReadOnlyList<ItemSendBacks> ByItem, bool Truncated);
+
 public sealed record StateView(string Name, string Kind, IReadOnlyList<string> Classes);
 
 public sealed record SelectorView(string? Class, IReadOnlyList<string>? States);

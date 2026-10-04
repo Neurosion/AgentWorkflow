@@ -10,7 +10,7 @@ namespace AgentWorkflow.Tests.Application.Reading;
 
 public class RoleToolsTests
 {
-    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, CheckRelations, GetRoleTools, ListReadyWork, GetRoles, RaiseFlag];
+    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, WorkflowSendBacks, GetWorkflow, GetWorkflowDiagram, CheckRelations, GetRoleTools, ListReadyWork, GetRoles, RaiseFlag];
 
     // TP-84: sample roles. check_file_scope: dev and code-reviewer claim states on the file-scoped task type.
     public static TheoryData<string, string[]> SampleRoles => new()

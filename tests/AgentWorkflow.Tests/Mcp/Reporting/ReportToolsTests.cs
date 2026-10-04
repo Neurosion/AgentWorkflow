@@ -124,6 +124,33 @@ public class ReportToolsTests
     }
 
     [Fact]
+    public async Task Send_backs_are_reported_per_stage_and_per_item_over_the_store()
+    {
+        var vault = new FakeVault().Add("AW-US-4-T1", Notes.Typed("task", "in-review", """
+            parent: "[[AW-US-1]]"
+            activities:
+              - kind: review-pass
+                outcome: findings
+                actor: reviewer-1
+                at: 2026-10-04T09:00:00Z
+                findings:
+                  - title: "[blocker] vacuous test"
+                    text: never fails
+            transitions:
+              - {from: in-review, to: backlog, role: reviewer, actor: reviewer-1, at: 2026-10-04T09:00:00Z}
+            """)).Add("AW-US-4-T2", Notes.Typed("task", "backlog", "parent: \"[[AW-US-1]]\""));
+        await using var server = await Start(vault: vault);
+
+        var all = await Ok(server.CallAsync(ToolNames.WorkflowSendBacks));
+        var stage = all.GetProperty("byStage").EnumerateArray().ShouldHaveSingleItem();
+        (stage.GetProperty("type").GetString(), stage.GetProperty("stage").GetString(), stage.GetProperty("count").GetInt32()).ShouldBe(("task", "in-review", 1));
+        all.GetProperty("byItem").EnumerateArray().ShouldHaveSingleItem().GetProperty("id").GetString().ShouldBe("AW-US-4-T1");
+
+        var none = await Ok(server.CallAsync(ToolNames.WorkflowSendBacks, new() { ["item_id"] = "AW-US-4-T2" }));
+        none.GetProperty("byItem").EnumerateArray().ShouldHaveSingleItem().GetProperty("count").GetInt32().ShouldBe(0);
+    }
+
+    [Fact]
     public async Task Store_state_beyond_the_cap_is_flagged_truncated()
     {
         await using var server = await Start(maxItems: 1);
