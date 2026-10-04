@@ -84,26 +84,14 @@ public sealed class GetWorkflowState(
             return Outcome.Fail<WorkflowSummaryView>(((Outcome<ReportRange>.Failed)parsed).Violations);
         }
 
+        var scanned = await ScanAsync(ct);
+        if (scanned is not Outcome<Scan>.Ok { Value: var scan })
+        {
+            return Outcome.Fail<WorkflowSummaryView>(((Outcome<Scan>.Failed)scanned).Violations);
+        }
+
+        var (items, truncated) = scan;
         var def = workflow.Definition;
-        var spec = new FieldIn<WorkItem>(WorkItemFields.Type, def.Types.Select(t => t.Name.Value));
-        if (reader.Capabilities.Check(spec) is { Count: > 0 } unsupported)
-        {
-            return Outcome.Fail<WorkflowSummaryView>(unsupported);
-        }
-
-        var items = new List<WorkItem>();
-        var truncated = false;
-        await foreach (var read in reader.QueryAsync(spec, ct))
-        {
-            if (items.Count == options.MaxItems)
-            {
-                truncated = true;
-                break;
-            }
-
-            items.Add(read.Value);
-        }
-
         var now = time.GetUtcNow();
         var leased = items.Where(i => i.Lease is not null).OrderBy(i => i.Id.Value, StringComparer.Ordinal)
             .Select(i => (Live: i.Lease!.IsLive(now), View: new LeasedItemView(i.Id.Value, i.Type.Value, i.State.Value, i.Lease.Owner.Value, i.Lease.Expires)))
@@ -120,6 +108,86 @@ public sealed class GetWorkflowState(
                 .OrderBy(r => r.At)
                 .ThenBy(r => r.Item, StringComparer.Ordinal)]));
     }
+
+    private sealed record Scan(List<WorkItem> Items, bool Truncated);
+
+    // Every item of a declared type, up to MaxItems; both scans share the cap so neither reads an unbounded store.
+    private async Task<Outcome<Scan>> ScanAsync(CancellationToken ct)
+    {
+        var spec = new FieldIn<WorkItem>(WorkItemFields.Type, workflow.Definition.Types.Select(t => t.Name.Value));
+        if (reader.Capabilities.Check(spec) is { Count: > 0 } unsupported)
+        {
+            return Outcome.Fail<Scan>(unsupported);
+        }
+
+        var items = new List<WorkItem>();
+        var truncated = false;
+        await foreach (var read in reader.QueryAsync(spec, ct))
+        {
+            if (items.Count == options.MaxItems)
+            {
+                truncated = true;
+                break;
+            }
+
+            items.Add(read.Value);
+        }
+
+        return Outcome.Ok(new Scan(items, truncated));
+    }
+
+    public async Task<Outcome<SendBacksReport>> SendBacksAsync(string? itemId, DateTimeOffset? from, DateTimeOffset? to, CancellationToken ct)
+    {
+        var parsed = ReportRange.Parse(from, to);
+        if (parsed is not Outcome<ReportRange>.Ok { Value: var range })
+        {
+            return Outcome.Fail<SendBacksReport>(((Outcome<ReportRange>.Failed)parsed).Violations);
+        }
+
+        List<WorkItem> items;
+        var truncated = false;
+        if (itemId is null)
+        {
+            var scanned = await ScanAsync(ct);
+            if (scanned is not Outcome<Scan>.Ok { Value: var scan })
+            {
+                return Outcome.Fail<SendBacksReport>(((Outcome<Scan>.Failed)scanned).Violations);
+            }
+
+            (items, truncated) = scan;
+        }
+        else
+        {
+            if (WorkItemId.Create(itemId) is not Outcome<WorkItemId>.Ok { Value: var id })
+            {
+                return Outcome.Fail<SendBacksReport>(new Violation(ViolationCode.Rejected, $"'{itemId}' is not a work item id.", "item_id"));
+            }
+
+            if (await reader.GetAsync(id, ct) is not { Value: var found })
+            {
+                return Outcome.Fail<SendBacksReport>(Reads.NotFound(id.Value));
+            }
+
+            items = [found];
+        }
+
+        var sent = items
+            .Select(i => (Item: i, Backs: i.Activities.Where(a => a.Outcome == ActivityOutcome.Findings && range.Contains(a.At)).ToList()))
+            .ToList();
+        return Outcome.Ok(new SendBacksReport(
+            [.. sent.SelectMany(s => s.Backs.Select(a => (Type: s.Item.Type.Value, Stage: StageOf(s.Item, a))))
+                .GroupBy(k => k)
+                .Select(g => new StageSendBacks(g.Key.Type, g.Key.Stage, g.Count()))
+                .OrderBy(s => s.Type, StringComparer.Ordinal).ThenBy(s => s.Stage, StringComparer.Ordinal)],
+            [.. sent.Where(s => s.Backs.Count > 0 || itemId is not null)
+                .Select(s => new ItemSendBacks(s.Item.Id.Value, s.Backs.Count))
+                .OrderByDescending(i => i.Count).ThenBy(i => i.Id, StringComparer.Ordinal)],
+            truncated));
+    }
+
+    // Submit stamps the activity and the transition with one clock reading.
+    private static string StageOf(WorkItem item, Activity activity) =>
+        item.Transitions.FirstOrDefault(t => t.At == activity.At)?.From.Value ?? "unknown";
 
     // Declared states first, in definition order and zeros included; an undeclared state still counts.
     private static Dictionary<string, int> Counts(ItemTypeDefinition type, List<WorkItem> items)

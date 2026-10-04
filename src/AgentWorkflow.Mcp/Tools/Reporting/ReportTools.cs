@@ -26,6 +26,15 @@ public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getW
         CancellationToken ct = default) =>
         ToolResults.From(await workflowState.SummaryAsync(from, to, ct));
 
+    [McpServerTool(Name = ToolNames.WorkflowSendBacks, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
+    [Description("Review send-backs (outcome findings) counted per type/stage and per item, most first. item_id limits it to one item (count 0 when never sent back); from/to filter by when the review happened. A capped scan says truncated: true.")]
+    public async Task<CallToolResult> WorkflowSendBacksAsync(
+        [Description("Work item id; omit for every item.")] string? item_id = null,
+        [Description("Inclusive start.")] DateTimeOffset? from = null,
+        [Description("Inclusive end.")] DateTimeOffset? to = null,
+        CancellationToken ct = default) =>
+        ToolResults.From(await workflowState.SendBacksAsync(item_id, from, to, ct));
+
     [McpServerTool(Name = ToolNames.GetWorkflow, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
     [Description("The loaded workflow outline: per type states, claims (roles, context) and transitions (triggers, roles, when, output keys). full=true adds guards, effects, gates, advances, derived rules, allowed children.")]
     public CallToolResult GetWorkflow(
