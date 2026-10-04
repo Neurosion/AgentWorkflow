@@ -54,6 +54,7 @@ types:
               - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       # Producers. Each resolves the review findings left by its reviewer on a bounce.
       backlog:
+        context: {sections: [Brief]}
         actions:
           claim: {roles: business-analyst}
           ask: {roles: business-analyst}

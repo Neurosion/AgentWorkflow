@@ -48,6 +48,7 @@ types:
               - {target: children, types: [finding], states: {class: non-terminal}, set: {status: wont-fix}}
               - {target: children, types: [flag], states: {class: non-terminal}, set: {status: superseded}}
       backlog:
+        context: {sections: [Brief]}
         actions:
           claim: {roles: business-analyst}
           ask: {roles: business-analyst}
