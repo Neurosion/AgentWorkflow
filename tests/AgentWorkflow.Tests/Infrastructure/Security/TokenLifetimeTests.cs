@@ -20,7 +20,7 @@ public sealed class TokenLifetimeTests
     [Fact]
     public void An_expired_token_is_rejected() =>
         Should.Throw<InvalidOperationException>(() => Validator.Validate(Mint(DateTime.UtcNow.AddHours(-1), notBefore: DateTime.UtcNow.AddHours(-2))))
-            .Message.ShouldContain("failed validation");
+            .Message.ShouldContain("expired");
 
     [Fact]
     public void Lifetime_defaults_to_one_day() =>
