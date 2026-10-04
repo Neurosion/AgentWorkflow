@@ -6,6 +6,7 @@
   "required": ["outcome", "findings"],
   "properties": {
     "outcome": { "enum": ["clean", "findings"] },
+    "note": { "type": "string", "pattern": "\\S" },
     "findings": {
       "type": "array",
       "items": {
