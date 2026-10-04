@@ -140,8 +140,8 @@ types:
       - {name: needs-revision, when: [{child: security-review, any-in: changes-requested}]}
       - {name: needs-revision, when: [{child: finding, any-in: {class: non-terminal}}]}
       - {name: reviewed, state: in-review,
-         when: [{child: code-review, all-in: {class: satisfies-dependencies}},
-                {child: security-review, all-in: {class: satisfies-dependencies}}]}
+         when: [{child: code-review, all-in: [passed, obsolete]},
+                {child: security-review, all-in: [passed, obsolete]}]}
       - {name: under-review, state: in-review, when: [{child: code-review, any-in: pending}]}
       - {name: under-review, state: in-review, when: [{child: security-review, any-in: pending}]}
       - {name: in-development, state: in-progress, when: [{child: task, any-in: backlog}]}
@@ -357,19 +357,19 @@ cascade: {max-steps: 200}
 
 rollups:
   gates:
-    - {parent: story, to: done, child: task, all-in: {class: satisfies-dependencies}}
+    - {parent: story, to: done, child: task, all-in: [done, obsolete]}
     - {parent: story, to: done, child: finding, all-in: {class: terminal}}
     - {parent: story, to: obsolete, child: [task, finding, code-review, security-review],
        all-in: {class: terminal}}
-    - {parent: story, to: done, child: [code-review, security-review],
-       all-in: {class: satisfies-dependencies}}
-    - {parent: story, to: test-planned, child: task, all-in: backlog, min: 1}
-    - {parent: story, to: test-planned, child: code-review, all-in: pending, min: 1}
-    - {parent: story, to: test-planned, child: security-review, all-in: pending, min: 1}
+    - {parent: story, to: done, child: code-review, all-in: [passed, obsolete]}
+    - {parent: story, to: done, child: security-review, all-in: [passed, obsolete]}
+    - {parent: story, to: test-planned, child: task, all-in: [backlog, obsolete], min: 1}
+    - {parent: story, to: test-planned, child: code-review, all-in: [pending, obsolete], min: 1}
+    - {parent: story, to: test-planned, child: security-review, all-in: [pending, obsolete], min: 1}
     - {parent: code-review, to: passed, child: finding, all-in: {class: terminal}}
     - {parent: security-review, to: passed, child: finding, all-in: {class: terminal}}
   advances:
-    - {child: task, states: {class: satisfies-dependencies}, parent: story,
+    - {child: task, states: [done, obsolete], parent: story,
        trigger: tasks-complete}
     - {child: finding, states: {class: terminal}, parent: code-review,
        trigger: findings-resolved}

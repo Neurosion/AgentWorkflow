@@ -113,4 +113,13 @@ public class ReviewedSampleTests
     public void Definition_fails_to_load_when_a_swept_state_has_no_system_exit() =>
         Failures(Parse(Mutate(ReviewedText, "superseded: {roles: [human, system], to: superseded}", "superseded: {roles: human, to: superseded}"), SampleDir, CommandCatalogs.Permissive()))
             .ShouldNotBeEmpty();
+
+    // Releasing dependants stays on the satisfying class; story rollups use explicit lists instead of widening it.
+    [Theory]
+    [InlineData("task")]
+    [InlineData("code-review")]
+    [InlineData("security-review")]
+    public void Obsolete_does_not_satisfy_dependencies(string type) =>
+        Reviewed.TypeOf(new ItemTypeName(type)).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value
+            .States.Single(s => s.Name.Value == "obsolete").SatisfiesDependencies.ShouldBeFalse();
 }

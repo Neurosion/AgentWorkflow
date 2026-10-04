@@ -123,6 +123,8 @@ public sealed class StoryCancelCascadeFlowTests : IAsyncDisposable
         await AllShouldBe(new() { [Story] = "cancelled", ["AW-T-1"] = "obsolete", ["AW-D-1"] = "obsolete", ["AW-D-2"] = "obsolete" });
     }
 
+    // AW-T-9 stays live: with obsolete counting toward tasks-complete (explicit [done, obsolete] selector), a story
+    // whose only task is obsoleted would advance to in-review. That advance is intended; this test is about descendants.
     [Fact]
     public async Task A_human_obsoleting_a_task_also_terminates_its_open_descendants()
     {
@@ -132,6 +134,7 @@ public sealed class StoryCancelCascadeFlowTests : IAsyncDisposable
         Add("AW-D-1", "decision", "open", "AW-R-1");
         Add("AW-F-1", "flag", "open", "AW-D-1");
         Add("AW-R-2", "finding", "fixed", "AW-T-1");
+        Add("AW-T-9", "task", "backlog");
 
         await Pipeline.Ok(_p.Submit("human", "jo", "AW-T-1", "obsoleted"));
 
