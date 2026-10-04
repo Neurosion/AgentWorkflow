@@ -103,6 +103,32 @@ public sealed record TypeView(
 
 public sealed record WorkflowView(string Id, string FlagType, string? FindingType, IReadOnlyList<TypeView> Types);
 
+// The default get_workflow payload: shape only. Guards, effects, gates, advances and derived rules stay in the full view.
+public sealed record StateOutlineView(string Name, string Kind);
+
+public sealed record ClaimOutlineView(string State, IReadOnlyList<string> Roles, IReadOnlyList<string> Projection, IReadOnlyList<string> ParentProjection);
+
+// ReturnToOrigin is null unless true, and Output lists only the non-empty key groups: both keep the default payload small.
+public sealed record TransitionOutlineView(
+    string From,
+    string? To,
+    bool? ReturnToOrigin,
+    string Trigger,
+    IReadOnlyList<string> Roles,
+    WhenView? When,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> Output);
+
+public sealed record TypeOutlineView(
+    string Name,
+    string? IdSuffix,
+    string Initial,
+    bool FileScope,
+    IReadOnlyList<StateOutlineView> States,
+    IReadOnlyList<ClaimOutlineView> Claims,
+    IReadOnlyList<TransitionOutlineView> Transitions);
+
+public sealed record WorkflowOutlineView(string Id, string FlagType, string? FindingType, string Detail, IReadOnlyList<TypeOutlineView> Types);
+
 public sealed record DiagramView(string Type, string Mermaid);
 
 public sealed record WorkflowDiagramsView(string Id, IReadOnlyList<DiagramView> Diagrams);
