@@ -38,9 +38,18 @@ public static class ToolResults
     public static CallToolResult Error(IEnumerable<Violation> violations) =>
         new() { IsError = true, Content = [Text(new { Violations = ViolationView.Of(violations) })] };
 
-    // Exception text can carry stack frames, vault paths or tokens: the caller gets a code, the log gets the rest.
-    public static CallToolResult Internal() =>
-        Error([new Violation(InternalError, "The server failed to handle the call; see the server log.", null)]);
+    // The caller gets the exception's message so it can act without reading the log; the stack stays in the log.
+    // The call's own token is the one secret the message could echo back.
+    public static CallToolResult Internal(Exception exception, string? token)
+    {
+        var message = string.IsNullOrWhiteSpace(exception.Message) ? exception.GetType().Name : exception.Message;
+        if (!string.IsNullOrEmpty(token))
+        {
+            message = message.Replace(token, "[token]", StringComparison.Ordinal);
+        }
+
+        return Error([new Violation(InternalError, $"Unexpected failure: {message}", null)]);
+    }
 
     public static CallToolResult StoreUnavailable() =>
         Error([new Violation(ViolationCode.StoreUnavailable, "The work-item store is unreachable or refused the server; see the server log.", null)]);
