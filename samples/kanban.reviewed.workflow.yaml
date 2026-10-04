@@ -186,7 +186,7 @@ types:
     states:
       all:
         actions:
-          obsoleted:
+          obsoleted: {roles: [human, system]}
       backlog:
         context: {parent: [Technical Direction, Test Plan]}
         actions:
@@ -241,7 +241,7 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: reviewers}
+          obsoleted: {roles: [human, system]}
       pending:
         context: {parent: Acceptance Criteria}
         output:
@@ -267,7 +267,7 @@ types:
     states:
       all:
         actions:
-          obsoleted: {roles: reviewers}
+          obsoleted: {roles: [human, system]}
       pending:
         context: {parent: Acceptance Criteria}
         output:
