@@ -19,6 +19,10 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Add scope beyond the ask.
 
 ## Self-check before submit
+- Premises verified against existing material, location cited (`file:line` or section).
+- Every behaviour question answered, not listed.
+- [AGENTWF-US-034, AGENTWF-US-035, AGENTWF-US-036: remove when server computes] Counts and ids checked: totals, ids, relation targets exist.
+- Named tests and `scope` paths exist.
 - Any tech term? Remove.
 - Every AC testable by someone who never saw the code?
 - Every use case has ≥ 1 AC? Every AC maps to a use case?

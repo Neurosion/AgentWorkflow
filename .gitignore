@@ -488,3 +488,6 @@ $RECYCLE.BIN/
 .mcp.json
 
 .claude/settings.local.json
+
+# Agent scratch (mutation copies); emptied by scripts/clean-scratch.ps1
+agents/scratch/
