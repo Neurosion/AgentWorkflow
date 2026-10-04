@@ -59,7 +59,7 @@ merge-branch:
       - "{ref}"
   inputs:
     ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
-    message: {pattern: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}", required: false}
+    message: {pattern: "(?!-)[A-Za-z0-9._:,()/-]{1,120}", required: false}
   records: merge
 ```
 
@@ -92,7 +92,7 @@ open-pr:
   working-directory: "{repo}"
   inputs:
     head: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
-    title: "(?!-)[A-Za-z0-9 ._:,()/-]{1,120}"
+    title: "(?!-)[A-Za-z0-9._:,()/-]{1,120}"
     draft: {pattern: "yes|no", default: "no"}
   env: [PATH, HOME, GH_TOKEN: {from: AW_GH_TOKEN}]
 ```
