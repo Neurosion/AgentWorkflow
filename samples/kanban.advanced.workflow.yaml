@@ -81,7 +81,7 @@ types:
               schema: schemas/advanced-story-backlog.json
               sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}
       defined:
-        context: {sections: [Description, Use Cases, Acceptance Criteria]}
+        context: {sections: [Brief, Description, Use Cases, Acceptance Criteria]}
         actions:
           claim: {roles: architect}
           ask: {roles: architect}

@@ -59,7 +59,7 @@ public class GetWorkflowTests
         var claim = story.Claims.Single(c => c.State == "defined");
         (claim.To, claim.Lease).ShouldBe(("defined", "01:00:00"));
         claim.Roles.ShouldBe(["architect"]);
-        claim.Projection.ShouldBe(["Description", "Use Cases", "Acceptance Criteria"]);
+        claim.Projection.ShouldBe(["Brief", "Description", "Use Cases", "Acceptance Criteria"]);
         story.Gates.ShouldContain(g => g.To.Contains("done") && g.Children.Contains("task") && g.States.States != null && g.States.States.SequenceEqual(new[] { "done", "obsolete" }));
         story.Advances.Select(a => a.Trigger).ShouldBe(["tasks-complete", "resume"]);
         story.Derived.Select(d => d.Name).ShouldContain("reviewed");
@@ -96,7 +96,7 @@ public class GetWorkflowTests
         story.States.Single(s => s.Name == "done").Kind.ShouldNotBeNullOrEmpty();
         var claim = story.Claims.Single(c => c.State == "defined");
         claim.Roles.ShouldBe(["architect"]);
-        claim.Projection.ShouldBe(["Description", "Use Cases", "Acceptance Criteria"]);
+        claim.Projection.ShouldBe(["Brief", "Description", "Use Cases", "Acceptance Criteria"]);
         var architected = story.Transitions.Single(t => t.Trigger == "architected");
         architected.Roles.ShouldBe(["architect"]);
         architected.Output["children"].ShouldBe(["task", "code-review", "security-review"]);

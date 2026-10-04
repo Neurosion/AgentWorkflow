@@ -66,7 +66,7 @@ types:
               resolves: review-pass
               sections: {description: Description, use-cases: Use Cases, acceptance-criteria: Acceptance Criteria}
       defined:
-        context: {sections: [Description, Use Cases, Acceptance Criteria]}
+        context: {sections: [Brief, Description, Use Cases, Acceptance Criteria]}
         actions:
           claim: {roles: architect}
           ask: {roles: architect}
@@ -94,7 +94,7 @@ types:
               sections: {test-plan: Test Plan}
       # Reviews. One role, one lens per state; findings stay on the story as activity records.
       definition-review:
-        context: {sections: [Description, Use Cases, Acceptance Criteria]}
+        context: {sections: [Brief, Description, Use Cases, Acceptance Criteria]}
         output: {schema: schemas/spec-review.json, feedback: activity-records}
         actions:
           claim: {roles: spec-reviewer}
