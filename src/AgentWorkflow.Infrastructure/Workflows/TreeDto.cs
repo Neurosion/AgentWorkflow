@@ -30,6 +30,10 @@ internal sealed class TreeDto
     public List<ChildRuleDto> Children { get; init; } = [];
 
     public RollupsDto Rollups { get; init; } = new();
+
+    // name → globs, for the scope-within / scope-outside guards.
+    [JsonConverter(typeof(RoleSetsConverter))]
+    public Dictionary<string, IReadOnlyList<string>> PathSets { get; init; } = [];
 }
 
 internal sealed class TreeTypeDto

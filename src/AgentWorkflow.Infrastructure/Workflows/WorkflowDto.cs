@@ -27,6 +27,8 @@ internal sealed class WorkflowDto
     public List<ChildRuleDto> Children { get; init; } = [];
 
     public RollupsDto Rollups { get; init; } = new();
+
+    public Dictionary<string, IReadOnlyList<string>> PathSets { get; init; } = [];
 }
 
 internal sealed class ItemTypeDto

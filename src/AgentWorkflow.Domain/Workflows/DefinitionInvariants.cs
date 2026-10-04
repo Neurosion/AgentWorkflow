@@ -1,3 +1,4 @@
+using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using static AgentWorkflow.Domain.Workflows.Invalid;
 
@@ -11,7 +12,8 @@ internal sealed class DefinitionInvariants(
     ItemTypeName? findingType,
     IReadOnlyList<GateRule> gates,
     IReadOnlyList<AdvanceRule> advances,
-    IReadOnlyList<FieldDefinition> fields)
+    IReadOnlyList<FieldDefinition> fields,
+    IReadOnlyDictionary<string, IReadOnlyList<string>> pathSets)
 {
     public IReadOnlyList<Violation> Check()
     {
@@ -21,6 +23,7 @@ internal sealed class DefinitionInvariants(
         [
             .. Types(),
             .. Fields(),
+            .. PathSets(),
             .. scope.Types.SelectMany(t => new TypeInvariants(t, agentRoles).Check()),
             .. new HierarchyInvariants(scope, declaredRules, flagType, findingType).Check(),
             .. new RuleInvariants(scope, gates, advances).Check(),
@@ -45,6 +48,26 @@ internal sealed class DefinitionInvariants(
         foreach (var dup in fields.GroupBy(f => f.Name).Where(g => g.Count() > 1))
         {
             yield return Rejected($"Field '{dup.Key}' is declared more than once.", dup.Key);
+        }
+    }
+
+    private IEnumerable<Violation> PathSets()
+    {
+        foreach (var (name, patterns) in pathSets)
+        {
+            if (string.IsNullOrWhiteSpace(name) || patterns.Count == 0 || patterns.Any(string.IsNullOrWhiteSpace))
+            {
+                yield return Rejected($"Path set '{name}' needs at least one non-blank pattern.", name);
+            }
+        }
+
+        var used = scope.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Guards)
+            .Where(g => g.Name is PathSetGuard.WithinName or PathSetGuard.OutsideName)
+            .SelectMany(g => g.Args)
+            .Distinct();
+        foreach (var set in used.Where(a => !pathSets.ContainsKey(a)))
+        {
+            yield return Rejected($"Guard names path set '{set}', which is not declared under path-sets.", set);
         }
     }
 
