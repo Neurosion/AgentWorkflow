@@ -113,7 +113,8 @@ public static class ServerComposition
                 // Contained wraps everything after it, including a bad-token throw from DecodeForCall, into the same internal-error Violation as a tool failure.
                 .AddCallToolFilter(ToolAccess.Contained)
                 .AddCallToolFilter(TokenFilters.DecodeForCall)
-                .AddCallToolFilter(ToolAccess.Called));
+                .AddCallToolFilter(ToolAccess.Called)
+                .AddCallToolFilter(ToolArguments.Validated));
     }
 
     private static void AddObsidianReader(IServiceCollection services, IConfiguration config)
