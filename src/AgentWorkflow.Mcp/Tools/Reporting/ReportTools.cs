@@ -7,7 +7,7 @@ using ModelContextProtocol.Server;
 namespace AgentWorkflow.Mcp.Tools.Reporting;
 
 [McpServerToolType]
-public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getWorkflow)
+public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getWorkflow, CheckRelations checkRelations)
 {
     [McpServerTool(Name = ToolNames.WorkflowState, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
     [Description("One item's type, state, stage role, lease (holder, expiry, live), assignee, priority, this role's next moves, each with blockers (state checks, no output needed) and requires (output schema, required fields, when, allowed output keys), claim blockers, children, transition history. from/to filter the transition history.")]
@@ -38,4 +38,9 @@ public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getW
     public CallToolResult GetWorkflowDiagram(
         [Description("Item type; omit for every type.")] string? type = null) =>
         ToolResults.From(getWorkflow.RunMermaid(type));
+
+    [McpServerTool(Name = ToolNames.CheckRelations, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
+    [Description("Lint of stored links: dangling-relation (target matches no item), missing-parent (parentless item whose type needs one), unknown-parent (parent matches no item), obsolete items included. Empty findings = clean. A capped scan says truncated: true.")]
+    public async Task<CallToolResult> CheckRelationsAsync(CancellationToken ct = default) =>
+        ToolResults.From(await checkRelations.RunAsync(ct));
 }

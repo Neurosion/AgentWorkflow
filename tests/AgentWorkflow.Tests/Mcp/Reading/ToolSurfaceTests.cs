@@ -65,6 +65,17 @@ public class ToolSurfaceTests
             (t.ProtocolTool.Annotations!.ReadOnlyHint == true) == (ToolNames.Read.Contains(t.ProtocolTool.Name) || t.ProtocolTool.Name == ToolNames.CheckFileScope));
     }
 
+    // TC24
+    [Fact]
+    public async Task Check_relations_is_registered_read_only_and_idempotent()
+    {
+        await using var server = await TestServer.StartAsync("dev");
+
+        var annotations = server.Services.GetServices<McpServerTool>().Single(t => t.ProtocolTool.Name == ToolNames.CheckRelations).ProtocolTool.Annotations;
+
+        (annotations!.ReadOnlyHint, annotations.IdempotentHint).ShouldBe((true, true));
+    }
+
     // TP-85: rejected by the filter, before any tool code touches the store.
     [Theory]
     [InlineData("dev", ToolNames.Assign)]

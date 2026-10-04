@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AgentWorkflow.Application;
+using AgentWorkflow.Application.Reporting;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using AgentWorkflow.Tests.Infrastructure.Workflows;
 using AgentWorkflow.Tests.Mcp.Reading;
@@ -73,6 +74,19 @@ public class ReportToolsTests
         Strings(story.GetProperty("history"), "to").ShouldBe(["in-progress"]);
         story.TryGetProperty("claimBlockers", out _).ShouldBeFalse();
         _vault.Writes.ShouldBeEmpty();
+    }
+
+    // TC26
+    [Fact]
+    public async Task Check_relations_reports_a_dangling_link_as_a_relation_check_view()
+    {
+        var vault = new FakeVault().Add("AW-US-1", Notes.Typed("story", "in-progress", "depends-on: [\"[[AW-US-9]]\"]"));
+        await using var server = await Start(vault: vault);
+
+        var view = (await Ok(server.CallAsync(ToolNames.CheckRelations, []))).Deserialize<RelationCheckView>(new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        view.Findings.ShouldBe([new RelationFindingView("dangling-relation", "AW-US-1", "in-progress", "AW-US-9", "depends-on")]);
+        vault.Writes.ShouldBeEmpty();
     }
 
     [Fact]
