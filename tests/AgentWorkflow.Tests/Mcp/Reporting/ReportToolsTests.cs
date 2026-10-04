@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
 using AgentWorkflow.Tests.Mcp.Reading;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -149,11 +150,42 @@ public class ReportToolsTests
         var mermaid = await Ok(server.CallAsync(ToolNames.GetWorkflowDiagram, new() { ["type"] = "flag" }));
         mermaid.GetProperty("diagrams")[0].GetProperty("mermaid").GetString()!.ShouldStartWith("stateDiagram-v2\n    [*] --> open\n");
 
-        var json = await Ok(server.CallAsync(ToolNames.GetWorkflow));
-        Strings(json.GetProperty("types"), "name").ShouldContain("story");
+        var outline = await Ok(server.CallAsync(ToolNames.GetWorkflow));
+        Strings(outline.GetProperty("types"), "name").ShouldContain("story");
+        outline.GetProperty("types")[0].TryGetProperty("gates", out _).ShouldBeFalse();
+        outline.GetProperty("detail").GetString()!.ShouldContain("full=true");
 
-        var missing = await server.CallAsync(ToolNames.GetWorkflow, new() { ["type"] = "epic" });
-        missing.IsError.ShouldBe(true);
-        TestServer.Json(missing).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("not-found");
+        var json = await Ok(server.CallAsync(ToolNames.GetWorkflow, new() { ["full"] = true }));
+        Strings(json.GetProperty("types"), "name").ShouldContain("story");
+        json.GetProperty("types")[0].TryGetProperty("gates", out _).ShouldBeTrue();
+
+        var one = await Ok(server.CallAsync(ToolNames.GetWorkflow, new() { ["type"] = "flag", ["full"] = true }));
+        Strings(one.GetProperty("types"), "name").ShouldBe(["flag"]);
+
+        foreach (var full in new[] { false, true })
+        {
+            var missing = await server.CallAsync(ToolNames.GetWorkflow, new() { ["type"] = "epic", ["full"] = full });
+            missing.IsError.ShouldBe(true);
+            TestServer.Json(missing).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("not-found");
+        }
+    }
+
+    // Structured result chars on kanban.reviewed, measured 2026-10-04: outline 15,793 (27.6% of the 57,300 spec baseline), full 40,972. Ceiling 35% of 57,300.
+    [Fact]
+    public async Task Default_get_workflow_stays_within_the_recorded_share_of_the_full_payload()
+    {
+        const int Baseline = 57_300;
+        const double Ceiling = 0.35;
+        var config = TestServer.Config();
+        config["Workflows:default:Path"] = Path.Combine(WorkflowYaml.SampleDir, "kanban.reviewed.workflow.yaml");
+        config["Commands:Path"] = Path.Combine(WorkflowYaml.SampleDir, "commands.yaml");
+        config["Worktree:RepoRoot"] = AgentWorkflow.Tests.Architecture.SourceTree.Root;
+        await using var server = await TestServer.StartAsync("dev", config: config, replace: s => s.AddSingleton(new HttpClient(_vault.Handler)));
+
+        var outline = (await Ok(server.CallAsync(ToolNames.GetWorkflow))).GetRawText().Length;
+        var full = (await Ok(server.CallAsync(ToolNames.GetWorkflow, new() { ["full"] = true }))).GetRawText().Length;
+
+        outline.ShouldBeLessThanOrEqualTo((int)(Baseline * Ceiling));
+        outline.ShouldBeLessThan(full);
     }
 }

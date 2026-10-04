@@ -1,3 +1,4 @@
+using System.Text.Json;
 using AgentWorkflow.Application.Reporting;
 using AgentWorkflow.Domain.Primitives;
 using Shouldly;
@@ -45,7 +46,7 @@ public class GetWorkflowTests
     [Fact]
     public void Json_describes_states_transitions_claims_and_rules()
     {
-        var story = Ok(_sut.RunJson("story")).Types.ShouldHaveSingleItem();
+        var story = Full("story").Types.ShouldHaveSingleItem();
 
         story.Initial.ShouldBe("backlog");
         story.States.Single(s => s.Name == "done").Classes.ShouldBe(["terminal", "satisfies-dependencies"]);
@@ -65,16 +66,68 @@ public class GetWorkflowTests
 
     [Fact]
     public void Task_transition_when_is_described() =>
-        Ok(_sut.RunJson("task")).Types[0].Transitions.Single(t => t.Trigger == "approved").When
+        Full("task").Types[0].Transitions.Single(t => t.Trigger == "approved").When
             .ShouldBe(new WhenView("outcome", "clean"));
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unknown_type_is_not_found_for_json(bool full) =>
+        Code(_sut.RunJson("epic", full)).ShouldBe(ViolationCode.NotFound);
+
     [Fact]
-    public void Unknown_type_is_not_found_for_json() =>
-        Code(_sut.RunJson("epic")).ShouldBe(ViolationCode.NotFound);
+    public void Outline_lists_every_type_with_shape_and_points_to_the_detail_sources()
+    {
+        var outline = Outline(null);
+
+        outline.Types.Select(t => t.Name).ShouldBe(Definition.Types.Select(t => t.Name.Value));
+        outline.Detail.ShouldContain("workflow_state");
+        outline.Detail.ShouldContain("full=true");
+    }
+
+    [Fact]
+    public void Outline_describes_states_claims_and_transitions_without_the_full_only_rules()
+    {
+        var story = Outline("story").Types.ShouldHaveSingleItem();
+
+        story.Initial.ShouldBe("backlog");
+        story.States.Single(s => s.Name == "done").Kind.ShouldNotBeNullOrEmpty();
+        var claim = story.Claims.Single(c => c.State == "defined");
+        claim.Roles.ShouldBe(["architect"]);
+        claim.Projection.ShouldBe(["Description", "Use Cases", "Acceptance Criteria"]);
+        var architected = story.Transitions.Single(t => t.Trigger == "architected");
+        architected.Roles.ShouldBe(["architect"]);
+        architected.Output["children"].ShouldBe(["task", "code-review", "security-review"]);
+        architected.Output.Keys.ShouldNotContain("activities");
+        story.Transitions.Single(t => t.Trigger == "resume").ReturnToOrigin.ShouldBe(true);
+        architected.ReturnToOrigin.ShouldBeNull();
+        Outline("task").Types[0].Transitions.Single(t => t.Trigger == "approved").When.ShouldBe(new WhenView("outcome", "clean"));
+                var shape = typeof(TypeOutlineView).GetProperties().Select(p => p.Name).ToList();
+        shape.ShouldNotContain("Gates");
+        shape.ShouldNotContain("Advances");
+        shape.ShouldNotContain("Derived");
+    }
+
+    [Fact]
+    public void Param_matrix_selects_outline_or_full_and_all_or_one_type()
+    {
+        Ok(_sut.RunJson(null, false)).ShouldBeOfType<WorkflowOutlineView>().Types.Count.ShouldBe(Definition.Types.Count);
+        Ok(_sut.RunJson("task", false)).ShouldBeOfType<WorkflowOutlineView>().Types.ShouldHaveSingleItem().Name.ShouldBe("task");
+        Ok(_sut.RunJson(null, true)).ShouldBeOfType<WorkflowView>().Types.Count.ShouldBe(Definition.Types.Count);
+        Ok(_sut.RunJson("task", true)).ShouldBeOfType<WorkflowView>().Types.ShouldHaveSingleItem().Name.ShouldBe("task");
+    }
+
+    [Fact]
+    public void Outline_is_deterministic() =>
+        JsonSerializer.Serialize(Ok(_sut.RunJson(null, false))).ShouldBe(JsonSerializer.Serialize(Ok(new GetWorkflow(Sample()).RunJson(null, false))));
 
     [Fact]
     public void Unknown_type_is_not_found_for_mermaid() =>
         Code(_sut.RunMermaid("epic")).ShouldBe(ViolationCode.NotFound);
+
+    private WorkflowView Full(string? type) => Ok(_sut.RunJson(type, true)).ShouldBeOfType<WorkflowView>();
+
+    private WorkflowOutlineView Outline(string? type) => Ok(_sut.RunJson(type, false)).ShouldBeOfType<WorkflowOutlineView>();
 
     private static T Ok<T>(Outcome<T> outcome) =>
         outcome.ShouldBeOfType<Outcome<T>.Ok>().Value;

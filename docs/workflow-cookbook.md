@@ -27,7 +27,7 @@ Every sample header names the keys it shows and carries comments on the why.
 ## Try a sample
 
 1. Point a server at it: `Workflows__<id>` = path to the sample (see [user guide: setup](user-guide.md#setup)). `10-commands` also needs `Commands__Path=samples/commands.yaml` and `Worktree__RepoRoot`.
-2. `get_workflow_diagram` (mermaid) shows states and moves. `get_workflow` (json) shows everything resolved.
+2. `get_workflow_diagram` (mermaid) shows states and moves. `get_workflow(full=true)` (json) shows everything resolved; without `full` it is an outline.
 3. Add a typed note (frontmatter `type`, `status` = a state of that type), then `claim_next` and `submit`.
 
 ## For an AI assistant helping a user build a workflow
@@ -37,7 +37,7 @@ Loop:
 1. Ask what the states are, who moves items between them (roles), and what each move must produce or require. One sentence per move.
 2. Copy the closest sample from the table. Do not start from the big samples unless asked.
 3. Edit. Keep one `claim` per state-role pair; every non-terminal state needs a way out; every terminal state has `kind: terminal`.
-4. Load it. A server restart or `get_workflow` prints every failure with its YAML path. Fix all of them, then reload.
+4. Load it. A server restart or `get_workflow(full=true)` prints every failure with its YAML path. Fix all of them, then reload.
 5. Prove it: submit the happy path and one refused path against a scratch vault before telling the user it works.
 
 Rules that load errors teach (each was hit while writing the samples):

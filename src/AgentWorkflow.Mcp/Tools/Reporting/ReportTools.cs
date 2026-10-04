@@ -27,10 +27,11 @@ public sealed class ReportTools(GetWorkflowState workflowState, GetWorkflow getW
         ToolResults.From(await workflowState.SummaryAsync(from, to, ct));
 
     [McpServerTool(Name = ToolNames.GetWorkflow, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
-    [Description("The loaded workflow definition: per type states, transitions, stages, gates, advances, derived rules, allowed children.")]
+    [Description("The loaded workflow outline: per type states, claims (roles, context) and transitions (triggers, roles, when, output keys). full=true adds guards, effects, gates, advances, derived rules, allowed children.")]
     public CallToolResult GetWorkflow(
-        [Description("Item type; omit for every type.")] string? type = null) =>
-        ToolResults.From(getWorkflow.RunJson(type));
+        [Description("Item type; omit for every type.")] string? type = null,
+        [Description("True for the full definition instead of the outline.")] bool full = false) =>
+        ToolResults.From(getWorkflow.RunJson(type, full));
 
     [McpServerTool(Name = ToolNames.GetWorkflowDiagram, ReadOnly = true, Idempotent = true, UseStructuredContent = true)]
     [Description("One Mermaid stateDiagram-v2 per type.")]

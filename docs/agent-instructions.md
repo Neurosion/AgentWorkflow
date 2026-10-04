@@ -27,7 +27,7 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 ## The loop
 
 1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal your token's role. Held item comes back first (renewal).
-2. `get_context(item, stage)` → sections the claim's `context` declares (`stage` = the item's current state, i.e. the claim state) plus declared parent sections.
+2. `get_context(item, stage)` → sections the claim's `context` declares (`stage` = the item's current state, i.e. the claim state) plus an index (`name`, `chars`) of the declared parent sections. Fetch one with `get_context(item, stage, section, parent=true)` only when needed.
 3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
 4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).
 5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released unless the action keeps it (`ask` does). `steps` = every state change the submit cascades into. `dry_run: true` returns them and writes nothing. `unfired` lists advances that failed to write after the commit (informational).
@@ -55,7 +55,7 @@ Triggers are the action names; pass them as `trigger` where not inferred.
 | `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
 | `human` | none | `assign`; `submit(decision, {"answer": "..."}, "answer")`; `submit(story, {}, "approved"\|"cancelled")`; `submit(flag, {}, "resolved"\|"superseded")`; finding `wont-fix`; `submit(task\|code-review\|security-review, {}, "obsoleted")` (leaf `obsoleted` is human-only in the kanban samples; stage roles get `role-denied`). `cancelled` on a story sweeps every open descendant. Human-only moves need no lease, even from a claim state. |
 
-Every claiming role may `ask`. `get_workflow(type)` is authoritative for any other definition.
+Every claiming role may `ask`. `get_workflow(type, full=true)` is authoritative for any other definition.
 
 ## Tool reference
 
@@ -64,8 +64,8 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | Tool | Args | Returns | Common errors |
 |---|---|---|---|
 | `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
-| `get_context` | `item`, `stage` | `{id, type, stage, sections, parent?: {id, sections}, feedback: [{kind, outcome, by, at, note?, findings: [{title, text}]}]}`; `feedback` = unresolved review findings on the item (activity-records reviews), cleared when your resubmit resolves them | `not-found` (item, or state is no stage of the type) |
-| `submit` | `item`, `output` (object; `{}` if the action takes none; `resolved: [ref, ...]` where the action cites each record, see `get_workflow`), `trigger?`, `dry_run?` | `{item, state, created, moved, unfired, steps, dryRun}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect`, `cascade-limit`, `cascade-cycle`, `command-failed` |
+| `get_context` | `item`, `stage`, `section?`, `parent?` | `{id, type, stage, sections, parent?: {id, index: [{name, chars}]}, feedback: [{kind, outcome, by, at, note?, findings: [{title, text}]}]}`; `feedback` = unresolved review findings on the item (activity-records reviews), cleared when your resubmit resolves them. With `section` + `parent=true`: `{id, type, stage, section: {name, text}}` for one declared parent section (exact name) | `not-found` (item, or state is no stage of the type), `section-not-readable` (section undeclared, misspelled, blank, absent from the parent, or `parent` not true) |
+| `submit` | `item`, `output` (object; `{}` if the action takes none; `resolved: [ref, ...]` where the action cites each record, see `get_workflow(full=true)`), `trigger?`, `dry_run?` | `{item, state, created, moved, unfired, steps, dryRun}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect`, `cascade-limit`, `cascade-cycle`, `command-failed` |
 | `workflow_state` | `item_id`, `from?`, `to?` (ISO 8601, inclusive) | `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history}` | `not-found`, `rejected` (bad range) |
 | `workflow_summary` | `from?`, `to?` (ISO 8601, inclusive) | `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `rejected` (bad range) |
 | `list_ready_work` | `role` | `[{item, type, parent, held}]`, in claim order, no lease taken | `role-denied` |
@@ -73,7 +73,7 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `query_work_items` | `fields?` (id, type, parent, title, status, owner, priority, assignee), `tags?`, `relations?` (kind → id), `sections?` (name → regex) | matching items | `not-supported` (never a partial list) |
 | `get_derived_state` | `item` | `{id, state, status?, derived[]}`; `status` = first derived rule that holds (display label; absent = use `state`) | `not-found` |
 | `list_permitted_actions` | `item` | `{id, state, role, triggers[]}`; output-dependent checks happen on submit | `not-found` |
-| `get_workflow` | `type?` | definition | `not-found` (type) |
+| `get_workflow` | `type?`, `full?` | outline by default: per type states, claims, transitions (triggers, roles, when, output keys) and a `detail` pointer; `full=true`: the whole definition (guards, effects, gates, advances, derived rules, children). Not role-aware | `not-found` (type) |
 | `get_workflow_diagram` | `type?` | `{id, diagrams[{type, mermaid}]}` | `not-found` (type) |
 | `raise_flag` | `item`, `category`, `text` | `{flag, item}` | `schema-invalid` (blank), `not-found`, `precondition-failed` (retry) |
 | `check_file_scope` | `item`, `path` (repo-relative, `/`) | `{item, path}` | `out-of-scope`, `path-outside-root`, `no-file-scope` |

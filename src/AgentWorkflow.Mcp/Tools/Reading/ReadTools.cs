@@ -33,12 +33,14 @@ public sealed class ReadTools(
         ToolResults.From(await queryWorkItems.RunAsync(new WorkItemFilter(fields, tags, relations, sections), ct));
 
     [McpServerTool(Name = ToolNames.GetContext, ReadOnly = true, Idempotent = true)]
-    [Description("The sections a stage may read: the stage's projection of the item plus the parent sections the stage declares.")]
+    [Description("The sections a stage may read: the stage's projection of the item, plus an index (name, chars) of the parent sections the stage declares. Fetch one parent section's text with section + parent=true.")]
     public async Task<CallToolResult> GetContextAsync(
         [Description("Work item id.")] string item,
         [Description("Stage, named by its state.")] string stage,
-        CancellationToken ct) =>
-        ToolResults.From(await getContext.RunAsync(item, stage, ct));
+        [Description("Name of one declared parent section to fetch in full (exact match); needs parent=true.")] string? section = null,
+        [Description("True with section: read from the parent item.")] bool parent = false,
+        CancellationToken ct = default) =>
+        ToolResults.From(await getContext.RunAsync(item, stage, section, parent, ct));
 
     [McpServerTool(Name = ToolNames.GetDerivedState, ReadOnly = true, Idempotent = true)]
     [Description("Derived states that hold for the item now (rule names from the workflow definition).")]

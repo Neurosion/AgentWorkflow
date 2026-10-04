@@ -19,7 +19,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Lease expiry | A claim that moves the item to another state needs a `roles: system` action with `when: {lease: expired}` out of that state, else load fails ("claimed but has no expiry action"). Lazy: `claim_next` and `list_ready_work` sweep expired items, only in states that have such an action. A self-loop claim has no sweep; the owner's expired lease still counts until someone else claims. |
 | Claim order | Own held lease (renew) → assigned to role → claim definition order → priority (child uses parent's; unset last) → natural id. |
 | Readiness | Right state + claim role; not assigned to another role; no foreign live lease; claim `guards` pass (e.g. `parent-in`); every `depends-on` met (sibling edge: `satisfies-siblings`; else `satisfies-dependencies`), incl. ancestors' deps; no blocking reconcile finding. |
-| Context | `context: {sections, parent}` on a state, or per role under `as`. `get_context(item, stage=<claim state>)` returns those item sections and the parent's. |
+| Context | `context: {sections, parent}` on a state, or per role under `as`. `get_context(item, stage=<claim state>)` returns those item sections in full and an index (name, chars) of the parent's declared sections; `get_context(item, stage, section, parent=true)` fetches one declared parent section, anything else is `section-not-readable`. |
 | Submit | Name the trigger, or omit it when exactly one applies. Caller must hold the lease when the item is in a claim state, unless no role on the action holds a claim (so human moves need none); own expired lease still counts until someone else claims. Output validated (schema, guards, `when`, allowed keys) → item moves, lease released (unless `keep-lease`), children/sections/relations written, effects applied, parents advanced. Any failure = every reason returned, nothing written. |
 | Output | `output:` on a state is inherited by its non-claim actions; an action's own `output` replaces it. Keys: `schema`, `sections`, `activities`, `resolves`, `relations`, `children`, `feedback`. |
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
@@ -507,13 +507,13 @@ Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an i
   - Retries re-run commands: make them idempotent.
   - Landing a story: with the command-enabled `kanban.reviewed` workflow, `landed` at `merging` runs `merge-branch` (ref `agents/worktrees/<story id>`) in `Worktree:RepoRoot`, the repo's checked-out branch, not the story worktree. The dev submits `{}`; the catalog records the `merge` activity. A story sharing another story's branch cannot land this way (its ref does not exist).
 
-Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json) or `get_workflow_diagram` (mermaid).
+Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow(full=true)` (json) or `get_workflow_diagram` (mermaid).
 
 ## Day-to-day
 
 - **Where things stand**: `workflow_summary()` → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
 - **One item**: `workflow_state(item_id)` → state, role, lease (holder, expiry, live), assignee, priority, `moves` (per trigger: `permitted`, `blockers` = what stops it now, `requires` = schema/fields/when/keys the submit needs), `claimBlockers`, children, history.
-- **The workflow**: `get_workflow(type?)` (json) or `get_workflow_diagram(type?)` (one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block).
+- **The workflow**: `get_workflow(type?, full?)` (json; an outline by default, `full=true` for guards, effects, gates, advances and derived rules; the full payload on `kanban.reviewed` measures about 41,000 chars, the outline about 16,000) or `get_workflow_diagram(type?)` (one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block).
 - **What's ready to claim**: `list_ready_work(role)` → every item ready for that role, in claim order, without leasing any of it. Also sweeps expired leases in states that have an expiry action.
 - **Answer decisions**: an agent's `ask` files a `decision` child and parks the asker. Find open ones with `query_work_items {"fields": {"type": "decision", "status": "open"}}`; the question is the decision's `title` (`get_work_item`); answer with `submit(decision, {"answer": "..."}, "answer")` (the sample's answer output key maps to the `Answer` section). The asker resumes on its own (rollup advance fires `resume`); nothing else to do.
 - **Resolve flags**: `query_work_items {"fields": {"type": "flag", "status": "open"}}` → `submit(item, {}, "resolved")` or `"superseded"`.

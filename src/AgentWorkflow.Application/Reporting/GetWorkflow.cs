@@ -6,16 +6,19 @@ namespace AgentWorkflow.Application.Reporting;
 
 public sealed class GetWorkflow(IWorkflowRuntime workflow)
 {
-    public Outcome<WorkflowView> RunJson(string? type)
-    {
-        var resolved = Resolve(type);
-        if (resolved is not Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v })
-        {
-            return Outcome.Fail<WorkflowView>(((Outcome<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>.Failed)resolved).Violations);
-        }
+    public const string OutlineDetail =
+        "Outline only. workflow_state(item) gives the schema, required fields and requires for that item's next moves; "
+        + "get_workflow(full=true) gives guards, effects, gates, advances and derived rules.";
 
-        return Outcome.Ok(new WorkflowView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, [.. v.Types.Select(t => Describe(v.Def, t))]));
-    }
+    // Not role-aware: the same payload for every caller.
+    public Outcome<object> RunJson(string? type, bool full) => Resolve(type) switch
+    {
+        Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v } => Outcome.Ok<object>(full
+            ? new WorkflowView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, [.. v.Types.Select(t => Describe(v.Def, t))])
+            : new WorkflowOutlineView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, OutlineDetail, [.. v.Types.Select(Outline)])),
+        Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Failed failed => Outcome.Fail<object>(failed.Violations),
+        var other => throw new ArgumentOutOfRangeException(nameof(type), other, "Unknown outcome."),
+    };
 
     public Outcome<WorkflowDiagramsView> RunMermaid(string? type)
     {
@@ -51,6 +54,22 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
         [.. type.DerivedRules.Select(r => new DerivedView(r.Name.Value, r.State?.Value, [.. r.Conditions.Select(Describe)]))],
         [.. def.ChildRules.Where(r => r.Parent == type.Name).Select(r => r.Child.Value)]);
 
+    private static TypeOutlineView Outline(ItemTypeDefinition type) => new(
+        type.Name.Value,
+        type.IdSuffix,
+        type.Initial.Value,
+        type.HasFileScope,
+        [.. type.States.Select(s => new StateOutlineView(s.Name.Value, s.Kind.Value))],
+        [.. type.Claims.Select(c => new ClaimOutlineView(c.From.Value, Values(c.Roles), Values(c.Context?.Sections ?? []), Values(c.Context?.Parent ?? [])))],
+        [.. type.Transitions.Where(t => !t.IsClaim).Select(t => new TransitionOutlineView(
+            t.From.Value,
+            t.Target is TransitionTarget.State s ? s.Name.Value : null,
+            t.Target is TransitionTarget.ReturnToOrigin ? true : null,
+            t.Trigger.Value,
+            Values(t.Roles),
+            t.When is { } when ? new WhenView(when.Field, when.Value) : null,
+            NonEmpty(OutputKeys(t))))]);
+
     private static TransitionView Describe(TransitionDefinition t) => new(
         t.From.Value,
         t.Target is TransitionTarget.State s ? s.Name.Value : null,
@@ -66,12 +85,24 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
             e.Set.OrderBy(kv => kv.Key.Value, StringComparer.Ordinal).ToDictionary(
                 kv => kv.Key.Value,
                 kv => kv.Value is LiteralExpression literal ? literal.Value?.ToJsonString() ?? "null" : null)))],
-        new OutputKeysView(
-            [.. t.Output.Sections.Keys.Order(StringComparer.Ordinal)],
-            Values(t.Output.Activities),
-            Values([.. t.Output.Resolves.Select(r => r.Kind)]),
-            Values(t.Output.Relations),
-            Values(t.Output.Children)));
+        OutputKeys(t));
+
+    private static OutputKeysView OutputKeys(TransitionDefinition t) => new(
+        [.. t.Output.Sections.Keys.Order(StringComparer.Ordinal)],
+        Values(t.Output.Activities),
+        Values([.. t.Output.Resolves.Select(r => r.Kind)]),
+        Values(t.Output.Relations),
+        Values(t.Output.Children));
+
+    private static IReadOnlyDictionary<string, IReadOnlyList<string>> NonEmpty(OutputKeysView keys) =>
+        new Dictionary<string, IReadOnlyList<string>>
+        {
+            ["sections"] = keys.Sections,
+            ["activities"] = keys.Activities,
+            ["resolves"] = keys.Resolves,
+            ["relations"] = keys.Relations,
+            ["children"] = keys.Children,
+        }.Where(kv => kv.Value.Count > 0).ToDictionary(kv => kv.Key, kv => kv.Value);
 
     private static ClaimView DescribeClaim(TransitionDefinition c) => new(
         c.From.Value,
