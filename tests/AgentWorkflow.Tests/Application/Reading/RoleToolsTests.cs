@@ -10,7 +10,7 @@ namespace AgentWorkflow.Tests.Application.Reading;
 
 public class RoleToolsTests
 {
-    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, GetRoleTools, ListReadyWork, GetRoles, RaiseFlag];
+    private static readonly string[] AgentBase = [GetWorkItem, QueryWorkItems, GetContext, GetDerivedState, ListPermittedActions, WorkflowState, WorkflowSummary, GetWorkflow, GetWorkflowDiagram, CheckRelations, GetRoleTools, ListReadyWork, GetRoles, RaiseFlag];
 
     // TP-84: sample roles. check_file_scope: dev and code-reviewer claim states on the file-scoped task type.
     public static TheoryData<string, string[]> SampleRoles => new()
@@ -51,6 +51,16 @@ public class RoleToolsTests
             tools.Contains(Assign).ShouldBe(answers, role.Value);
             tools.Contains(RaiseFlag).ShouldBe(!answers, role.Value);
             ToolNames.Read.ShouldBeSubsetOf(tools);
+        }
+    }
+
+    // TC25
+    [Fact]
+    public void Every_session_role_gets_check_relations()
+    {
+        foreach (var role in RoleTools.Roles(Definition))
+        {
+            RoleTools.For(Definition, role).ShouldContain(CheckRelations, role.Value);
         }
     }
 

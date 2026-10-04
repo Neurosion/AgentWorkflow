@@ -98,6 +98,7 @@ public static class ServerComposition
         services.AddSingleton(sp => sp.GetRequiredService<IOptions<ReportingOptions>>().Value);
         services.AddScoped<GetWorkflowState>();
         services.AddScoped<GetWorkflow>();
+        services.AddScoped<CheckRelations>();
 
         return services.AddMcpServer()
             .WithTools<ReadTools>()
