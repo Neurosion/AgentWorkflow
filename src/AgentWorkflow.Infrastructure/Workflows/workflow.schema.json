@@ -77,6 +77,12 @@
     "roles": {
       "$ref": "#/$defs/names"
     },
+    "path-sets": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/names"
+      }
+    },
     "role-sets": {
       "type": "object",
       "additionalProperties": {

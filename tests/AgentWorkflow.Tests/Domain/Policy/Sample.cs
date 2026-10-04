@@ -171,10 +171,12 @@ internal sealed class Sample
     public List<AdvanceRule> Advances { get; } =
         [new(TaskType, Class(StateClass.SatisfiesDependencies), Story, TasksComplete)];
 
+    public Dictionary<string, IReadOnlyList<string>> PathSets { get; } = [];
+
     public static WorkflowDefinition Definition { get; } = new Sample().Build();
 
     public WorkflowDefinition Build() =>
-        WorkflowDefinition.Create(new WorkflowId("kanban"), Types, Flag, Finding, Children, Gates, Advances)
+        WorkflowDefinition.Create(new WorkflowId("kanban"), Types, Flag, Finding, Children, Gates, Advances, pathSets: PathSets)
             .ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
 
     public Sample Edit(ItemTypeName type, Func<ItemTypeDefinition, ItemTypeDefinition> edit)
