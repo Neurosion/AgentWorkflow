@@ -346,6 +346,7 @@ Submit `output` top-level keys allowed for an action (`workflow_state` shows the
 - `relations`: `{<kind>: [ids]}`, kind in `output.relations`. Every target (here and in a child's `depends-on`) must be the id of an item that already exists: an unresolved one is refused with `not-found` at its output path and nothing is written. A child created in the same submit has no id yet, so it cannot be a target.
 - `children`: `{<type>: [{id?, title, scope?, depends-on?, sections?}]}`, type in `output.children`. `id` of an existing child this action created (still in initial state) updates it; otherwise new (needs `title`). `scope` only for `file-scope` types.
 - Review: `output.feedback` (`child-items` | `activity-records` | `{child-items: <type>}`; bare `child-items` uses `finding-type`) turns on `outcome` (`clean`|`findings`) and `findings` (child-items: `[{title, depends-on?, sections?}]`; activity-records: `[{title, text}]`). `findings` outcome needs ≥ 1 finding; `clean` needs none.
+- Review `note`: optional non-blank string on a review action, stored as the review activity's note. A `clean` review carries its non-blocking findings (warnings, nits) there, so the item advances and they stay on record; blockers go in `findings`. Rejected as an unknown key on any other action. Severity is a `[blocker]`/`[warning]`/`[nit]` title prefix by role instruction, not enforced.
 - Fields read by `when` or `fields-present` guards.
 - `output.schema` (JSON Schema 2020-12, path relative to the YAML) validates the whole object. Blank strings are always rejected.
 
@@ -360,9 +361,26 @@ Keyed map on an action: `guards: {sections-present: Description, no-unresolved: 
 | `no-unresolved` | activity kinds (none = any kind) | Item has no open activity of those kinds; one violation per open record, targeting its ref or kind. Evaluated on submit; not yet in claim readiness. |
 | `parent-in` | state name or list (any of) | Parent is in one of the states. On a claim it is checked in readiness (item not claimable otherwise). |
 | `max-entries` / `min-entries` | `[state, count]` (count is a number) | Item has entered `state` fewer than / at least `count` times, from its transition history. Cap a review loop with `max-entries` on the bounce and `min-entries` on an escalation action (`samples/features/12-bounce-cap.workflow.yaml`). |
+| `scope-within` / `scope-outside` | one path-set name (declared under `path-sets`) | The item's declared file scope is entirely inside / not entirely inside the named set. Every scope glob is matched as a literal path against the set's patterns; an empty scope is never inside. A name `path-sets` does not declare fails the definition load. |
 | `output-schema` | one schema path | Output validates against it. `output.schema` adds it automatically; declare it only to name it explicitly. |
 
 Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an item whose claim guards fail, and `claimBlockers` says why.
+
+### Path sets and the docs-only route
+
+- `path-sets:` at the workflow root maps a name to glob patterns: `path-sets: {docs: ["docs/**/*.md", "*.md"]}`. Change the patterns in the YAML; no product change.
+- Judged on the task's declared `scope`, not the diff. Each scope glob is tested as a literal path, so name extensions as well as folders: `docs/**/*.cs` would match `docs/**`.
+- The four `samples/kanban.*.workflow.yaml` route a claimed task (state `backlog`) with `submitted-light` (dev, to `done`, guard `scope-within: [docs]`, skips code and security review) or `submitted` (guard `scope-outside: [docs]`, full review). Any scope path outside the set, including a comments-only edit in code, takes the full route. Story-level code-review and security-review are unaffected.
+
+### Bounce cap
+
+- Every review bounce in the four sample workflows carries `max-entries: [<review state>, 3]`; once the item has entered that state 3 times, `changes-requested` is refused and the reviewer fires `escalated` (guard `min-entries: [<review state>, 3]`) to `awaiting-decision`, where a human decides. Change the `3` in the YAML to change the cap.
+- The cap counts entries into each review state, so it is per stage, not per item. A `resume` back into the state also counts.
+
+### Send-back report
+
+- `workflow_send_backs(item_id?, from?, to?)` (read-only): review activities with outcome `findings`, counted `byStage` (`type`, `stage` = the state the review left, `unknown` if no transition matches, `count`) and `byItem` (`id`, `count`, most first). `item_id` limits it to one item (count 0 when never sent back); `from`/`to` (ISO 8601, inclusive) filter by review time. `truncated: true` when the scan hit `Reporting:MaxItems`.
+- Computed from existing activities and transitions; writes nothing, so reruns are identical.
 
 ### Custom fields
 
