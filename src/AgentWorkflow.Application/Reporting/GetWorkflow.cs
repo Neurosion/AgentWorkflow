@@ -11,24 +11,13 @@ public sealed class GetWorkflow(IWorkflowRuntime workflow)
         + "get_workflow(full=true) gives guards, effects, gates, advances and derived rules.";
 
     // Not role-aware: the same payload for every caller.
-    public Outcome<object> RunJson(string? type, bool full) => Resolve(type) switch
-    {
-        Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v } => Outcome.Ok<object>(full
-            ? new WorkflowView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, [.. v.Types.Select(t => Describe(v.Def, t))])
-            : new WorkflowOutlineView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, OutlineDetail, [.. v.Types.Select(Outline)])),
-        Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Failed failed => Outcome.Fail<object>(failed.Violations),
-        var other => throw new ArgumentOutOfRangeException(nameof(type), other, "Unknown outcome."),
-    };
+    public Outcome<object> RunJson(string? type, bool full) => Resolve(type).To<object>(v => full
+        ? new WorkflowView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, [.. v.Types.Select(t => Describe(v.Def, t))])
+        : new WorkflowOutlineView(v.Def.Id.Value, v.Def.FlagType.Value, v.Def.FindingType?.Value, OutlineDetail, [.. v.Types.Select(Outline)]));
 
     public Outcome<WorkflowDiagramsView> RunMermaid(string? type)
     {
-        var resolved = Resolve(type);
-        if (resolved is not Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)>.Ok { Value: var v })
-        {
-            return Outcome.Fail<WorkflowDiagramsView>(((Outcome<(WorkflowDefinition, IReadOnlyList<ItemTypeDefinition>)>.Failed)resolved).Violations);
-        }
-
-        return Outcome.Ok(new WorkflowDiagramsView(v.Def.Id.Value, [.. v.Types.Select(t => new DiagramView(t.Name.Value, WorkflowDiagram.Render(t)))]));
+        return Resolve(type).To(v => new WorkflowDiagramsView(v.Def.Id.Value, [.. v.Types.Select(t => new DiagramView(t.Name.Value, WorkflowDiagram.Render(t)))]));
     }
 
     private Outcome<(WorkflowDefinition Def, IReadOnlyList<ItemTypeDefinition> Types)> Resolve(string? type)

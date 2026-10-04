@@ -74,11 +74,7 @@ public sealed class CheckFileScope(
                 ViolationCode.NoFileScope, $"Item '{item.Id}' has undeclared type '{item.Type}'.", item.Id.Value));
         }
 
-        return policy.Check(type, item, session.Actor.Id, time.GetUtcNow(), path) switch
-        {
-            Outcome<string>.Ok ok => Outcome.Ok(new FileScopeView(item.Id.Value, ok.Value)),
-            Outcome<string>.Failed failed => Outcome.Fail<FileScopeView>(failed.Violations),
-            _ => throw new InvalidOperationException("Unknown outcome."),
-        };
+        return policy.Check(type, item, session.Actor.Id, time.GetUtcNow(), path)
+            .To(resolved => new FileScopeView(item.Id.Value, resolved));
     }
 }

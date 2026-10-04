@@ -23,6 +23,14 @@ public abstract record Outcome<T>
 
         public IReadOnlyList<Violation> Violations { get; }
     }
+
+    // mapFailed defaults to passing the violations through unchanged.
+    public Outcome<TResult> To<TResult>(Func<T, TResult> mapOk, Func<IEnumerable<Violation>, IEnumerable<Violation>>? mapFailed = null) => this switch
+    {
+        Ok ok => Outcome.Ok(mapOk(ok.Value)),
+        Failed failed => Outcome.Fail<TResult>(mapFailed is null ? failed.Violations : mapFailed(failed.Violations)),
+        _ => throw new InvalidOperationException("Unknown outcome."),
+    };
 }
 
 public static class Outcome

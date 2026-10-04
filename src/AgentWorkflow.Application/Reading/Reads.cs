@@ -19,11 +19,6 @@ internal static class Reads
             return Fail<TView>(parsed);
         }
 
-        return await loader.LoadAsync(itemId, ct) switch
-        {
-            Outcome<LoadedItem>.Ok ok => Outcome.Ok(project(ok.Value)),
-            Outcome<LoadedItem>.Failed failed => Outcome.Fail<TView>(failed.Violations),
-            _ => throw new InvalidOperationException("Unknown outcome."),
-        };
+        return (await loader.LoadAsync(itemId, ct)).To(project);
     }
 }
