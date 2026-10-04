@@ -44,7 +44,7 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
             && await SectionsAsync(parentId, context.Parent, ct) is { } parentSections
                 ? new ParentContextView(parentId.Value, [.. parentSections.Select(p => new SectionIndexEntry(p.Key, p.Value.Length))])
                 : null;
-        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parentView, Feedback(item)));
+        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parentView, Feedback(item), LastReview: LastReview(item, type)));
     }
 
     // Exact match against the stage's declared parent sections: nothing undeclared, absent or blank is ever returned.
@@ -69,10 +69,20 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
     }
 
     private static IReadOnlyList<FeedbackView> Feedback(WorkItem item) =>
-    [
-        .. item.Activities.Where(a => !a.IsResolved && a.Findings.Count > 0).Select(a => new FeedbackView(
-            a.Kind.Value, a.Outcome.Value, a.Actor.Value, a.At, a.Note, [.. a.Findings.Select(f => new FindingView(f.Title, f.Text))])),
-    ];
+        [.. item.Activities.Where(a => !a.IsResolved && a.Findings.Count > 0).Select(View)];
+
+    // Resolved or not, so a re-reviewer still sees the blockers after the producer resubmitted. Only the type's own
+    // review activity kinds count: a later build note must not displace the review.
+    private static FeedbackView? LastReview(WorkItem item, ItemTypeDefinition type)
+    {
+        var kinds = type.Transitions.Select(t => t.Review?.ActivityKind).OfType<ActivityKind>().ToHashSet();
+        return item.Activities.LastOrDefault(a => kinds.Contains(a.Kind) && (a.Findings.Count > 0 || a.Note is not null)) is { } last
+            ? View(last)
+            : null;
+    }
+
+    private static FeedbackView View(Activity a) => new(
+        a.Kind.Value, a.Outcome.Value, a.Actor.Value, a.At, a.Note, [.. a.Findings.Select(f => new FindingView(f.Title, f.Text))]);
 
     // Projection order, so the reader sees sections as the definition lists them.
     private async Task<IReadOnlyDictionary<string, string>?> SectionsAsync(
