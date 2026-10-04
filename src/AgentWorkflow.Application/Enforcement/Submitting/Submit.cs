@@ -166,6 +166,11 @@ public sealed class Submit(
             return Fail(applied);
         }
 
+        if (await RelationTargets.CheckAsync(reader, plan.Links, ct) is { Count: > 0 } unresolved)
+        {
+            return Outcome.Fail<Planned>(unresolved);
+        }
+
         var from = item.State;
         if (transition.Lease is { } lease)
         {

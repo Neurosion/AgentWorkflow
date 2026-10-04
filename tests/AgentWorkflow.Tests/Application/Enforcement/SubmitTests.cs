@@ -714,6 +714,100 @@ public class SubmitTests
         (resumed.State.Value, resumed.Lease?.Owner.Value).ShouldBe(("working", "dev-1"));
     }
 
+    private static readonly string LinkTree = WorkflowYaml.Mutate(AskTree, "output: {children: [decision]}", "output: {children: [decision], relations: [depends-on]}");
+
+    private int _writesBeforeAsk;
+
+    private async Task<Outcome<SubmitView>> AskWith(string output, params string[] existing)
+    {
+        _runtime = Runtime(LinkTree);
+        Note("J1", "job", "open");
+        foreach (var id in existing)
+        {
+            Note(id, "job", "open");
+        }
+
+        await Claim("dev", "dev-1");
+        _writesBeforeAsk = _vault.Writes.Count();
+        return await Run("J1", "dev", "dev-1", output, "ask");
+    }
+
+    private static IEnumerable<(ViolationCode Code, string? Target, string Message)> Triples(Outcome<SubmitView> outcome) =>
+        Failed(outcome).Select(v => (v.Code, v.Target, v.Message));
+
+    // TC5
+    [Fact]
+    public async Task A_relation_to_a_missing_item_is_refused_at_its_path()
+    {
+        Triples(await AskWith("""{"relations": {"depends-on": ["J9"]}}"""))
+            .ShouldBe([(ViolationCode.NotFound, "relations.depends-on", "Relation target 'J9' matches no item.")]);
+    }
+
+    // TC6
+    [Fact]
+    public async Task A_refused_relation_writes_nothing()
+    {
+        await AskWith("""{"relations": {"depends-on": ["J9"]}}""");
+
+        _vault.Writes.Count().ShouldBe(_writesBeforeAsk);
+    }
+
+    // TC7
+    [Fact]
+    public async Task One_missing_target_among_existing_ones_refuses_the_whole_submit()
+    {
+        Failed(await AskWith("""{"relations": {"depends-on": ["J2", "J9"]}}""", "J2")).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.NotFound);
+
+        (await Stored("J1")).Relations.ShouldBeEmpty();
+    }
+
+    // TC8
+    [Fact]
+    public async Task A_child_depending_on_a_sibling_key_is_refused_and_nothing_is_stored()
+    {
+        Triples(await AskWith("""{"children": {"decision": [{"title": "Q", "depends-on": ["T1"]}]}}"""))
+            .ShouldBe([(ViolationCode.NotFound, "children.decision[0].depends-on", "Relation target 'T1' matches no item.")]);
+
+        _vault.Markdown("J1-D1").ShouldBeNull();
+    }
+
+    // TC9
+    [Fact]
+    public async Task Existing_targets_are_accepted_and_stored()
+    {
+        Ok(await AskWith("""{"relations": {"depends-on": ["J2"]}}""", "J2")).State.ShouldBe("awaiting-decision");
+
+        (await Stored("J1")).Relations.ShouldBe([new Relation(RelationKind.DependsOn, new("J2"))]);
+    }
+
+    // TC10: one violation per unresolved link, all in one response.
+    [Fact]
+    public async Task Every_unresolved_link_is_reported_together()
+    {
+        Triples(await AskWith("""{"relations": {"depends-on": ["J8"]}, "children": {"decision": [{"title": "Q", "depends-on": ["J9"]}]}}"""))
+            .Select(t => t.Target).ShouldBe(["relations.depends-on", "children.decision[0].depends-on"], ignoreOrder: true);
+    }
+
+    // TC11: dedupe is per target, reporting is per link.
+    [Fact]
+    public async Task A_target_linked_twice_is_reported_twice_and_read_once()
+    {
+        Failed(await AskWith("""{"relations": {"depends-on": ["J9"]}, "children": {"decision": [{"title": "Q", "depends-on": ["J9"]}]}}""")).Count.ShouldBe(2);
+
+        _vault.Handler.Requests.Count(r => r.Method == HttpMethod.Get && r.Uri.AbsolutePath.EndsWith("/J9.md", StringComparison.Ordinal)).ShouldBe(1);
+    }
+
+    // TC13: the sample tree has no obsolete state; `done` is likewise terminal, and only existence is checked.
+    [Fact]
+    public async Task A_target_in_a_terminal_state_is_accepted()
+    {
+        _runtime = Runtime(LinkTree);
+        Note("J1", "job", "open").Note("J2", "job", "done");
+        await Claim("dev", "dev-1");
+
+        Ok(await Run("J1", "dev", "dev-1", """{"relations": {"depends-on": ["J2"]}}""", "ask")).State.ShouldBe("awaiting-decision");
+    }
+
     private static IWorkflowRuntime Runtime(string yaml, ICommandCatalog? commands = null)
     {
         var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml, commands: commands));
