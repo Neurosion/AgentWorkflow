@@ -1,0 +1,42 @@
+# Feature: route work by the files it touches.
+# Keys shown: path-sets (named glob lists) and guards scope-within / scope-outside, each [<path-set>].
+# A task whose declared file scope lies wholly inside `docs` may skip review (submitted-light); any other scope
+# takes the full review route (submitted). An empty scope is never inside a set.
+id: Path sets
+flag-type: flag
+
+roles: [dev, reviewer]
+
+path-sets:
+  docs: ["docs/**/*.md", "*.md"]
+
+actions:
+  claim: {lease: true}
+
+types:
+  task:
+    id-suffix: T
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted: {roles: dev, to: in-review, guards: {scope-outside: [docs]}}
+          submitted-light: {roles: dev, to: done, guards: {scope-within: [docs]}}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {roles: reviewer, to: done}
+          changes-requested: {roles: reviewer, to: backlog}
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: reviewer, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

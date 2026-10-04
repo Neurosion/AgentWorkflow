@@ -85,7 +85,7 @@ public class ItemReadTests
 
     // Leaf obsolete is human-only: stage roles are not offered it, a human is.
     [Theory]
-    [InlineData("dev", "actor-1", new[] { "submitted", "ask" })]
+    [InlineData("dev", "actor-1", new[] { "submitted", "submitted-light", "ask" })]
     [InlineData("qa", "actor-1", new string[0])]
     [InlineData("human", "actor-1", new[] { "obsoleted" })]
     [InlineData("dev", "someone-else", new string[0])]

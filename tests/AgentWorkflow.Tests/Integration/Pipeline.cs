@@ -35,11 +35,11 @@ internal sealed class Pipeline : IAsyncDisposable
         return await Ok(session.CallAsync(tool, args));
     }
 
-    public async Task<string> ClaimAndSubmit(string role, string actor, Dictionary<string, object?> output)
+    public async Task<string> ClaimAndSubmit(string role, string actor, Dictionary<string, object?> output, string? trigger = null)
     {
         await using var session = await Session(role, actor);
         var item = (await Ok(session.CallAsync(ToolNames.ClaimNext, new() { ["role"] = role }))).GetProperty("item").GetString()!;
-        await Ok(session.CallAsync(ToolNames.Submit, new() { ["item"] = item, ["output"] = output }));
+        await Ok(session.CallAsync(ToolNames.Submit, new() { ["item"] = item, ["output"] = output, ["trigger"] = trigger }));
         return item;
     }
 
