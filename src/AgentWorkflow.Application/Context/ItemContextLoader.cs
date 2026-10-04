@@ -61,11 +61,12 @@ public sealed class ItemContextLoader(IWorkItemReader reader, HierarchyOptions h
         return ancestors;
     }
 
-    // A missing dependency is left out; readiness reports it as unmet.
+    // Which relations block is the workflow's catalog; the loader holds no definition, so it fetches every relation's target and readiness picks the blocking ones.
+    // A missing target is left out; readiness reports it as unmet.
     private async Task<IReadOnlyList<WorkItem>> DependenciesAsync(IEnumerable<WorkItem> from, CancellationToken ct)
     {
         var deps = new List<WorkItem>();
-        foreach (var id in from.SelectMany(i => i.Relations).Where(r => r.Kind == RelationKind.DependsOn).Select(r => r.Target).Distinct())
+        foreach (var id in from.SelectMany(i => i.Relations).Select(r => r.Target).Distinct())
         {
             if (await reader.GetAsync(id, ct) is { } dep)
             {

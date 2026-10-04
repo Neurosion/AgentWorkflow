@@ -174,12 +174,39 @@ public class OutputApplierTests
     private static SubmitPlan ChildPlan(ItemContext ctx, string json) =>
         Value(OutputApplier.Apply(Sample.Definition, Sample.ActionOf(Sample.Story, Sample.Architected), ctx, Output(json), Sample.ArchitectActor.Id, Sample.Op, Sample.Now));
 
+    private static SubmitPlan ChildPlanWithTestedBy(ItemContext ctx, string json)
+    {
+        var sample = new Sample();
+        sample.Links.Add(new("tested-by", [Sample.TaskType], [Sample.TaskType], LinkCardinality.Many, true, "tests", false));
+        return Value(OutputApplier.Apply(sample.Build(), Sample.ActionOf(Sample.Story, Sample.Architected), ctx, Output(json), Sample.ArchitectActor.Id, Sample.Op, Sample.Now));
+    }
+
+    [Fact]
+    public void Child_keyed_by_a_catalog_link_name_is_accepted_with_source_type_and_a_null_source_for_a_new_child()
+    {
+        var plan = ChildPlanWithTestedBy(Sample.Ctx(Sample.StoryItem(Sample.Architected)), """{"children": {"task": [{"title": "Build it", "tested-by": ["T1"]}]}}""");
+
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].tested-by", new RelationKind("tested-by"), new WorkItemId("T1"), Sample.TaskType, null)]);
+        plan.NewChildren.ShouldHaveSingleItem().Relations.ShouldBe([new Relation(new RelationKind("tested-by"), new WorkItemId("T1"))]);
+    }
+
+    [Fact]
+    public void Updated_child_keyed_by_a_catalog_link_name_carries_its_id_as_source()
+    {
+        var story = Sample.StoryItem(Sample.Architected);
+        var own = Sample.Child(story, Sample.TaskType, Sample.Backlog, "T1", origin: new(Sample.Op, Sample.Architected));
+
+        var plan = ChildPlanWithTestedBy(Sample.Ctx(story, children: [own]), """{"children": {"task": [{"id": "S-T1", "tested-by": ["X-1"]}]}}""");
+
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].tested-by", new RelationKind("tested-by"), X1, Sample.TaskType, own.Id)]);
+    }
+
     [Fact]
     public void Relations_part_plans_a_link_per_target()
     {
         var plan = PlanOf("""{"relations": {"depends-on": ["X-1"]}}""");
 
-        plan.Links.ShouldBe([new PlannedLink("relations.depends-on", RelationKind.DependsOn, X1)]);
+        plan.Links.ShouldBe([new PlannedLink("relations.depends-on", RelationKind.DependsOn, X1, Story, Item(Architected).Id)]);
     }
 
     [Fact]
@@ -187,7 +214,7 @@ public class OutputApplierTests
     {
         var plan = ChildPlan(Sample.Ctx(Sample.StoryItem(Sample.Architected)), """{"children": {"task": [{"title": "Build it", "depends-on": ["T1"]}]}}""");
 
-        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, new WorkItemId("T1"))]);
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, new WorkItemId("T1"), Sample.TaskType, null)]);
     }
 
     [Fact]
@@ -198,7 +225,7 @@ public class OutputApplierTests
 
         var plan = ChildPlan(Sample.Ctx(story, children: [own]), """{"children": {"task": [{"id": "S-T1", "depends-on": ["X-1"]}]}}""");
 
-        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, X1)]);
+        plan.Links.ShouldBe([new PlannedLink("children.task[0].depends-on", RelationKind.DependsOn, X1, Sample.TaskType, own.Id)]);
     }
 
     [Fact]

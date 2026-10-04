@@ -215,6 +215,16 @@ public class ClaimNextTests
         next.ShouldContain(v => v.Code == ViolationCode.DependencyUnmet && v.Message.StartsWith("S1-T3:"));
     }
 
+    [Fact]
+    public async Task Only_the_task_whose_blocking_dependency_is_done_is_ready()
+    {
+        _reader.Add(Story("S1"), Story("DONE", "done"), Story("OPEN", "backlog"),
+            Task("S1-T1", "S1", "backlog", null, "OPEN"), Task("S1-T2", "S1", "backlog", null, "DONE"));
+
+        (await Ok()).Item.ShouldBe("S1-T2");
+        (await Failed(actor: "dev-2")).ShouldContain(v => v.Code == ViolationCode.DependencyUnmet && v.Target == "OPEN");
+    }
+
     // TP-107
     [Fact]
     public async Task Stale_save_fails_precondition_without_retry()

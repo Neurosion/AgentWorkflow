@@ -9,7 +9,6 @@ namespace AgentWorkflow.Domain.Policy;
 // Top-level keys: reserved parts, section fields, and fields the action itself reads (`when`, fields-present).
 public static class OutputApplier
 {
-    private static readonly string[] ChildKeys = [OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, OutputKeys.DependsOn, OutputKeys.Sections];
     private static readonly string[] RecordKeys = [OutputKeys.Title, OutputKeys.Text];
 
     public static Outcome<SubmitPlan> Apply(
@@ -205,7 +204,7 @@ public static class OutputApplier
                 continue;
             }
 
-            plan.Link(target, kind, ids);
+            plan.Link(target, kind, ids, plan.Item.Type, plan.Item.Id);
             plan.Commands.Add(() => plan.Item.SetRelations(kind, ids));
         }
     }
@@ -232,7 +231,7 @@ public static class OutputApplier
             foreach (var entry in property.Value.EnumerateArray())
             {
                 var entryTarget = $"{target}[{i++}]";
-                if (ParseChild(entry, entryTarget, childType, ChildKeys, plan) is not { } spec)
+                if (ParseChild(entry, entryTarget, childType, plan.ChildKeys, plan) is not { } spec)
                 {
                     continue;
                 }
@@ -261,7 +260,11 @@ public static class OutputApplier
             return;
         }
 
-        plan.Link($"{target}.{OutputKeys.DependsOn}", RelationKind.DependsOn, spec.DependsOn);
+        foreach (var (kind, ids) in spec.Links)
+        {
+            plan.Link($"{target}.{kind}", kind, ids, childType.Name, child.Id);
+        }
+
         plan.Commands.Add(() =>
         {
             if (spec.Title is { } title)
@@ -274,9 +277,9 @@ public static class OutputApplier
                 child.SetScope(scope);
             }
 
-            if (spec.DependsOn is { } deps)
+            foreach (var (kind, ids) in spec.Links)
             {
-                child.SetRelations(RelationKind.DependsOn, deps);
+                child.SetRelations(kind, ids);
             }
 
             foreach (var (section, content) in spec.Sections ?? [])
@@ -298,10 +301,14 @@ public static class OutputApplier
             return;
         }
 
-        plan.Link($"{target}.{OutputKeys.DependsOn}", RelationKind.DependsOn, spec.DependsOn);
+        foreach (var (kind, ids) in spec.Links)
+        {
+            plan.Link($"{target}.{kind}", kind, ids, childType.Name, null);
+        }
+
         plan.Drafts.Add(new(
             childType.Name, title, childType.Initial, plan.Item.Id, new(plan.Op, plan.Transition.From),
-            spec.Scope ?? FileScope.Empty, spec.DependsOn ?? [], spec.Sections ?? []));
+            spec.Scope ?? FileScope.Empty, spec.Links.SelectMany(l => l.Value.Select(t => new Relation(l.Key, t))), spec.Sections ?? []));
     }
 
     private static void Review(TransitionDefinition transition, StageOutput output, ActorId actor, DateTimeOffset now, Plan plan)
@@ -343,7 +350,7 @@ public static class OutputApplier
             {
                 case FeedbackMode.ChildItems items:
                     var findingType = plan.TypeOf(items.FindingType);
-                    if (ParseChild(entries[i], target, findingType, ChildKeys[1..], plan) is { } spec)
+                    if (ParseChild(entries[i], target, findingType, plan.ChildKeys.Skip(1).ToList(), plan) is { } spec)
                     {
                         New(findingType, spec, target, plan);
                     }
@@ -394,14 +401,18 @@ public static class OutputApplier
 
         var id = Field(entry, OutputKeys.Id, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => new WorkItemId(v.GetString()!));
         var title = Field(entry, OutputKeys.Title, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => v.GetString()!);
-        var dependsOn = Field(entry, OutputKeys.DependsOn, target, plan, v => Ids(v) is not null, v => Ids(v)!);
+        var links = plan.Def.Links
+            .Select(l => (Kind: new RelationKind(l.Name), Ids: Field(entry, l.Name, target, plan, v => Ids(v) is not null, v => Ids(v)!)))
+            .Where(l => l.Ids is not null)
+            .Select(l => new KeyValuePair<RelationKind, IReadOnlyList<WorkItemId>>(l.Kind, l.Ids!))
+            .ToList();
         var sections = Field(entry, OutputKeys.Sections, target, plan, IsSectionMap, v => v.EnumerateObject()
             .Select(p => new KeyValuePair<SectionName, string>(new SectionName(p.Name), p.Value.GetString()!))
             .ToList());
         var scope = Field(entry, OutputKeys.Scope, target, plan, v => childType.HasFileScope && Globs(v) is { } globs && FileScope.Create(globs) is Outcome<FileScope>.Ok,
             v => new FileScope(Globs(v)!));
 
-        return new(id, title, scope, dependsOn, sections);
+        return new(id, title, scope, links, sections);
     }
 
     // Absent → default; present but invalid → schema-invalid at <target>.<name>.
@@ -485,11 +496,17 @@ public static class OutputApplier
         WorkItemId? Id,
         string? Title,
         FileScope? Scope,
-        IReadOnlyList<WorkItemId>? DependsOn,
+        IReadOnlyList<KeyValuePair<RelationKind, IReadOnlyList<WorkItemId>>> Links,
         IReadOnlyList<KeyValuePair<SectionName, string>>? Sections);
 
     private sealed class Plan(WorkflowDefinition def, TransitionDefinition transition, ItemContext ctx, OperationId op)
     {
+        public WorkflowDefinition Def => def;
+
+        // Link keys are the catalog's names, so a child entry can carry any declared relation.
+        public IReadOnlyList<string> ChildKeys { get; } =
+            [OutputKeys.Id, OutputKeys.Title, OutputKeys.Scope, .. def.Links.Select(l => l.Name), OutputKeys.Sections];
+
         public TransitionDefinition Transition => transition;
 
         public ItemContext Ctx => ctx;
@@ -508,8 +525,8 @@ public static class OutputApplier
 
         public List<PlannedLink> Links { get; } = [];
 
-        public void Link(string path, RelationKind kind, IEnumerable<WorkItemId>? targets) =>
-            Links.AddRange((targets ?? []).Select(t => new PlannedLink(path, kind, t)));
+        public void Link(string path, RelationKind kind, IEnumerable<WorkItemId>? targets, ItemTypeName sourceType, WorkItemId? source) =>
+            Links.AddRange((targets ?? []).Select(t => new PlannedLink(path, kind, t, sourceType, source)));
 
         // Output child and finding types are validated at load, so they always resolve.
         public ItemTypeDefinition TypeOf(ItemTypeName type) =>

@@ -647,6 +647,8 @@ public class SubmitTests
                 actions:
                   resolve: {roles: human, to: closed}
               closed: {kind: terminal}
+        links:
+          - {name: depends-on, sources: [job, decision], targets: [job, decision], cardinality: many, cycles: false, inverse: required-by, blocking: true}
         children:
           - {parent: job, child: decision}
           - {parent: "*", child: flag}

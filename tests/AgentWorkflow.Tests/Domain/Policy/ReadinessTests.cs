@@ -109,6 +109,32 @@ public class ReadinessTests
         violation.Message.ShouldContain(named);
     }
 
+    private WorkflowDefinition WithLink(string name, bool blocking)
+    {
+        var sample = new Sample();
+        sample.Links.Add(new(name, [TaskType, Story], [TaskType, Story], LinkCardinality.Many, true, $"{name}-inverse", blocking));
+        return sample.Build();
+    }
+
+    private IReadOnlyList<Violation> CheckVia(WorkflowDefinition def, string kind, WorkItem dep) =>
+        _policy.CheckReadiness(def, DevStage, Ctx(Item("S-T1", TaskType, Backlog, parent: S.Id, relations: [new Relation(new RelationKind(kind), dep.Id)]), [S]), [dep], DevActor, Now);
+
+    [Fact]
+    public void Blocking_catalog_link_with_a_custom_name_blocks_on_an_unmet_target()
+    {
+        var dep = Item("OTHER", Story, Backlog);
+
+        Pairs(CheckVia(WithLink("needs", blocking: true), "needs", dep)).ShouldBe([(ViolationCode.DependencyUnmet, "OTHER")]);
+    }
+
+    [Fact]
+    public void Non_blocking_catalog_link_does_not_block_on_an_unmet_target()
+    {
+        var dep = Item("OTHER", Story, Backlog);
+
+        CheckVia(WithLink("advises", blocking: false), "advises", dep).ShouldBeEmpty();
+    }
+
     // TP-37
     [Fact]
     public void Missing_dependency_is_unmet()

@@ -173,10 +173,23 @@ internal sealed class Sample
 
     public Dictionary<string, IReadOnlyList<string>> PathSets { get; } = [];
 
+    // The legacy pair, so existing relation behaviour keeps its catalog entries.
+    public List<LinkTypeDefinition> Links => field ??= LegacyLinks(Types.Select(t => t.Name));
+
+    public static List<LinkTypeDefinition> LegacyLinks(IEnumerable<ItemTypeName> types)
+    {
+        var all = types.ToList();
+        return
+        [
+            new("depends-on", all, all, LinkCardinality.Many, true, "required-by", true),
+            new("blocks", all, all, LinkCardinality.Many, true, "blocked-by", false),
+        ];
+    }
+
     public static WorkflowDefinition Definition { get; } = new Sample().Build();
 
     public WorkflowDefinition Build() =>
-        WorkflowDefinition.Create(new WorkflowId("kanban"), Types, Flag, Finding, Children, Gates, Advances, pathSets: PathSets)
+        WorkflowDefinition.Create(new WorkflowId("kanban"), Types, Flag, Finding, Children, Gates, Advances, pathSets: PathSets, links: Links)
             .ShouldBeOfType<Outcome<WorkflowDefinition>.Ok>().Value;
 
     public Sample Edit(ItemTypeName type, Func<ItemTypeDefinition, ItemTypeDefinition> edit)
