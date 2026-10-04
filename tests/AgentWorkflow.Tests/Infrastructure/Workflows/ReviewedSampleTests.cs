@@ -13,7 +13,7 @@ public class ReviewedSampleTests
 {
     private static readonly RoleName SpecReviewer = new("spec-reviewer");
 
-    private static readonly WorkflowDefinition Reviewed = Loaded(Parse(File.ReadAllText(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml")))).Definition;
+    private static readonly WorkflowDefinition Reviewed = Loaded(Parse(File.ReadAllText(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml")), SampleDir, CommandCatalogs.Permissive())).Definition;
 
     private static ItemTypeDefinition Story => Reviewed.Types.Single(t => t.Name.Value == "story");
 
@@ -74,7 +74,10 @@ public class ReviewedSampleTests
         bypass.Trigger.Value.ShouldBe("closed-no-change");
         bypass.Roles.Select(r => r.Value).ShouldBe(["human"]);
         toDone.Count.ShouldBe(2);
-        toDone.Single(t => t.From == new StateName("merging")).Output.Activities.ShouldBe([ActivityKind.Merge]);
+        var landed = toDone.Single(t => t.From == new StateName("merging"));
+        landed.Output.Activities.ShouldBeEmpty();
+        landed.Guards.ShouldBeEmpty();
+        landed.Runs.Select(r => (r.Command, r.With.Single().Name, r.With.Single().Template)).ShouldBe([("merge-branch", "ref", "agents/worktrees/{item.id}")]);
     }
 
     [Fact]

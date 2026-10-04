@@ -505,6 +505,7 @@ Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an i
   - Runs in list order after the action is planned, before any write. Non-zero exit or timeout = `command-failed` + output tail; nothing written. Success with `records` adds a `clean` activity (note = output) in the same write.
   - Variables: `{item.id}` `{item.type}` `{item.state}` `{actor}` `{branch}` `{repo}` `{worktree}` (`{repo}` and `{worktree}` need `Worktree:RepoRoot`), `{output.<key>}` (string fields), plus inputs. Values are never re-expanded.
   - Retries re-run commands: make them idempotent.
+  - Landing a story: with the command-enabled `kanban.reviewed` workflow, `landed` at `merging` runs `merge-branch` (ref `agents/worktrees/<story id>`) in `Worktree:RepoRoot`, the repo's checked-out branch, not the story worktree. The dev submits `{}`; the catalog records the `merge` activity. A story sharing another story's branch cannot land this way (its ref does not exist).
 
 Check after editing: restart a server (load errors print with YAML paths) and call `get_workflow` (json) or `get_workflow_diagram` (mermaid).
 

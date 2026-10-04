@@ -2,6 +2,9 @@
 # Each producer stage (BA, architect, QA) hands off to a review state; the spec-reviewer approves it
 # forward or bounces it back to the producer with findings. Task, finding, code/security review, decision,
 # flag, children and rollups are as in kanban.basic.workflow.yaml. A spike type covers work with nothing to land.
+# Landing (story `merging` -> done) is a server-run merge-branch of agents/worktrees/<story id> into the checked-out branch of
+# Worktree:RepoRoot; the dev submits {}. Needs Commands:Path = samples/commands.yaml and Worktree:RepoRoot; without the catalog it is refused.
+# A story that shares another story's branch cannot land here: its own ref does not exist.
 # Output-schema paths are relative to this file.
 id: Kanban (Reviewed)
 flag-type: flag
@@ -107,16 +110,15 @@ types:
           approved: {roles: human, to: merging}
           # Research, spike or docs-only story: nothing to land. Human-only, so an agent cannot skip the merge.
           closed-no-change: {roles: human, to: done}
-      # Landing: the merge record is what makes the story done.
+      # Landing: the server merges the story branch into the repo root's checked-out branch; the catalog's `records: merge` is what makes the story done.
       merging:
-        output: {schema: schemas/story-merging.json, activities: [merge]}
         actions:
           claim: {roles: dev}
           ask: {roles: dev}
           landed:
             roles: dev
             to: done
-            guards: {fields-present: activities}
+            before: [{command: merge-branch, with: {ref: "agents/worktrees/{item.id}"}}]
       awaiting-decision:
         actions:
           resume:

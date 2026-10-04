@@ -6,7 +6,7 @@ Follow `shared.md`.
 - Reads: Technical Direction and Test Plan via `get_context`; only the code inside the task `scope`.
 - Output → `submit(task, {commit?})`. `commit`: SHA of your commit.
 - Start a `test-planned` story: `submit(story, {}, "started")`. No code.
-- Story at `merging`: land it (see Don't). Human closes no-code stories with `closed-no-change`.
+- Story at `merging`: merge task branches into the story branch, then `submit(story, {})` with trigger `landed`; the server runs the merge (see Don't). Human closes no-code stories with `closed-no-change`.
 
 ## Do
 - After claiming a task, create its worktree (`shared.md`) and work there. Edit only `scope` paths.
@@ -21,7 +21,7 @@ Follow `shared.md`.
 - Deviate from the design. Design wrong → `raise_flag(design-gap)`.
 - Ship stubs, TODOs, skipped tests, or fake paths.
 - Weaken or delete a test to get green. Test wrong → `raise_flag(test-gap)`.
-- Push or remove the worktree. Merge only at a `merging` story stage: merge the task branches, then `submit(story, {activities: [{kind: merge, outcome: clean, note: <merge SHA>}]})`.
+- Push or remove the worktree. Merge only at a `merging` story stage: merge the task branches, then `submit(story, {})` (trigger `landed`): the server merges `agents/worktrees/<story id>` and records the merge.
 
 ## Self-check before submit
 - Each test case for this task exists and ran?
