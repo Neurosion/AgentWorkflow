@@ -242,6 +242,22 @@ public class SubmitTests
         (claimed.State.Value, claimed.Assignee).ShouldBe(("working", null));
     }
 
+    // TC15: a claim action declaring keep-assignee keeps the pin through the move.
+    [Fact]
+    public async Task A_claim_that_moves_state_keeps_the_pin_when_it_declares_keep_assignee()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            TreeLoaderTests.Tree,
+            "claim: {to: working, roles: dev, guards: {parent-in: [open]}}",
+            "claim: {to: working, roles: dev, guards: {parent-in: [open]}, keep-assignee: true}"));
+        Note("E1", "epic", "open").Note("E1-J1", "job", "open", Parent("E1"), PinnedDev);
+
+        await Claim("dev", "dev-1");
+
+        var claimed = await Stored("E1-J1");
+        (claimed.State.Value, claimed.Assignee).ShouldBe(("working", new RoleName("dev")));
+    }
+
     // TC16: a claim that stays in its state records no transition, so the pin survives.
     [Fact]
     public async Task A_claim_that_stays_in_its_state_keeps_the_pin()
