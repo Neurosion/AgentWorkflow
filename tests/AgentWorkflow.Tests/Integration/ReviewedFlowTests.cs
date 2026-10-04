@@ -11,7 +11,7 @@ public sealed class ReviewedFlowTests : IAsyncDisposable
     private const string Story = "AW-US-1";
     private const string FindingText = "Failure path has no acceptance criterion.";
 
-    private readonly Pipeline _p = new(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
+    private readonly CommandPipeline _p = new(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
 
     private static Dictionary<string, object?> Definition => new()
     {

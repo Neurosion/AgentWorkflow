@@ -11,7 +11,7 @@ public sealed class CommandSampleFlowTests
 
     private static CommandPipeline Seeded(string status = "backlog")
     {
-        var p = new CommandPipeline("10-commands").Watch(Id);
+        var p = CommandPipeline.ForFeature("10-commands").Watch(Id);
         p.Vault.Add(Id, Notes.Typed("story", status));
         return p;
     }
@@ -138,7 +138,7 @@ public sealed class PullRequestSampleFlowTests
 
     private static CommandPipeline Seeded(string status = "backlog")
     {
-        var p = new CommandPipeline("11-pull-request").Watch(Id);
+        var p = CommandPipeline.ForFeature("11-pull-request").Watch(Id);
         p.Vault.Add(Id, Notes.Typed("task", status));
         return p;
     }

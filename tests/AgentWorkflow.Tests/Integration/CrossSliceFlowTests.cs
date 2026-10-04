@@ -10,7 +10,7 @@ public sealed class CrossSliceFlowTests : IAsyncDisposable
 {
     private const string Spike = "AW-SP-1";
 
-    private readonly Pipeline _p = new(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
+    private readonly CommandPipeline _p = new(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
 
     public ValueTask DisposeAsync() => _p.DisposeAsync();
 
