@@ -35,8 +35,12 @@ public class EffectLoadingTests
             .Transitions.First(t => t.Trigger.Value == "finish").Effects.ShouldHaveSingleItem().Set[ItemField.Priority];
 
     [Fact]
-    public void Sample_declares_no_effect() =>
-        Definition.Types.SelectMany(t => t.Transitions).ShouldAllBe(t => t.Effects.Count == 0);
+    public void Sample_declares_effects_only_on_the_abandon_triggers_and_only_to_terminate_children() =>
+        Definition.Types.SelectMany(t => t.Transitions).Where(t => t.Effects.Count > 0).ShouldSatisfyAllConditions(
+            transitions => transitions.ShouldNotBeEmpty(),
+            transitions => transitions.ShouldAllBe(t => t.Trigger.Value == "obsoleted" || t.Trigger.Value == "cancelled"),
+            transitions => transitions.SelectMany(t => t.Effects).ShouldAllBe(e =>
+                e.Target.Value == "children" && e.Set.Keys.SequenceEqual(new[] { ItemField.Status })));
 
     [Fact]
     public void Re_review_all_fixture_loads_its_effect()

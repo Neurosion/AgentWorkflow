@@ -83,9 +83,10 @@ public class ItemReadTests
         Ok(await derive.RunAsync("S2", Ct)).Derived.ShouldBe(["needs-revision"]);
     }
 
+    // Leaf obsolete is human-only: stage roles are not offered it, a human is.
     [Theory]
-    [InlineData("dev", "actor-1", new[] { "submitted", "ask", "obsoleted" })]
-    [InlineData("qa", "actor-1", new[] { "obsoleted" })]
+    [InlineData("dev", "actor-1", new[] { "submitted", "ask" })]
+    [InlineData("qa", "actor-1", new string[0])]
     [InlineData("human", "actor-1", new[] { "obsoleted" })]
     [InlineData("dev", "someone-else", new string[0])]
     public async Task Permitted_actions_are_the_session_roles_triggers_from_the_items_state(string role, string leaseOwner, string[] triggers)

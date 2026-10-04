@@ -23,7 +23,7 @@ public class SampleGateTests
     private readonly WorkflowPolicy _policy = new(WorkflowYaml.Sample.Guards);
 
     public static TheoryData<string> TaskStatesOtherThanDone() =>
-        [.. WorkflowYaml.TypeOf("task").States.Select(s => s.Name.Value).Where(s => s != "done")];
+        [.. WorkflowYaml.TypeOf("task").States.Select(s => s.Name.Value).Where(s => s is not ("done" or "obsolete"))];
 
     public static TheoryData<string> NonTerminalFindingStates() =>
         [.. WorkflowYaml.TypeOf("finding").States.Where(s => s.Kind != StateKind.Terminal).Select(s => s.Name.Value)];
@@ -33,7 +33,7 @@ public class SampleGateTests
         var data = new TheoryData<string, string>();
         foreach (var type in ReviewTypes)
         {
-            foreach (var state in WorkflowYaml.TypeOf(type).States.Where(s => s.Name.Value != "passed"))
+            foreach (var state in WorkflowYaml.TypeOf(type).States.Where(s => s.Name.Value is not ("passed" or "obsolete")))
             {
                 data.Add(type, state.Name.Value);
             }
@@ -45,14 +45,11 @@ public class SampleGateTests
     public static TheoryData<string, string, string> NonTerminalChildrenPerAbandonTrigger()
     {
         var data = new TheoryData<string, string, string>();
-        foreach (var trigger in new[] { "obsoleted", "cancelled" })
+        foreach (var type in ReviewTypes.Prepend("finding").Prepend("task"))
         {
-            foreach (var type in ReviewTypes.Prepend("finding").Prepend("task"))
+            foreach (var state in WorkflowYaml.TypeOf(type).States.Where(s => s.Kind != StateKind.Terminal))
             {
-                foreach (var state in WorkflowYaml.TypeOf(type).States.Where(s => s.Kind != StateKind.Terminal))
-                {
-                    data.Add(trigger, type, state.Name.Value);
-                }
+                data.Add("obsoleted", type, state.Name.Value);
             }
         }
 
@@ -92,6 +89,21 @@ public class SampleGateTests
         Blocked(ToDone(story, [review, .. others])).ShouldBe([review.Id.Value]);
     }
 
+    // Obsolete is a cancelled leaf: it counts toward the done gate (kanban sweep), unlike any other non-done state.
+    [Theory]
+    [InlineData("task")]
+    [InlineData("code-review")]
+    [InlineData("security-review")]
+    public void Story_done_passes_with_an_obsolete_child_in_place_of_a_done_one(string type)
+    {
+        var story = InReview();
+        var obsolete = Child(story, new ItemTypeName(type), new("obsolete"), "X1");
+        var rest = Passed(story).Where(r => r.Type != obsolete.Type);
+
+        Evaluate(story, [obsolete, Child(story, TaskType, new("done"), "T2"), .. rest], HumanActor, "approved", StageOutput.Empty)
+            .ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
+    }
+
     [Fact]
     public void Story_done_passes_with_tasks_done_findings_terminal_and_every_review_passed()
     {
@@ -104,7 +116,7 @@ public class SampleGateTests
 
     [Theory]
     [MemberData(nameof(NonTerminalChildrenPerAbandonTrigger))]
-    public void Story_obsolete_or_cancelled_is_blocked_by_a_non_terminal_child(string trigger, string type, string state)
+    public void Story_obsolete_is_blocked_by_a_non_terminal_child(string trigger, string type, string state)
     {
         var story = Item("S", StoryType, new("in-progress"));
         var child = Child(story, new ItemTypeName(type), new(state), "X1");
@@ -112,6 +124,18 @@ public class SampleGateTests
         var outcome = Evaluate(story, [child], new Actor(new ActorId("james"), new RoleName("human")), trigger, StageOutput.Empty);
 
         Blocked(Failures(outcome)).ShouldBe([child.Id.Value]);
+    }
+
+    // Cancelled is the cascading abandon: the gate does not block it, effects sweep the open children.
+    [Theory]
+    [MemberData(nameof(NonTerminalChildrenPerAbandonTrigger))]
+    public void Story_cancelled_is_not_blocked_by_a_non_terminal_child(string _, string type, string state)
+    {
+        var story = Item("S", StoryType, new("in-progress"));
+        var child = Child(story, new ItemTypeName(type), new(state), "X1");
+
+        Evaluate(story, [child], new Actor(new ActorId("james"), new RoleName("human")), "cancelled", StageOutput.Empty)
+            .ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
     }
 
     [Fact]
@@ -212,15 +236,26 @@ public class SampleGateTests
     // TP-355 (F-52): the stage role abandons its own stage without producing the stage output.
     [Theory]
     [InlineData("story", "backlog", "business-analyst")]
-    [InlineData("task", "backlog", "dev")]
-    [InlineData("code-review", "pending", "code-reviewer")]
-    [InlineData("security-review", "pending", "security-reviewer")]
     public void Stage_role_obsoletes_from_its_own_stage_with_empty_output(string type, string state, string role)
     {
         var actor = new Actor(new ActorId("a-1"), new RoleName(role));
         var item = Item("S-X1", new ItemTypeName(type), new(state), lease: LiveLease(actor));
 
         Evaluate(item, [], actor, "obsoleted", StageOutput.Empty).ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
+    }
+
+    // Leaf obsolete is human-only (or system via cascade): the stage roles cannot abandon their own task or review.
+    [Theory]
+    [InlineData("task", "backlog", "dev")]
+    [InlineData("code-review", "pending", "code-reviewer")]
+    [InlineData("security-review", "pending", "security-reviewer")]
+    public void Stage_role_cannot_obsolete_its_own_leaf_but_a_human_can(string type, string state, string role)
+    {
+        var actor = new Actor(new ActorId("a-1"), new RoleName(role));
+        var item = Item("S-X1", new ItemTypeName(type), new(state), lease: LiveLease(actor));
+
+        Failures(Evaluate(item, [], actor, "obsoleted", StageOutput.Empty)).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.RoleDenied);
+        Evaluate(item, [], HumanActor, "obsoleted", StageOutput.Empty).ShouldBeOfType<Outcome<TransitionDefinition>.Ok>();
     }
 
     private static WorkItem InReview() =>

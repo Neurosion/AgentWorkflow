@@ -100,7 +100,7 @@ public class SampleDefinitionTests
         var rules = TypeOf("story").DerivedRules;
         rules.Select(r => r.Name.Value).ShouldBe(["reviewed", "needs-revision", "needs-revision", "needs-revision"]);
 
-        var satisfied = new StateSelector.Class(StateClass.SatisfiesDependencies);
+        var satisfied = new StateSelector.States([new("passed"), new("obsolete")]);
         var changes = new StateSelector.States([new("changes-requested")]);
         ItemTypeName code = new("code-review"), security = new("security-review");
         rules[0].State.ShouldBe(new StateName("in-review"));
@@ -153,20 +153,56 @@ public class SampleDefinitionTests
         RolesOf(story, "changes-requested").ShouldBeEmpty();
     }
 
-    // TP-350
-    [Theory]
-    [InlineData("story")]
-    [InlineData("task")]
-    public void Any_role_may_obsolete_from_any_open_state(string type)
+    // TP-350: only the story keeps the open abandon; leaves are human-only (see Leaf_obsolete_is_human_or_system_only).
+    [Fact]
+    public void Any_role_may_obsolete_a_story_from_any_open_state()
     {
         var roles = Definition.Types.SelectMany(t => t.Transitions).SelectMany(t => t.Roles).Where(r => r != WorkflowRoles.System).ToHashSet();
-        var def = TypeOf(type);
+        var def = TypeOf("story");
 
         foreach (var state in def.States.Where(s => s.Kind == StateKind.Normal))
         {
             def.Transitions.Where(t => t.From == state.Name && t.Trigger == new TriggerName("obsoleted"))
                 .SelectMany(t => t.Roles).ShouldBe(roles, ignoreOrder: true, customMessage: state.Name.Value);
         }
+    }
+
+    [Theory]
+    [InlineData("task")]
+    [InlineData("code-review")]
+    [InlineData("security-review")]
+    public void Leaf_obsolete_is_human_or_system_only_from_every_open_state(string type)
+    {
+        var def = TypeOf(type);
+
+        foreach (var state in def.States.Where(s => s.Kind == StateKind.Normal))
+        {
+            def.Transitions.Where(t => t.From == state.Name && t.Trigger == new TriggerName("obsoleted"))
+                .SelectMany(t => t.Roles).ShouldBe([Human, WorkflowRoles.System], ignoreOrder: true, customMessage: state.Name.Value);
+        }
+    }
+
+    [Fact]
+    public void Story_cancel_is_human_only_and_sweeps_every_child_type_the_story_allows()
+    {
+        var cancel = TypeOf("story").Transitions.Where(t => t.Trigger == new TriggerName("cancelled")).ToList();
+
+        cancel.SelectMany(t => t.Roles).Distinct().ShouldBe([Human]);
+        cancel.ShouldAllBe(t => t.Effects.Count == 3);
+        var swept = cancel[0].Effects.SelectMany(e => e.Types).Select(c => c.Value).ToList();
+        swept.ShouldBe(["task", "code-review", "security-review", "decision", "finding", "flag"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Cascade_step_limit_is_200() => Definition.Cascade.MaxSteps.ShouldBe(200);
+
+    [Fact]
+    public void A_finding_awaiting_a_decision_can_be_cancelled_into_wont_fix_by_human_or_system()
+    {
+        var finding = TypeOf("finding");
+
+        finding.Transitions.Where(t => t.From == new StateName("awaiting-decision") && t.Trigger == new TriggerName("cancelled"))
+            .SelectMany(t => t.Roles).ShouldBe([Human, WorkflowRoles.System], ignoreOrder: true);
     }
 
     // TP-351
@@ -183,7 +219,7 @@ public class SampleDefinitionTests
         {
             review.Transitions.Where(t => t.From == new StateName(from) && t.Trigger == new TriggerName("obsoleted"))
                 .SelectMany(t => t.Roles)
-                .ShouldBe([.. Reviewers, new RoleName("architect"), Human], ignoreOrder: true, customMessage: from);
+                .ShouldBe([Human, WorkflowRoles.System], ignoreOrder: true, customMessage: from);
         }
     }
 
@@ -214,7 +250,7 @@ public class SampleDefinitionTests
         var planned = Definition.Gates.Where(g => g.To.Contains(new StateName("test-planned"))).ToList();
         planned.ShouldAllBe(g => g.ParentType == new ItemTypeName("story") && g.Quantifier == Quantifier.AllIn && g.Min == 1);
         planned.Select(g => $"{string.Join(",", g.ChildTypes)}:{string.Join(",", ((StateSelector.States)g.Selector).Names)}")
-            .ShouldBe(["task:backlog", "code-review:pending", "security-review:pending"]);
+            .ShouldBe(["task:backlog,obsolete", "code-review:pending,obsolete", "security-review:pending,obsolete"]);
     }
 
     // TP-353
@@ -301,7 +337,7 @@ public class SampleDefinitionTests
     {
         var advance = Definition.Advances.Where(a => a.ChildType == new ItemTypeName("task")).ShouldHaveSingleItem();
         advance.ShouldBe(new AdvanceRule(
-            new("task"), new StateSelector.Class(StateClass.SatisfiesDependencies), new("story"), new("tasks-complete")));
+            new("task"), new StateSelector.States([new("done"), new("obsolete")]), new("story"), new("tasks-complete")));
         TypeOf("story").Transitions.ShouldContain(t => t.Trigger == advance.Trigger && t.Roles.Contains(WorkflowRoles.System));
     }
 
@@ -330,7 +366,9 @@ public class SampleDefinitionTests
         Definition.Types.ShouldAllBe(t => Definition.IsAllowedChild(t.Name, flag.Name));
         flag.Claims.ShouldBeEmpty();
         flag.Transitions.Select(t => $"{t.From}>{((TransitionTarget.State)t.Target).Name}").ShouldBe(["open>resolved", "open>superseded"]);
-        flag.Transitions.ShouldAllBe(t => t.Roles.SequenceEqual(new[] { Human }));
+        Moves(flag, "resolved").ShouldBe([("open>resolved", "", Human.Value)]);
+        // superseded is also a system exit so a cancel cascade can sweep open flags.
+        RolesOf(flag, "superseded").ShouldBe([Human, WorkflowRoles.System], ignoreOrder: true);
     }
 
     // Output schemas are enforced on every submit that carries one.
