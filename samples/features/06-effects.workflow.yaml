@@ -62,6 +62,12 @@ types:
           close: {roles: human, to: closed}
       closed: {kind: terminal}
 
+# Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
+links:
+  # `blocking`: the source waits until the target satisfies dependencies.
+  - {name: depends-on, sources: [story, task], targets: [story, task], cardinality: many, cycles: false, inverse: required-by, blocking: true}
+  - {name: blocks, sources: [story, task], targets: [story, task], cardinality: many, cycles: false, inverse: blocked-by}
+
 children:
   - {parent: story, child: task}
   - {parent: "*", child: flag}

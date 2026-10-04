@@ -45,6 +45,7 @@ internal sealed class TreeCompiler(YamlTree yaml)
             Children = tree.Children,
             Rollups = tree.Rollups,
             PathSets = tree.PathSets,
+            Links = tree.Links,
         };
     }
 

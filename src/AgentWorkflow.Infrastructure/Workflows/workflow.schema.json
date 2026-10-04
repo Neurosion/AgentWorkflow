@@ -46,6 +46,12 @@
         ]
       }
     },
+    "links": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/link"
+      }
+    },
     "cascade": {
       "type": "object",
       "additionalProperties": false,
@@ -379,6 +385,44 @@
           ]
         }
       ]
+    },
+    "link": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "sources",
+        "targets",
+        "cardinality",
+        "cycles",
+        "inverse"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/name"
+        },
+        "sources": {
+          "$ref": "#/$defs/names"
+        },
+        "targets": {
+          "$ref": "#/$defs/names"
+        },
+        "cardinality": {
+          "enum": [
+            "one",
+            "many"
+          ]
+        },
+        "cycles": {
+          "type": "boolean"
+        },
+        "inverse": {
+          "$ref": "#/$defs/name"
+        },
+        "blocking": {
+          "type": "boolean"
+        }
+      }
     },
     "child-rule": {
       "type": "object",

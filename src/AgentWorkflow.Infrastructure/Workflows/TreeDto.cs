@@ -34,6 +34,8 @@ internal sealed class TreeDto
     // name → globs, for the scope-within / scope-outside guards.
     [JsonConverter(typeof(RoleSetsConverter))]
     public Dictionary<string, IReadOnlyList<string>> PathSets { get; init; } = [];
+
+    public List<LinkDto> Links { get; init; } = [];
 }
 
 internal sealed class TreeTypeDto

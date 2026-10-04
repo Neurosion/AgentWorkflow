@@ -347,6 +347,12 @@ types:
       wont-fix: {kind: terminal}
       superseded: {kind: terminal}
 
+# Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
+links:
+  # `blocking`: the source waits until the target satisfies dependencies.
+  - {name: depends-on, sources: [story, task, finding, code-review, security-review, decision], targets: [story, task, finding, code-review, security-review, decision], cardinality: many, cycles: false, inverse: required-by, blocking: true}
+  - {name: blocks, sources: [story, task, finding, code-review, security-review, decision], targets: [story, task, finding, code-review, security-review, decision], cardinality: many, cycles: false, inverse: blocked-by}
+
 children:
   - {parent: story, child: [task, finding, code-review, security-review, decision]}
   - {parent: task, child: [finding, decision]}
