@@ -1,3 +1,4 @@
+using AgentWorkflow.Application;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
 using Shouldly;
 using static AgentWorkflow.Tests.Infrastructure.Workflows.WorkflowYaml;
@@ -9,6 +10,11 @@ public sealed class StoryCancelCascadeFlowTests : IAsyncDisposable
 {
     private const string Story = "AW-US-1";
     private const string Held = "lease:\n  owner: d1\n  expires: 2099-01-01T00:00:00Z";
+
+    public static TheoryData<string> AgentRoles() => new()
+    {
+        "dev", "qa", "architect", "business-analyst", "spec-reviewer", "code-reviewer", "security-reviewer",
+    };
 
     private readonly CommandPipeline _p = new(Path.Combine(SampleDir, "kanban.reviewed.workflow.yaml"));
 
@@ -58,6 +64,30 @@ public sealed class StoryCancelCascadeFlowTests : IAsyncDisposable
         _p.Vault.Markdown("AW-T-3").ShouldBe(done);
     }
 
+    [Theory]
+    [MemberData(nameof(AgentRoles))]
+    public async Task An_agent_role_cannot_cancel_a_story_and_is_not_offered_it(string role)
+    {
+        _p.Vault.Add(Story, Notes.Typed("story", "in-progress"));
+        Add("AW-T-1", "task", "backlog");
+        var story = _p.Vault.Markdown(Story);
+        var task = _p.Vault.Markdown("AW-T-1");
+        var writes = _p.Vault.Writes.Count();
+
+        await using (var s = await _p.Session(role, $"{role}-1"))
+        {
+            var permitted = await Pipeline.Ok(s.CallAsync(ToolNames.ListPermittedActions, new() { ["item"] = Story }));
+            permitted.GetProperty("triggers").EnumerateArray().Select(t => t.GetString()).ShouldNotContain("cancelled");
+        }
+
+        (await _p.Errors(_p.CallAsync(role, $"{role}-1", ToolNames.Submit, new() { ["item"] = Story, ["trigger"] = "cancelled", ["output"] = new Dictionary<string, object?>() })))
+            .ShouldContain("role-denied");
+
+        _p.Vault.Writes.Count().ShouldBe(writes);
+        _p.Vault.Markdown(Story).ShouldBe(story);
+        _p.Vault.Markdown("AW-T-1").ShouldBe(task);
+    }
+
     [Fact]
     public async Task Swept_children_lose_their_leases_and_the_holders_next_write_is_refused()
     {
@@ -77,8 +107,11 @@ public sealed class StoryCancelCascadeFlowTests : IAsyncDisposable
         (await _p.Errors(_p.Submit("dev", "d1", "AW-T-1", "submitted", new() { ["commit"] = "abc" }))).ShouldBe(["illegal-transition"]);
     }
 
+    // No item can be reached by two paths: each has one parent, and every swept state is terminal, which
+    // has no actions, so no parent advance can re-fire on an item the sweep already moved. (Verified:
+    // removing the planner's already-changed guard leaves this test green.) This pins the nested-parked shape only.
     [Fact]
-    public async Task A_decision_under_a_parked_task_is_terminated_once_without_a_cycle()
+    public async Task A_decision_under_a_parked_task_ends_terminal_with_no_cascade_error()
     {
         _p.Vault.Add(Story, Notes.Typed("story", "in-progress"));
         Add("AW-T-1", "task", "awaiting-decision");
