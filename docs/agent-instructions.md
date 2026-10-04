@@ -41,6 +41,11 @@ Rules:
 - `raise_flag` needs no lease and never changes the item; returns `{flag, item}`.
 - `ask` files a `decision` child whose `title` is your question and keeps your lease; the item returns to its prior state when a human answers. Agents may not `answer`.
 
+## Link names
+
+- Valid link names (`relations` keys, child `depends-on`) are the workflow's `links:` catalog; an undeclared name is refused with the declared names listed. Other refusals: wrong source/target type, over-cardinality or forbidden cycle (`rejected`, nothing stored).
+- Write a relation once, on its source. The other side appears under the link's `inverse` name in `get_work_item`; never write both directions.
+
 ## Per role (`samples/kanban.basic.workflow.yaml`)
 
 Triggers are the action names; pass them as `trigger` where not inferred.
