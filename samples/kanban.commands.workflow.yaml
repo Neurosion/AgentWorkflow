@@ -13,10 +13,20 @@ finding-type: finding
 roles: [business-analyst, architect, qa, spec-reviewer, dev, code-reviewer, security-reviewer, human]
 role-sets:
   reviewers: [code-reviewer, security-reviewer, architect, human]
+# Globs a task's declared scope is tested against by scope-within / scope-outside. Each scope glob is matched as a literal
+# path, so name extensions as well as folders; a scope that is not wholly inside takes the full review route.
+path-sets:
+  docs: ["docs/**/*.md", "*.md"]
 
 actions:
   claim: {lease: true}
   ask:
+    roles: claimers
+    to: awaiting-decision
+    keep-lease: true
+    output: {children: [decision]}
+  # A reviewer whose bounce cap is reached hands the decision to a human instead of sending the work back again.
+  escalated:
     roles: claimers
     to: awaiting-decision
     keep-lease: true
@@ -89,7 +99,8 @@ types:
           claim: {roles: spec-reviewer}
           ask: {roles: spec-reviewer}
           approved: {roles: spec-reviewer, to: defined, when: {outcome: clean}}
-          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}}
+          escalated: {roles: spec-reviewer, guards: {min-entries: [definition-review, 3]}}
+          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}, guards: {max-entries: [definition-review, 3]}}
       design-review:
         context: {sections: [Description, Use Cases, Acceptance Criteria, Technical Direction]}
         output: {schema: schemas/spec-review.json, feedback: activity-records}
@@ -98,10 +109,12 @@ types:
           ask: {roles: spec-reviewer}
           approved: {roles: spec-reviewer, to: architected, when: {outcome: clean}}
           # The architect resubmits children every time; sweep the stale set so the resubmit is the only live one.
+          escalated: {roles: spec-reviewer, guards: {min-entries: [design-review, 3]}}
           changes-requested:
             roles: spec-reviewer
             to: defined
             when: {outcome: findings}
+            guards: {max-entries: [design-review, 3]}
             effects:
               - {target: children, types: [task, code-review, security-review], states: {class: non-terminal}, set: {status: obsolete}}
       plan-review:
@@ -111,7 +124,8 @@ types:
           claim: {roles: spec-reviewer}
           ask: {roles: spec-reviewer}
           approved: {roles: spec-reviewer, to: test-planned, when: {outcome: clean}}
-          changes-requested: {roles: spec-reviewer, to: architected, when: {outcome: findings}}
+          escalated: {roles: spec-reviewer, guards: {min-entries: [plan-review, 3]}}
+          changes-requested: {roles: spec-reviewer, to: architected, when: {outcome: findings}, guards: {max-entries: [plan-review, 3]}}
       test-planned:
         actions:
           started: {roles: dev, to: in-progress}
@@ -184,7 +198,8 @@ types:
           claim: {roles: spec-reviewer}
           ask: {roles: spec-reviewer}
           approved: {roles: spec-reviewer, to: done, when: {outcome: clean}}
-          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}}
+          escalated: {roles: spec-reviewer, guards: {min-entries: [in-review, 3]}}
+          changes-requested: {roles: spec-reviewer, to: backlog, when: {outcome: findings}, guards: {max-entries: [in-review, 3]}}
       awaiting-decision:
         actions:
           resume:
@@ -213,7 +228,18 @@ types:
           submitted:
             roles: dev
             to: in-review
+            guards: {scope-outside: [docs]}
             before: [lint, run-tests]
+            output:
+              schema: schemas/task-backlog.json
+              resolves: review-pass
+              sections: {commit: Commit}
+          submitted-light:
+            roles: dev
+            to: done
+            guards: {scope-within: [docs]}
+            before: [{command: merge-branch, with: {ref: "{branch}"}}]
+            after: [remove-worktree]
             output:
               schema: schemas/task-backlog.json
               resolves: review-pass
@@ -232,7 +258,8 @@ types:
             when: {outcome: clean}
             before: [{command: merge-branch, with: {ref: "{branch}"}}]
             after: [remove-worktree]
-          changes-requested: {roles: code-reviewer, to: backlog, when: {outcome: findings}}
+          escalated: {roles: code-reviewer, guards: {min-entries: [in-review, 3]}}
+          changes-requested: {roles: code-reviewer, to: backlog, when: {outcome: findings}, guards: {max-entries: [in-review, 3]}}
       awaiting-decision:
         actions:
           resume:
@@ -288,7 +315,8 @@ types:
           claim: {roles: code-reviewer, guards: {parent-in: in-review}}
           ask: {roles: code-reviewer}
           approved: {roles: code-reviewer, to: passed, when: {outcome: clean}}
-          changes-requested: {roles: code-reviewer, to: changes-requested, when: {outcome: findings}}
+          escalated: {roles: code-reviewer, guards: {min-entries: [pending, 3]}}
+          changes-requested: {roles: code-reviewer, to: changes-requested, when: {outcome: findings}, guards: {max-entries: [pending, 3]}}
       changes-requested:
         actions:
           findings-resolved: {roles: system, to: pending}
@@ -319,7 +347,8 @@ types:
           claim: {roles: security-reviewer, guards: {parent-in: in-review}}
           ask: {roles: security-reviewer}
           approved: {roles: security-reviewer, to: passed, when: {outcome: clean}}
-          changes-requested: {roles: security-reviewer, to: changes-requested, when: {outcome: findings}}
+          escalated: {roles: security-reviewer, guards: {min-entries: [pending, 3]}}
+          changes-requested: {roles: security-reviewer, to: changes-requested, when: {outcome: findings}, guards: {max-entries: [pending, 3]}}
       changes-requested:
         actions:
           findings-resolved: {roles: system, to: pending}
