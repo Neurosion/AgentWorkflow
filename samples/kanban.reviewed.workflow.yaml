@@ -402,6 +402,8 @@ rollups:
        all-in: {class: terminal}}
     - {parent: story, to: done, child: code-review, all-in: [passed, obsolete]}
     - {parent: story, to: done, child: security-review, all-in: [passed, obsolete]}
+    - {parent: story, to: merging, child: code-review, all-in: [passed, obsolete]}
+    - {parent: story, to: merging, child: security-review, all-in: [passed, obsolete]}
     - {parent: story, to: test-planned, child: task, all-in: [backlog, obsolete], min: 1}
     - {parent: story, to: test-planned, child: code-review, all-in: [pending, obsolete], min: 1}
     - {parent: story, to: test-planned, child: security-review, all-in: [pending, obsolete], min: 1}

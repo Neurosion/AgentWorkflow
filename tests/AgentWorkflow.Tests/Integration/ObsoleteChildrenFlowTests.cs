@@ -136,6 +136,36 @@ public sealed class ObsoleteChildrenFlowTests : IAsyncDisposable
         await State(Story, "in-review");
     }
 
+    [Theory]
+    [InlineData("pending", "passed")]
+    [InlineData("passed", "pending")]
+    [InlineData("changes-requested", "passed")]
+    public async Task A_human_cannot_approve_a_story_into_merging_while_a_review_is_unresolved(string code, string security)
+    {
+        _p.Vault.Add(Story, Notes.Typed("story", "in-review"));
+        Add("AW-CR-1", "code-review", code);
+        Add("AW-SR-1", "security-review", security);
+
+        (await _p.Errors(_p.Submit("human", "jo", Story, "approved"))).ShouldContain("rollup-blocked");
+
+        await State(Story, "in-review");
+    }
+
+    [Theory]
+    [InlineData("passed", "passed")]
+    [InlineData("obsolete", "passed")]
+    [InlineData("passed", "obsolete")]
+    public async Task A_human_can_approve_a_story_into_merging_once_every_review_is_passed_or_obsolete(string code, string security)
+    {
+        _p.Vault.Add(Story, Notes.Typed("story", "in-review"));
+        Add("AW-CR-1", "code-review", code);
+        Add("AW-SR-1", "security-review", security);
+
+        await Human(Story, "approved");
+
+        await State(Story, "merging");
+    }
+
     [Fact]
     public async Task A_dependant_of_an_obsolete_task_stays_blocked_and_is_not_ready()
     {
