@@ -53,7 +53,7 @@ public sealed class PipelineFlowTests : IAsyncDisposable
     // The only task done by dev and code review: the story rolls up to in-review, reviews pending.
     private async Task BuildTask()
     {
-        (await _p.ClaimAndSubmit("dev", "dev-1", [])).ShouldBe(Task1);
+        (await _p.ClaimAndSubmit("dev", "dev-1", [], "submitted")).ShouldBe(Task1);
         (await _p.ClaimAndSubmit("code-reviewer", "cr-1", Clean)).ShouldBe(Task1);
         (await _p.Stored(Story)).State.Value.ShouldBe("in-review");
     }
@@ -132,7 +132,7 @@ public sealed class PipelineFlowTests : IAsyncDisposable
         var before = _p.Vault.Markdown(Task1);
         await using var dev = await _p.Session("dev", "dev-1");
 
-        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = Task1, ["output"] = new Dictionary<string, object?>() })))
+        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = Task1, ["output"] = new Dictionary<string, object?>(), ["trigger"] = "submitted" })))
             .ShouldContain("lease-held");
         _p.Vault.Markdown(Task1).ShouldBe(before);
     }
@@ -155,7 +155,7 @@ public sealed class PipelineFlowTests : IAsyncDisposable
             return null;
         };
 
-        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = Task1, ["output"] = new Dictionary<string, object?>() })))
+        (await Pipeline.Errors(dev.CallAsync(ToolNames.Submit, new() { ["item"] = Task1, ["output"] = new Dictionary<string, object?>(), ["trigger"] = "submitted" })))
             .ShouldContain("precondition-failed");
         _p.Vault.Markdown(Task1).ShouldBe(concurrent);
     }

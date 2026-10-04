@@ -84,7 +84,7 @@ public class SubmitTests
             .Note("AW-US-1-T2", "task", "backlog", Parent(Story));
         var story = _vault.Markdown(Story);
 
-        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
 
         view.State.ShouldBe("in-review");
         var task = await Stored("AW-US-1-T1");
@@ -100,7 +100,7 @@ public class SubmitTests
     {
         Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story));
 
-        var codes = Failed(await Run("AW-US-1-T1", "dev", "dev-1", """{"bogus": "x"}""")).Select(v => v.Code).ToList();
+        var codes = Failed(await Run("AW-US-1-T1", "dev", "dev-1", """{"bogus": "x"}""", "submitted")).Select(v => v.Code).ToList();
 
         codes.ShouldContain(ViolationCode.LeaseHeld);
         codes.ShouldContain(ViolationCode.SchemaInvalid);
@@ -197,7 +197,7 @@ public class SubmitTests
             .Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"), "blocks: [\"[[AW-US-1-T2]]\"]")
             .Note("AW-US-1-T2", "task", "backlog", Parent(Story));
 
-        Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
 
         var related = await Stored("AW-US-1-T2");
         related.State.Value.ShouldBe("backlog");
@@ -486,7 +486,7 @@ public class SubmitTests
         WithMergeCommand("test-run");
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(1, "3 tests failed", false));
 
-        Failed(await Run("AW-US-1-T1", "dev", "dev-1")).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.CommandFailed);
+        Failed(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted")).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.CommandFailed);
 
         _vault.Writes.ShouldBeEmpty();
         (await Stored("AW-US-1-T1")).State.Value.ShouldBe("backlog");
@@ -498,7 +498,7 @@ public class SubmitTests
         WithMergeCommand("test-run");
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "all green", false));
 
-        Ok(await Run("AW-US-1-T1", "dev", "dev-1")).State.ShouldBe("in-review");
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted")).State.ShouldBe("in-review");
 
         var activity = (await Stored("AW-US-1-T1")).Activities.ShouldHaveSingleItem();
         (activity.Kind, activity.Outcome, activity.Note).ShouldBe((new ActivityKind("test-run"), ActivityOutcome.Clean, "all green"));
@@ -519,7 +519,7 @@ public class SubmitTests
         WithAfterCommand();
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(1, "boom", false));
 
-        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+        var view = Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
 
         view.State.ShouldBe("in-review");
         view.Unfired.ShouldContain(v => v.Code == ViolationCode.CommandFailed.ToString());
@@ -532,7 +532,7 @@ public class SubmitTests
         WithAfterCommand();
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
 
-        Ok(await Run("AW-US-1-T1", "dev", "dev-1")).Unfired.ShouldBeEmpty();
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted")).Unfired.ShouldBeEmpty();
 
         await _runner.Received(1).RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>());
     }
@@ -543,7 +543,7 @@ public class SubmitTests
         WithAfterCommand("keep-lease: true");
         _runner.RunAsync(Arg.Any<CommandInvocation>(), Arg.Any<CancellationToken>()).Returns(new CommandResult(0, "ok", false));
 
-        Ok(await Run("AW-US-1-T1", "dev", "dev-1"));
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
 
         (await Stored("AW-US-1-T1")).Lease.ShouldNotBeNull();
     }

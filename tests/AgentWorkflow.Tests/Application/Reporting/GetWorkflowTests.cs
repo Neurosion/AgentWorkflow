@@ -15,9 +15,11 @@ public class GetWorkflowTests
             [*] --> backlog
             backlog --> awaiting_decision : ask (dev)
             backlog --> in_review : submitted (dev)
+            backlog --> done : submitted-light (dev)
             backlog --> obsolete : obsoleted (human, system)
             in_review --> awaiting_decision : ask (code-reviewer)
             in_review --> done : approved (code-reviewer)
+            in_review --> awaiting_decision : escalated (code-reviewer)
             in_review --> backlog : changes-requested (code-reviewer)
             in_review --> obsolete : obsoleted (human, system)
             awaiting_decision --> backlog : resume (system)
