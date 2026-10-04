@@ -38,9 +38,11 @@ internal static class Items
 
     public static IWorkflowRuntime Sample(HierarchyOptions? hierarchy = null)
     {
+        var definition = WorkflowYaml.Definition;
+        var policy = new WorkflowPolicy(WorkflowYaml.Sample.Guards, hierarchy);
         var runtime = Substitute.For<IWorkflowRuntime>();
-        runtime.Definition.Returns(WorkflowYaml.Definition);
-        runtime.Policy.Returns(new WorkflowPolicy(WorkflowYaml.Sample.Guards, hierarchy));
+        runtime.Definition.Returns(definition);
+        runtime.Policy.Returns(policy);
         return runtime;
     }
 

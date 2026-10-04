@@ -34,6 +34,14 @@ internal sealed class FakeVault
 
     public LegacyReadingOptions Legacy { get; } = new();
 
+    // Link names the workflows declare, as the reader's catalog sees them.
+    public HashSet<string> LinkNames { get; } = [];
+
+    private sealed class FixedNames(HashSet<string> names) : ILinkNames
+    {
+        public IReadOnlySet<string> Names => names;
+    }
+
     public FakeObsidianHandler Handler { get; }
 
     // Search hits that aren't notes (other folders, temp notes, hostile names).
@@ -65,7 +73,7 @@ internal sealed class FakeVault
     public string Path(string id) => Options.NotesFolder.Length == 0 ? $"{id}.md" : $"{Options.NotesFolder}/{id}.md";
 
     public ObsidianWorkItemReader Reader(HttpMessageHandler? handler = null) =>
-        new(Client(handler), Monitor(Options), Monitor(Reading), Monitor(Legacy));
+        new(Client(handler), Monitor(Options), Monitor(Reading), Monitor(Legacy), new FixedNames(LinkNames));
 
     public ObsidianWorkItemWriter Writer() => new(Client(null), Monitor(Reading));
 
