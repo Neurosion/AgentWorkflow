@@ -25,6 +25,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 - Start any artifact over 10 lines with `Summary:` (≤ 5 bullets). Reader must grasp it in 10 seconds.
 - Chat reply ≤ 3 lines: Result / Blockers / Next. Don't restate the item, output or diff.
 - Code comments: non-obvious why only.
+- Relation targets in output (`relations`, `depends-on`) must be ids of items that already exist. Unresolved → refused `not-found` at the output path, nothing written. Audit stored links: `check_relations()`.
 
 ## Escalation
 - Out of scope, upstream defect, broken build: `raise_flag(item, category, text)`, then continue other work.

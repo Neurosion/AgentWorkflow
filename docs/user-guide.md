@@ -64,7 +64,7 @@ Derived from the definition per role (`RoleTools`); a tool a role can't use is n
 
 | Tool | Who gets it |
 |---|---|
-| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `get_role_tools`, `list_ready_work`, `get_roles` | every role |
+| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `check_relations`, `get_role_tools`, `list_ready_work`, `get_roles` | every role |
 | `claim_next` | roles holding ≥ 1 claim |
 | `submit` | roles on any action (asking and answering are submits) |
 | `raise_flag` | roles with no `answer` action (agents) |
@@ -115,7 +115,7 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:NotesFolder` | `Obsidian__NotesFolder` | Vault-relative; empty = root. |
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
 | `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
-| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
+| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` and `check_relations` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
@@ -343,7 +343,7 @@ Submit `output` top-level keys allowed for an action (`workflow_state` shows the
 
 - `output.sections` keys: string → replaces that note section.
 - `activities`: `[{kind, outcome, note?}]`, `kind` in `output.activities`.
-- `relations`: `{<kind>: [ids]}`, kind in `output.relations`.
+- `relations`: `{<kind>: [ids]}`, kind in `output.relations`. Every target (here and in a child's `depends-on`) must be the id of an item that already exists: an unresolved one is refused with `not-found` at its output path and nothing is written. A child created in the same submit has no id yet, so it cannot be a target.
 - `children`: `{<type>: [{id?, title, scope?, depends-on?, sections?}]}`, type in `output.children`. `id` of an existing child this action created (still in initial state) updates it; otherwise new (needs `title`). `scope` only for `file-scope` types.
 - Review: `output.feedback` (`child-items` | `activity-records` | `{child-items: <type>}`; bare `child-items` uses `finding-type`) turns on `outcome` (`clean`|`findings`) and `findings` (child-items: `[{title, depends-on?, sections?}]`; activity-records: `[{title, text}]`). `findings` outcome needs ≥ 1 finding; `clean` needs none.
 - Fields read by `when` or `fields-present` guards.
@@ -512,6 +512,7 @@ Check after editing: restart a server (load errors print with YAML paths) and ca
 ## Day-to-day
 
 - **Where things stand**: `workflow_summary()` → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
+- **Dangling links**: `check_relations()` → read-only lint of stored links: `findings` of `dangling-relation` (target matches no item), `missing-parent`, `unknown-parent`; obsolete items included; empty `findings` = clean; `truncated: true` past `Reporting:MaxItems`.
 - **One item**: `workflow_state(item_id)` → state, role, lease (holder, expiry, live), assignee, priority, `moves` (per trigger: `permitted`, `blockers` = what stops it now, `requires` = schema/fields/when/keys the submit needs), `claimBlockers`, children, history.
 - **The workflow**: `get_workflow(type?, full?)` (json; an outline by default, `full=true` for guards, effects, gates, advances and derived rules; the full payload on `kanban.reviewed` measures about 41,000 chars, the outline about 16,000) or `get_workflow_diagram(type?)` (one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block).
 - **What's ready to claim**: `list_ready_work(role)` → every item ready for that role, in claim order, without leasing any of it. Also sweeps expired leases in states that have an expiry action.
