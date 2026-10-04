@@ -45,7 +45,12 @@ public sealed record WorkItemSummary(string Id, string Type, string Title, strin
     }
 }
 
-public sealed record ParentContextView(string Id, IReadOnlyDictionary<string, string> Sections);
+public sealed record SectionIndexEntry(string Name, int Chars);
+
+public sealed record SectionView(string Name, string Text);
+
+// Parent text is never inlined: the index names what a stage may fetch, with sizes.
+public sealed record ParentContextView(string Id, IReadOnlyList<SectionIndexEntry> Index);
 
 public sealed record FindingView(string Title, string Text);
 
@@ -54,7 +59,7 @@ public sealed record FeedbackView(string Kind, string Outcome, string By, DateTi
 
 public sealed record ContextView(
     string Id, string Type, string Stage, IReadOnlyDictionary<string, string> Sections, ParentContextView? Parent,
-    IReadOnlyList<FeedbackView> Feedback);
+    IReadOnlyList<FeedbackView> Feedback, SectionView? Section = null);
 
 // Status = first matching derived rule in definition order: the single display label. Stored State is unchanged.
 public sealed record DerivedStateView(string Id, string State, string? Status, IReadOnlyList<string> Derived);

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 
@@ -89,8 +90,48 @@ public class ReadToolsTests
 
         var parent = context.GetProperty("parent");
         parent.GetProperty("id").GetString().ShouldBe("AW-US-1");
-        parent.GetProperty("sections").EnumerateObject().Select(p => p.Name).ShouldBe(["Technical Direction", "Test Plan"]);
-        parent.GetProperty("sections").GetProperty("Test Plan").GetString()!.ShouldContain("TP-1.");
+        parent.TryGetProperty("sections", out _).ShouldBeFalse();
+        parent.GetProperty("index").EnumerateArray().Select(e => (e.GetProperty("name").GetString(), e.GetProperty("chars").GetInt32()))
+            .ShouldBe([("Technical Direction", "Use the reader.".Length), ("Test Plan", "TP-1.".Length)]);
+    }
+
+    [Fact]
+    public async Task Get_context_fetches_one_declared_parent_section_and_refuses_the_rest()
+    {
+        await using var server = await Start();
+
+        var fetched = await Ok(server.CallAsync(ToolNames.GetContext,
+            new() { ["item"] = "AW-US-1-T1", ["stage"] = "backlog", ["section"] = "Test Plan", ["parent"] = true }));
+        fetched.GetProperty("section").GetProperty("name").GetString().ShouldBe("Test Plan");
+        fetched.GetProperty("section").GetProperty("text").GetString().ShouldBe("TP-1.");
+
+        var refused = await server.CallAsync(ToolNames.GetContext,
+            new() { ["item"] = "AW-US-1-T1", ["stage"] = "backlog", ["section"] = "Description", ["parent"] = true });
+        refused.IsError.ShouldBe(true);
+        TestServer.Json(refused).GetProperty("violations")[0].GetProperty("code").GetString().ShouldBe("section-not-readable");
+        _vault.Writes.ShouldBeEmpty();
+    }
+
+    // Measured 2026-10-04 on kanban.reviewed: index payload is 193 chars (1.8% of the 11,000-char baseline); ceiling 10%.
+    [Fact]
+    public async Task Dev_task_context_stays_within_a_tenth_of_the_inline_baseline()
+    {
+        const int Baseline = 11_000;
+        var big = new string('x', 5_000);
+        _vault.Add("AW-US-3", Story.Replace("Use the reader.", big).Replace("TP-1.", big))
+            .Add("AW-US-3-T1", Notes.Typed("task", "backlog", "parent: \"[[AW-US-3]]\""));
+        var config = TestServer.Config();
+        config["Workflows:default:Path"] = Path.Combine(WorkflowYaml.SampleDir, "kanban.reviewed.workflow.yaml");
+        config["Commands:Path"] = Path.Combine(WorkflowYaml.SampleDir, "commands.yaml");
+        config["Worktree:RepoRoot"] = AgentWorkflow.Tests.Architecture.SourceTree.Root;
+        await using var server = await TestServer.StartAsync("dev", config: config, replace: s => s.AddSingleton(new HttpClient(_vault.Handler)));
+
+        var result = await server.CallAsync(ToolNames.GetContext, new() { ["item"] = "AW-US-3-T1", ["stage"] = "backlog" });
+
+        result.IsError.ShouldNotBe(true, TestServer.Json(result).ToString());
+        var chars = TestServer.Json(result).GetRawText().Length;
+        chars.ShouldBeLessThanOrEqualTo(Baseline / 10);
+        TestServer.Json(result).GetProperty("parent").GetProperty("index")[0].GetProperty("chars").GetInt32().ShouldBe(5_000);
     }
 
     [Fact]

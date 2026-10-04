@@ -8,7 +8,7 @@ namespace AgentWorkflow.Application.Reading;
 // A stage reads only its projection plus the parent sections it declares, never the whole note.
 public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow)
 {
-    public async Task<Outcome<ContextView>> RunAsync(string? id, string? stage, CancellationToken ct)
+    public async Task<Outcome<ContextView>> RunAsync(string? id, string? stage, string? section, bool parent, CancellationToken ct)
     {
         var parsed = WorkItemId.Create(id);
         var stateName = StateName.Create(stage);
@@ -34,12 +34,38 @@ public sealed class GetContext(IWorkItemReader reader, IWorkflowRuntime workflow
                 ViolationCode.NotFound, $"'{state}' is not a stage of type '{type.Name}'.", state.Value));
         }
 
+        if (section is not null)
+        {
+            return await FetchAsync(item, type.Name.Value, state, context, section, parent, ct);
+        }
+
         var own = await SectionsAsync(itemId, context?.Sections ?? [], ct) ?? new Dictionary<string, string>();
-        var parent = item.Parent is { } parentId && context?.Parent.Count > 0
+        var parentView = item.Parent is { } parentId && context?.Parent.Count > 0
             && await SectionsAsync(parentId, context.Parent, ct) is { } parentSections
-                ? new ParentContextView(parentId.Value, parentSections)
+                ? new ParentContextView(parentId.Value, [.. parentSections.Select(p => new SectionIndexEntry(p.Key, p.Value.Length))])
                 : null;
-        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parent, Feedback(item)));
+        return Outcome.Ok(new ContextView(item.Id.Value, type.Name.Value, state.Value, own, parentView, Feedback(item)));
+    }
+
+    // Exact match against the stage's declared parent sections: nothing undeclared, absent or blank is ever returned.
+    private async Task<Outcome<ContextView>> FetchAsync(
+        WorkItem item, string type, StateName state, ContextSpec? context, string? section, bool parent, CancellationToken ct)
+    {
+        var declared = context?.Parent.FirstOrDefault(n => string.Equals(n.Value, section, StringComparison.Ordinal));
+        if (!parent || declared is null || item.Parent is not { } parentId
+            || await reader.GetSectionsAsync(parentId, [declared], ct) is not { Value: var sections }
+            || !sections.TryGetValue(declared, out var text))
+        {
+            return Outcome.Fail<ContextView>(new Violation(
+                ViolationCode.SectionNotReadable,
+                parent
+                    ? $"Section '{section}' is not a parent section this stage declares and the parent has."
+                    : "Fetching a section needs parent=true; only parent sections are fetchable.",
+                section));
+        }
+
+        return Outcome.Ok(new ContextView(
+            item.Id.Value, type, state.Value, new Dictionary<string, string>(), null, [], new SectionView(declared.Value, text)));
     }
 
     private static IReadOnlyList<FeedbackView> Feedback(WorkItem item) =>
