@@ -5,6 +5,7 @@ using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Infrastructure.Commands;
 using AgentWorkflow.Tests.Infrastructure.Obsidian.Reading;
+using AgentWorkflow.Tests.Infrastructure.Workflows;
 using AgentWorkflow.Tests.Mcp.Reading;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -22,18 +23,14 @@ internal sealed partial class CommandPipeline : IAsyncDisposable
     private readonly Dictionary<(string Role, string Actor), TestServer> _servers = [];
     private string _watched = "";
 
-    public CommandPipeline(string sample)
+    public CommandPipeline(string workflowPath)
     {
-        _sample = Path.Combine(SampleDir, "features", $"{sample}.workflow.yaml");
+        _sample = workflowPath;
         Runner = new(() => StatusOf(_watched));
-        // Permissive host: the real catalog still expands arguments, but needs neither gh nor AW_GH_TOKEN on the machine.
-        var host = new CommandHost(_ => "x", _ => true, HasRepo: true);
-        Catalog = YamlCommandCatalog.Load(Path.Combine(SampleDir, "commands.yaml"), host) switch
-        {
-            AgentWorkflow.Domain.Primitives.Outcome<YamlCommandCatalog>.Ok ok => ok.Value,
-            _ => throw new InvalidOperationException("The shipped command catalog did not load."),
-        };
+        Catalog = CommandCatalogs.Permissive();
     }
+
+    public static CommandPipeline ForFeature(string sample) => new(Path.Combine(SampleDir, "features", $"{sample}.workflow.yaml"));
 
     public FakeVault Vault { get; } = new();
 
@@ -62,6 +59,19 @@ internal sealed partial class CommandPipeline : IAsyncDisposable
 
     public async Task<CallToolResult> CallAsync(string role, string actor, string tool, Dictionary<string, object?> args) =>
         await (await Server(role, actor)).CallAsync(tool, args);
+
+    // A non-owning view for one agent: disposing it leaves the shared server running.
+    public async Task<CommandSession> Session(string role, string actor) => new(await Server(role, actor));
+
+    public async Task<string> ClaimAndSubmit(string role, string actor, Dictionary<string, object?> output)
+    {
+        var item = (await Claim(role, actor)).GetProperty("item").GetString()!;
+        await Pipeline.Ok(CallAsync(role, actor, ToolNames.Submit, new() { ["item"] = item, ["output"] = output }));
+        return item;
+    }
+
+    public async Task<IReadOnlyList<(string To, string Role)>> History(string id) =>
+        [.. (await Stored(id)).Transitions.Select(t => (t.To.Value, t.Role.Value))];
 
     public Task<JsonElement> Claim(string role, string actor) => As(role, actor, ToolNames.ClaimNext, new() { ["role"] = role });
 
@@ -103,4 +113,11 @@ internal sealed partial class CommandPipeline : IAsyncDisposable
             await server.DisposeAsync();
         }
     }
+}
+
+internal sealed class CommandSession(TestServer server) : IAsyncDisposable
+{
+    public Task<CallToolResult> CallAsync(string tool, Dictionary<string, object?>? args = null) => server.CallAsync(tool, args);
+
+    public ValueTask DisposeAsync() => ValueTask.CompletedTask;
 }

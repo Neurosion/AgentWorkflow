@@ -43,4 +43,15 @@ public class CommandSamplesTests
     [Fact]
     public void Composite_workflow_without_the_catalog_is_refused() =>
         WorkflowYaml.Failures(WorkflowYaml.Reader().Read(Composite)).ShouldNotBeEmpty();
+
+    private static readonly string Reviewed = Path.Combine(WorkflowYaml.SampleDir, "kanban.reviewed.workflow.yaml");
+
+    [Fact]
+    public void Reviewed_workflow_loads_against_the_sample_catalog() =>
+        WorkflowYaml.Loaded(WorkflowYaml.Reader(commands: Catalog).Read(Reviewed)).Definition.Types
+            .SelectMany(t => t.Transitions).SelectMany(t => t.Runs).Select(r => r.Command).ShouldBe(["merge-branch"]);
+
+    [Fact]
+    public void Reviewed_workflow_without_the_catalog_is_refused() =>
+        WorkflowYaml.Failures(WorkflowYaml.Reader().Read(Reviewed)).ShouldNotBeEmpty();
 }
