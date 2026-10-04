@@ -12,8 +12,11 @@ internal sealed class TypeInvariants
     private readonly IReadOnlySet<RoleName> _agentRoles;
     private readonly Dictionary<StateName, StateKind> _kinds;
 
-    public TypeInvariants(ItemTypeDefinition type, IReadOnlySet<RoleName> agentRoles)
+    private readonly IReadOnlySet<string>? _catalog;
+
+    public TypeInvariants(ItemTypeDefinition type, IReadOnlySet<RoleName> agentRoles, IReadOnlySet<string>? catalog)
     {
+        _catalog = catalog;
         _type = type;
         _agentRoles = agentRoles;
         _kinds = type.States.DistinctBy(s => s.Name).ToDictionary(s => s.Name, s => s.Kind);
@@ -131,6 +134,14 @@ internal sealed class TypeInvariants
         foreach (var relation in t.Output.Relations.Where(Unwritable.Contains))
         {
             yield return Rejected($"Action '{t.Trigger}' out of '{t.From}' of {Name} may not write '{relation}' relations.", relation.Value);
+        }
+
+        if (_catalog is not null)
+        {
+            foreach (var relation in t.Output.Relations.Where(r => !_catalog.Contains(r.Value)))
+            {
+                yield return Rejected($"Action '{t.Trigger}' out of '{t.From}' of {Name} writes relation '{relation}', which is not a declared link.", relation.Value);
+            }
         }
 
         // An agent that could answer could resolve its own ask.
