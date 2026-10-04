@@ -17,6 +17,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 
 ## Context budget
 - Read only what `get_context` returns. No full-note reads. Don't re-read what's in context.
+- Parent sections arrive as an index (name, chars). Fetch one only when needed: `get_context(item, stage, section, parent=true)`.
 - ADRs: never bulk-read. Read `docs/decisions/INDEX.md` if it exists, open only entries for the components touched. No index: grep `docs/decisions` for the component name.
 
 ## Output

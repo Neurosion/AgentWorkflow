@@ -152,7 +152,7 @@ next-child: {"R":2}
 - **Effect operator**: add to `JsonLogicExpressionCompiler.Supported` (allowlist; evaluation is the JsonLogic library's) → `EffectLoadingTests`, `JsonLogicDifferentialTests`.
 - **Store adapter**: implement `IWorkItemReader` (+ honest `ProviderCapabilities`: never narrow an unsupported spec), `IWriter<WorkItemId, WorkItem>` (token-checked; `null` token = create-if-absent), `IChildIdAllocator`; register in `ServerComposition` instead of `AddObsidianReader`. Mirror `WriterContractTests`.
 - **Command**: catalog YAML only (`samples/commands.yaml`); no code. Schema `Infrastructure/Commands/commands.schema.json`, checks in `CommandSpecValidator`, availability in `CommandHost`, expansion in `Application/Commands/TransitionCommands`, process in `ProcessCommandRunner`. A workflow names it in an action's `before`/`after`.
-- **Definition field**: `workflow.schema.json` → `TreeDto` / `TreeCompiler` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow` view.
+- **Definition field**: `workflow.schema.json` → `TreeDto` / `TreeCompiler` → `WorkflowDto` → `DefinitionMapper` → Domain model + invariants → `get_workflow(full=true)` view (and, if it belongs in the default outline, `WorkflowOutlineView`).
 
 ## Testing
 
