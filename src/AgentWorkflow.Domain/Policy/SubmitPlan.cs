@@ -21,4 +21,7 @@ public sealed record SubmitPlan
 
     // Effect targets (EffectPlanner), written after updated children and before Item.
     public IReadOnlyList<WorkItem> EffectTargets { get; init => field = ValueList<WorkItem>.From(value); } = ValueList<WorkItem>.From([]);
+
+    // Every relation target the submit writes (relations part, new and updated children), for existence checks before any write.
+    public IReadOnlyList<PlannedLink> Links { get; init => field = ValueList<PlannedLink>.From(value); } = ValueList<PlannedLink>.From([]);
 }
