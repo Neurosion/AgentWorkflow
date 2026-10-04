@@ -69,7 +69,7 @@ public static class OutputApplier
 
         if (transition.Review is not null)
         {
-            known.UnionWith([OutputKeys.Outcome, OutputKeys.Findings]);
+            known.UnionWith([OutputKeys.Outcome, OutputKeys.Findings, OutputKeys.Note]);
         }
 
         known.UnionWith(transition.Output.Sections.Keys);
@@ -325,6 +325,16 @@ public static class OutputApplier
             plan.Fail($"Outcome '{outcome}' with {entries.Count} finding(s).", OutputKeys.Findings);
         }
 
+        string? note = null;
+        if (output.TryGet(OutputKeys.Note, out var n))
+        {
+            note = n.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(n.GetString()) ? n.GetString() : null;
+            if (note is null)
+            {
+                plan.Fail($"'{OutputKeys.Note}' must be a non-blank string.", OutputKeys.Note);
+            }
+        }
+
         var records = new List<FindingRecord>();
         for (var i = 0; i < entries.Count; i++)
         {
@@ -347,7 +357,7 @@ public static class OutputApplier
 
         if (outcome is not null)
         {
-            plan.Commands.Add(() => plan.Item.AppendActivity(review.ActivityKind, outcome, null, actor, now, records));
+            plan.Commands.Add(() => plan.Item.AppendActivity(review.ActivityKind, outcome, note, actor, now, records));
         }
     }
 
