@@ -96,6 +96,32 @@ public class ReadToolsTests
     }
 
     [Fact]
+    public async Task Get_context_returns_the_last_review_after_the_send_back_is_resolved()
+    {
+        _vault.Add("AW-US-4-T1", Notes.Typed("task", "in-review", """
+            parent: "[[AW-US-1]]"
+            activities:
+              - kind: review-pass
+                outcome: findings
+                note: nit on naming
+                actor: reviewer-1
+                at: 2026-10-04T09:00:00Z
+                resolved-at: 2026-10-04T10:00:00Z
+                findings:
+                  - title: "[blocker] vacuous test"
+                    text: never fails
+            """));
+        await using var server = await Start();
+
+        var context = await Ok(server.CallAsync(ToolNames.GetContext, new() { ["item"] = "AW-US-4-T1", ["stage"] = "in-review" }));
+
+        context.GetProperty("feedback").GetArrayLength().ShouldBe(0);
+        var last = context.GetProperty("lastReview");
+        last.GetProperty("note").GetString().ShouldBe("nit on naming");
+        last.GetProperty("findings")[0].GetProperty("title").GetString().ShouldBe("[blocker] vacuous test");
+    }
+
+    [Fact]
     public async Task Get_context_fetches_one_declared_parent_section_and_refuses_the_rest()
     {
         await using var server = await Start();

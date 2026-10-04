@@ -1,5 +1,6 @@
 using AgentWorkflow.Application.Reading;
 using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Domain.WorkItems;
 using AgentWorkflow.Tests.Application.Context;
 using Shouldly;
 using static AgentWorkflow.Tests.Application.Context.Items;
@@ -32,6 +33,55 @@ public class GetContextTests
 
     private async Task<Violation> Refused(string item, string stage, string? section, bool parent) =>
         (await Run(item, stage, section, parent)).ShouldBeOfType<Outcome<ContextView>.Failed>().Violations.ShouldHaveSingleItem();
+
+    private static readonly DateTimeOffset ReviewedAt = new(2026, 10, 4, 9, 0, 0, TimeSpan.Zero);
+
+    private static Activity Review(string outcome, string? note, DateTimeOffset at, DateTimeOffset? resolved = null, params FindingRecord[] findings) =>
+        new(ActivityKind.ReviewPass, new ActivityOutcome(outcome), note, new ActorId("reviewer-1"), at, resolved, findings);
+
+    private async Task<ContextView> ViewOf(string item, string stage, params Activity[] activities) =>
+        (await new GetContext(new InMemoryReader().Add(Item(item, "task", "in-review", activities: activities)), Sample())
+            .RunAsync(item, stage, null, false, Ct)).ShouldBeOfType<Outcome<ContextView>.Ok>().Value;
+
+    [Fact]
+    public async Task Last_review_keeps_a_resolved_send_back_after_the_feedback_is_cleared()
+    {
+        var resolved = Review("findings", "also a nit", ReviewedAt, ReviewedAt.AddHours(1), new FindingRecord("[blocker] vacuous", "never fails"));
+
+        var view = await ViewOf("T1", "in-review", resolved);
+
+        view.Feedback.ShouldBeEmpty();
+        var last = view.LastReview.ShouldNotBeNull();
+        last.Outcome.ShouldBe("findings");
+        last.Note.ShouldBe("also a nit");
+        last.Findings.ShouldBe([new FindingView("[blocker] vacuous", "never fails")]);
+    }
+
+    [Fact]
+    public async Task Last_review_carries_the_note_of_a_clean_review()
+    {
+        var view = await ViewOf("T1", "in-review", Review("clean", "[warning] rename x", ReviewedAt));
+
+        view.LastReview.ShouldNotBeNull().Note.ShouldBe("[warning] rename x");
+        view.LastReview.Findings.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task Last_review_is_the_latest_review_not_a_later_build_note()
+    {
+        var build = new Activity(new ActivityKind("build"), new ActivityOutcome("clean"), "green", new ActorId("dev-1"), ReviewedAt.AddHours(2));
+
+        var view = await ViewOf("T1", "in-review", Review("clean", "first", ReviewedAt), Review("clean", "second", ReviewedAt.AddHours(1)), build);
+
+        view.LastReview.ShouldNotBeNull().Note.ShouldBe("second");
+    }
+
+    [Fact]
+    public async Task Last_review_is_null_when_the_item_was_never_reviewed()
+    {
+        (await ViewOf("T1", "in-review")).LastReview.ShouldBeNull();
+        (await ViewOf("T1", "in-review", Review("clean", null, ReviewedAt))).LastReview.ShouldBeNull();
+    }
 
     [Fact]
     public async Task Stage_gets_exactly_its_projection_in_declared_order()
