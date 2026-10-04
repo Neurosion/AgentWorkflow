@@ -88,4 +88,12 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role holds no claim on the type) |
 | `get_role_tools` | `role?` (omit = every role) | `{roles: [{role, tools[]}]}` | none |
 
-Other codes: `store-unavailable` (store down: stop), `legacy-format` (legacy note: read-only), `internal-error` (server log), `malformed-note`, `hierarchy-cycle`, `illegal-child`, `undeclared-state`, `undeclared-type` (store data problems: flag them).
+Failures the server reports before or outside a tool's own logic. The `message` says what to do; no log reading needed:
+
+| Code | Message starts | Do |
+|---|---|---|
+| `invalid-token` | `No token supplied.`, `Token malformed:`, `Token expired at <UTC time>.`, `Token not recognised (bad signature).` / `(not valid yet).` | Obtain a fresh token and retry. `target` is `token`. |
+| `invalid-argument` | `Missing required argument 'X'. Received: a, b. Expected parameters: name (type, required\|optional), ...` or `Argument 'p' must be T, got K. Expected parameters: ...` | Fix the named argument (`target`, top-level) and retry. Nothing was run. |
+| `internal-error` | `Unexpected failure: <exception message>` (your token shown as `[token]`) | Not your input. Retry once; if it repeats, flag it. The stack trace is in the server log only. |
+
+Other codes: `store-unavailable` (store down: stop), `legacy-format` (legacy note: read-only), `malformed-note`, `hierarchy-cycle`, `illegal-child`, `undeclared-state`, `undeclared-type` (store data problems: flag them).
