@@ -810,12 +810,186 @@ public class SubmitTests
         Ok(await Run("J1", "dev", "dev-1", """{"relations": {"depends-on": ["J2"]}}""", "ask")).State.ShouldBe("awaiting-decision");
     }
 
+    private static readonly string RulesTree = WorkflowYaml.Mutate(
+        WorkflowYaml.Mutate(AskTree, "output: {children: [decision]}", "output: {children: [decision], relations: [needs, loops, owns, answers, chain]}"),
+        "- {name: depends-on, sources: [job, decision], targets: [job, decision], cardinality: many, cycles: false, inverse: required-by, blocking: true}",
+        "- {name: needs, sources: [job], targets: [job], cardinality: many, cycles: false, inverse: needed-by}\n"
+        + "  - {name: loops, sources: [job], targets: [job], cardinality: many, cycles: true, inverse: looped-by}\n"
+        + "  - {name: owns, sources: [job], targets: [job], cardinality: one, cycles: true, inverse: owned-by}\n"
+        + "  - {name: answers, sources: [decision], targets: [job], cardinality: many, cycles: true, inverse: answered-by}\n"
+        + "  - {name: chain, sources: [job, decision], targets: [job, decision], cardinality: many, cycles: false, inverse: chained-by}");
+
+    private static readonly string[] RuleLinks = ["needs", "loops", "owns", "answers", "chain"];
+
+    // Notes are "id|type|frontmatter lines..."; J1 is the claimed job.
+    private async Task<Outcome<SubmitView>> RulesWith(string output, params string[] notes)
+    {
+        _runtime = Runtime(RulesTree);
+        foreach (var name in RuleLinks)
+        {
+            _vault.Reading.RelationKinds.Add(name);
+        }
+
+        Note("J1", "job", "open");
+        foreach (var parts in notes.Select(n => n.Split('|')))
+        {
+            Note(parts[0], parts[1], "open", [.. parts.Skip(2)]);
+        }
+
+        await Claim("dev", "dev-1");
+        _writesBeforeAsk = _vault.Writes.Count();
+        return await Run("J1", "dev", "dev-1", output, "ask");
+    }
+
+    private static string Msg(Outcome<SubmitView> outcome) => Failed(outcome).ShouldHaveSingleItem().Message;
+
+    private static string Links(string kind, params string[] ids) => $"{kind}: [{string.Join(", ", ids.Select(i => $"\"[[{i}]]\""))}]";
+
+    // TC19, TC20
+    [Fact]
+    public async Task A_link_from_a_type_the_link_does_not_allow_is_refused_naming_link_and_type_and_writes_nothing()
+    {
+        var message = Msg(await RulesWith("""{"relations": {"answers": ["J2"]}}""", "J2|job"));
+
+        message.ShouldContain("'answers'");
+        message.ShouldContain("'job'");
+        _vault.Writes.Count().ShouldBe(_writesBeforeAsk);
+    }
+
+    // TC21
+    [Fact]
+    public async Task A_link_to_a_type_the_link_does_not_allow_is_refused_naming_link_and_type()
+    {
+        var message = Msg(await RulesWith("""{"relations": {"needs": ["J2-D1"]}}""", "J2-D1|decision"));
+
+        message.ShouldContain("'needs'");
+        message.ShouldContain("'decision'");
+    }
+
+    // TC22
+    [Fact]
+    public async Task A_single_target_link_on_an_item_already_holding_a_target_is_refused()
+    {
+        Msg(await RulesWith("""{"relations": {"owns": ["J3"]}}""", "J2|job", "J3|job", "J1|job|" + Links("owns", "J2"))).ShouldContain("'owns'");
+    }
+
+    // TC23
+    [Fact]
+    public async Task Two_targets_for_a_single_target_link_in_one_submission_are_refused()
+    {
+        Msg(await RulesWith("""{"relations": {"owns": ["J2", "J3"]}}""", "J2|job", "J3|job")).ShouldContain("'owns'");
+    }
+
+    // TC25
+    [Fact]
+    public async Task A_link_from_an_item_to_itself_is_refused_when_the_type_forbids_cycles()
+    {
+        Msg(await RulesWith("""{"relations": {"needs": ["J1"]}}""")).ShouldContain("cycle");
+    }
+
+    // TC24
+    [Fact]
+    public async Task A_link_back_to_an_item_that_already_links_here_is_refused_when_the_type_forbids_cycles()
+    {
+        Msg(await RulesWith("""{"relations": {"needs": ["J2"]}}""", "J2|job|" + Links("needs", "J1"))).ShouldContain("cycle");
+    }
+
+    // TC26
+    [Fact]
+    public async Task A_loop_through_stored_links_is_found_by_walking_the_store()
+    {
+        Msg(await RulesWith("""{"relations": {"needs": ["J2"]}}""", "J2|job|" + Links("needs", "J3"), "J3|job|" + Links("needs", "J1"))).ShouldContain("cycle");
+    }
+
+    // TC27: a submit plans edges from one existing item and its new children only, so a loop between two
+    // planned edges is reachable only by calling the rule with both.
+    [Fact]
+    public async Task Two_planned_links_that_close_a_loop_are_refused()
+    {
+        _vault.Add("J1", Notes.Typed("job", "open")).Add("J2", Notes.Typed("job", "open"));
+        var definition = Runtime(RulesTree).Definition;
+
+        var violations = await LinkRules.CheckAsync(definition, new PlanReads(_vault.Reader()),
+            [new("relations.chain", new("chain"), new("J2"), new("job"), new("J1")), new("children.decision[0].chain", new("chain"), new("J1"), new("job"), new("J2"))], Ct);
+
+        violations.Select(v => v.Target).ShouldBe(["relations.chain", "children.decision[0].chain"]);
+        violations.ShouldAllBe(v => v.Message.Contains("cycle"));
+    }
+
+    // TC28
+    [Fact]
+    public async Task A_loop_is_accepted_for_a_type_that_allows_cycles()
+    {
+        Ok(await RulesWith("""{"relations": {"loops": ["J2"]}}""", "J2|job|" + Links("loops", "J1"))).State.ShouldBe("awaiting-decision");
+    }
+
+    // TC29: load refuses an undeclared relation in a stage's output, so only the rule itself can see one.
+    [Fact]
+    public async Task A_link_type_missing_from_the_catalog_is_refused_listing_the_declared_ones()
+    {
+        var definition = Runtime(RulesTree).Definition;
+        _vault.Add("J2", Notes.Typed("job", "open"));
+
+        var violations = await LinkRules.CheckAsync(definition, new PlanReads(_vault.Reader()), [new("relations.ghost", new("ghost"), new("J2"), new("job"), new("J1"))], Ct);
+
+        violations.ShouldHaveSingleItem().Message.ShouldBe("Link type 'ghost' is not declared; declared: [needs, loops, owns, answers, chain].");
+    }
+
+    // TC30
+    [Fact]
+    public async Task One_valid_and_one_invalid_link_refuse_the_submit_and_write_nothing()
+    {
+        var failed = Failed(await RulesWith("""{"relations": {"needs": ["J2"], "answers": ["J2"]}}""", "J2|job"));
+
+        failed.ShouldHaveSingleItem().Target.ShouldBe("relations.answers");
+        _vault.Writes.Count().ShouldBe(_writesBeforeAsk);
+        (await Stored("J1")).Relations.ShouldBeEmpty();
+    }
+
+    // TC31
+    [Fact]
+    public async Task Links_valid_for_type_cardinality_and_cycles_are_accepted_and_stored()
+    {
+        Ok(await RulesWith("""{"relations": {"needs": ["J2"], "owns": ["J3"], "loops": ["J2"]}}""", "J2|job", "J3|job")).State.ShouldBe("awaiting-decision");
+
+        (await Stored("J1")).Relations.ShouldBe(
+            [new Relation(new("needs"), new("J2")), new Relation(new("loops"), new("J2")), new Relation(new("owns"), new("J3"))], ignoreOrder: true);
+    }
+
+    // Owner decision: a child entry key outside the catalog is refused where the child is parsed.
+    [Fact]
+    public async Task A_child_entry_key_outside_the_catalog_is_refused()
+    {
+        Failed(await RulesWith("""{"children": {"decision": [{"title": "Q", "ghost": ["J2"]}]}}""", "J2|job")).ShouldNotBeEmpty();
+
+        _vault.Markdown("J1-D1").ShouldBeNull();
+    }
+
+    // Owner decision: a cycle walk that outgrows its limit refuses rather than accepting an unchecked link.
+    [Fact]
+    public async Task A_cycle_walk_past_its_limit_is_refused()
+    {
+        _vault.Add("J1", Notes.Typed("job", "open")).Add("J2", Notes.Typed("job", "open", Links("chain", "J3")))
+            .Add("J3", Notes.Typed("job", "open", Links("chain", "J4"))).Add("J4", Notes.Typed("job", "open"));
+        foreach (var name in RuleLinks)
+        {
+            _vault.Reading.RelationKinds.Add(name);
+        }
+
+        var link = new PlannedLink("relations.chain", new("chain"), new("J2"), new("job"), new("J1"));
+        var definition = Runtime(RulesTree).Definition;
+
+        (await LinkRules.CheckAsync(definition, new PlanReads(_vault.Reader()), [link], Ct, walkLimit: 1)).ShouldHaveSingleItem().Message.ShouldContain("cannot be checked");
+        (await LinkRules.CheckAsync(definition, new PlanReads(_vault.Reader()), [link], Ct, walkLimit: 10)).ShouldBeEmpty();
+    }
+
     private static IWorkflowRuntime Runtime(string yaml, ICommandCatalog? commands = null)
     {
         var loaded = WorkflowYaml.Loaded(WorkflowYaml.Parse(yaml, commands: commands));
+        var (definition, policy) = (loaded.Definition, new WorkflowPolicy(loaded.Guards));
         var runtime = Substitute.For<IWorkflowRuntime>();
-        runtime.Definition.Returns(loaded.Definition);
-        runtime.Policy.Returns(new WorkflowPolicy(loaded.Guards));
+        runtime.Definition.Returns(definition);
+        runtime.Policy.Returns(policy);
         return runtime;
     }
 }
