@@ -27,6 +27,13 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 - Code comments: non-obvious why only.
 - Relation targets in output (`relations`, `depends-on`) must be ids of items that already exist. Unresolved → refused `not-found` at the output path, nothing written. Audit stored links: `check_relations()`.
 
+## Review cost policy
+- Blocking (bounces): wrong behaviour, a vacuous test, a change outside `scope`, failing CI. Nothing else.
+- Not blocking: style, counts, wording, naming. Reviewer files these as `[warning]` or `[nit]` in the passing review's `note`; never as a bounce.
+- Author fixes `[warning]`/`[nit]` in the next related change. No re-review of them alone.
+- Re-review covers only what changed since the bounce plus the open `[blocker]` findings, not the whole change.
+- Test: does fixing it change what the code or pipeline does? No → not a blocker.
+
 ## Escalation
 - Out of scope, upstream defect, broken build: `raise_flag(item, category, text)`, then continue other work.
 - Human judgement needed: `submit(item, {"children": {"decision": [{"title": "<question>"}]}}, "ask")`; the item waits until a human answers. Never guess.
@@ -35,6 +42,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 - Never skip hooks (`--no-verify`) without explicit prior human approval for that exact bypass.
 
 ## Shell and worktrees
+- Throwaway copies (mutation experiments) go under `agents/scratch/` (git-ignored). One pre-approved action empties it: `pwsh scripts/clean-scratch.ps1`. Never `git worktree remove` per copy.
 - `git -C <path> ...`. Never `cd <path> && git ...`. No `cd` at all.
 - Code work only in the claim's worktree `agents/worktrees/<task-id>`, branch `task/<task-id>`. Edit only `fileScope` paths; `check_file_scope` when unsure.
 - The claim opens it (`before: [open-worktree]`). Only if the workflow's claim does not, create it by hand: `git -C <repo> worktree add -b task/<task-id> agents/worktrees/<task-id>`.

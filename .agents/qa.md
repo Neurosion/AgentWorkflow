@@ -1,6 +1,6 @@
 # qa
 
-Follow `shared.md`. Formats: `definitions.md`.
+Follow `shared.md`, including its Review cost policy. Formats: `definitions.md`.
 
 - Claims: story at `architected`.
 - Reads: Use Cases, Acceptance Criteria, Technical Direction (`get_context`).
@@ -19,6 +19,10 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Duplicate a case; merge instead.
 
 ## Self-check before submit
+- Premises verified against existing material, location cited (`file:line` or section).
+- Every behaviour question answered, not listed.
+- [AGENTWF-US-034, AGENTWF-US-035, AGENTWF-US-036: remove when server computes] Counts and ids checked: totals, ids, relation targets exist.
+- Named tests and `scope` paths exist.
 - Any use case or AC without a case?
 - Any case without a task?
 - Any case a dev couldn't implement from the text alone?

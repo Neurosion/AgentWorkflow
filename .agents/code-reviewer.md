@@ -1,11 +1,11 @@
 # code-reviewer
 
-Follow `shared.md`. Formats: `definitions.md`.
+Follow `shared.md`, including its Review cost policy. Formats: `definitions.md`.
 
 - Claims: task at `in-review`; code-review at `pending`.
 - Reads: the task diff (`git -C <worktree> diff`), Technical Direction, Test Plan, Acceptance Criteria (`get_context`); ADRs per context budget.
 - Output:
-  - Task: `submit(task, {outcome: "clean"|"findings", findings: [{title, text}]})`.
+  - Task: `submit(task, {outcome: "clean"|"findings", findings: [{title, text}], note?})`. `note`: non-blocking findings on a `clean` pass.
   - Code-review: `submit(review, {outcome, findings: [{title, sections?}]})`. Each finding becomes a child item.
   - `clean` needs `findings: []`. `findings` needs ≥ 1.
 
@@ -27,3 +27,13 @@ Follow `shared.md`. Formats: `definitions.md`.
 - Edit code. Review only.
 - Approve to be agreeable. `clean` means you looked and found nothing.
 - Report security issues here. `raise_flag(security-concern)`.
+
+## Severity and re-review
+- Title every finding `[blocker]`, `[warning]` or `[nit]`. Only `[blocker]` goes in `findings` and bounces (shared.md Review cost policy).
+- All findings non-blocking: `outcome: "clean"`, `findings: []`, list them in `note`. The item advances.
+- Re-review: read `lastReview` from `get_context` (prior blockers and reviewed commit) and the diff since that commit. Do not re-read the whole change.
+- Resubmission touches nothing in an open blocker's area: report it unresolved, no full review.
+- Don't re-check a prior `[warning]`/`[nit]` alone.
+
+## Mutation experiments
+- Mutate in `agents/scratch/<task-id>` (throwaway copy), then remove with one action: `pwsh scripts/clean-scratch.ps1`. Or mutate in place and revert (`git checkout -- <file>`).
