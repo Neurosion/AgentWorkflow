@@ -199,7 +199,7 @@ public static class OutputApplier
         {
             var target = $"{OutputKeys.Relations}.{property.Name}";
             var kind = string.IsNullOrWhiteSpace(property.Name) ? null : new RelationKind(property.Name);
-            var ids = Ids(property.Value);
+            var ids = LiteralIds(property.Value);
             if (kind is null || !transition.Output.Relations.Contains(kind) || ids is null)
             {
                 plan.Fail($"Relations need a kind in [{string.Join(", ", transition.Output.Relations)}] and a list of ids.", target);
@@ -700,7 +700,7 @@ public static class OutputApplier
         var id = Field(entry, OutputKeys.Id, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => new WorkItemId(v.GetString()!));
         var title = Field(entry, OutputKeys.Title, target, plan, v => v.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(v.GetString()), v => v.GetString()!);
         var links = plan.Def.Links
-            .Select(l => (Kind: new RelationKind(l.Name), Ids: Field(entry, l.Name, target, plan, v => Ids(v) is not null, v => Ids(v)!)))
+            .Select(l => (Kind: new RelationKind(l.Name), Ids: Field(entry, l.Name, target, plan, v => LiteralIds(v) is not null, v => LiteralIds(v)!)))
             .Where(l => l.Ids is not null)
             .Select(l => new KeyValuePair<RelationKind, IReadOnlyList<WorkItemId>>(l.Kind, l.Ids!))
             .ToList();
@@ -786,6 +786,10 @@ public static class OutputApplier
         list.ValueKind == JsonValueKind.Array && list.EnumerateArray().All(e => e.ValueKind == JsonValueKind.String)
             ? list.EnumerateArray().Select(e => e.GetString()!).ToList()
             : null;
+
+    // Only `items[]` entries may name keys; elsewhere a "@key" would be stored as a literal id.
+    private static List<WorkItemId>? LiteralIds(JsonElement list) =>
+        Ids(list) is { } ids && !ids.Any(EntryKeys.IsPlaceholder) ? ids : null;
 
     private static List<WorkItemId>? Ids(JsonElement list) =>
         Globs(list) is { } texts && texts.All(t => !string.IsNullOrWhiteSpace(t)) ? texts.Select(t => new WorkItemId(t)).ToList() : null;

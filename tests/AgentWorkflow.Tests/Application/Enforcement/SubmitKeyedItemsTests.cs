@@ -31,6 +31,7 @@ public class SubmitKeyedItemsTests
           claim: {roles: dev}
           plan: {roles: dev, to: working, output: {children: [decision, step], sections: {brief: Brief}}}
           note: {roles: dev, to: working, output: {sections: {brief: Brief}}}
+          link: {roles: dev, to: working, output: {children: [step], relations: [needs]}}
         types:
           job:
             id-suffix: J
@@ -43,6 +44,7 @@ public class SubmitKeyedItemsTests
                 actions:
                   plan:
                   note:
+                  link:
           decision:
             id-suffix: D
             initial: pending
@@ -68,7 +70,7 @@ public class SubmitKeyedItemsTests
                   resolve: {roles: dev, to: closed}
               closed: {kind: terminal}
         links:
-          - {name: needs, sources: [step, decision], targets: [step, decision], cardinality: many, cycles: false, inverse: needed-by}
+          - {name: needs, sources: [step, decision, job], targets: [step, decision, job], cardinality: many, cycles: false, inverse: needed-by}
         children:
           - {parent: job, child: decision}
           - {parent: job, child: step}
@@ -438,5 +440,36 @@ public class SubmitKeyedItemsTests
         outcome.ShouldBeOfType<Outcome<SubmitView>.Ok>();
 
         (await Stored("J1")).Sections[new("Brief")].ShouldBe(text);
+    }
+
+    [Fact]
+    public async Task A_key_reference_in_top_level_relations_is_refused_not_stored_literally()
+    {
+        Job();
+
+        var violations = Refused(await Plan("""{"items": [{"key": "k", "type": "step", "title": "K"}], "relations": {"needs": ["@k"]}}""", "link"));
+
+        violations.ShouldNotBeEmpty();
+        _vault.Markdown("J1-S1").ShouldBeNull();
+        Doc("J1").ShouldNotContain("@k");
+    }
+
+    [Fact]
+    public async Task A_key_reference_in_a_legacy_child_link_is_refused_not_stored_literally()
+    {
+        Job();
+
+        var violations = Refused(await Plan("""{"items": [{"key": "k", "type": "step", "title": "K"}], "children": {"step": [{"title": "S", "needs": ["@k"]}]}}"""));
+
+        violations.ShouldNotBeEmpty();
+        _vault.Markdown("J1-S1").ShouldBeNull();
+    }
+
+    [Fact]
+    public void A_work_item_refuses_an_unresolved_key_as_a_relation_target()
+    {
+        var result = new WorkItem(new WorkItemId("J1"), new ItemTypeName("job"), "t", new StateName("working")).SetRelations(new RelationKind("needs"), [new WorkItemId("@k")]);
+
+        result.ShouldBeOfType<Outcome<IReadOnlyList<Relation>>.Failed>();
     }
 }
