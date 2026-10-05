@@ -30,6 +30,7 @@ public class SubmitKeyedItemsTests
         actions:
           claim: {roles: dev}
           plan: {roles: dev, to: working, output: {children: [decision, step], sections: {brief: Brief}}}
+          note: {roles: dev, to: working, output: {sections: {brief: Brief}}}
         types:
           job:
             id-suffix: J
@@ -41,6 +42,7 @@ public class SubmitKeyedItemsTests
               working:
                 actions:
                   plan:
+                  note:
           decision:
             id-suffix: D
             initial: pending
@@ -107,8 +109,8 @@ public class SubmitKeyedItemsTests
             new TransitionCommands(Substitute.For<ICommandCatalog>(), Substitute.For<ICommandRunner>(), new WorktreeLayout("", "task/{id}", "wt/{id}")));
     }
 
-    private Task<Outcome<SubmitView>> Plan(string output) =>
-        Submitter().RunAsync("J1", JsonSerializer.Deserialize<JsonElement>(output), "plan", false, Ct);
+    private Task<Outcome<SubmitView>> Plan(string output, string trigger = "plan") =>
+        Submitter().RunAsync("J1", JsonSerializer.Deserialize<JsonElement>(output), trigger, false, Ct);
 
     private async Task<SubmitView> Planned(string output)
     {
@@ -413,5 +415,28 @@ public class SubmitKeyedItemsTests
         item.Transitions.ShouldBeEmpty();
         item.Sections.ShouldNotContainKey(new("Brief"));
         _vault.Markdown("J1-S2").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task A_section_marker_without_items_is_refused_not_thrown()
+    {
+        Job();
+
+        var violations = Refused(await Plan("""{"brief": "see {@x} and {@link}"}""", "note"));
+
+        violations.ShouldContain(v => v.Message.Contains("{@x}", StringComparison.Ordinal) && v.Target == "Brief");
+        (await Stored("J1")).Transitions.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_escaped_marker_without_items_is_stored_verbatim()
+    {
+        Job();
+        var text = $"keep {(char)92}{{@x}}";
+
+        var outcome = await Plan(System.Text.Json.JsonSerializer.Serialize(new { brief = text }), "note");
+        outcome.ShouldBeOfType<Outcome<SubmitView>.Ok>();
+
+        (await Stored("J1")).Sections[new("Brief")].ShouldBe(text);
     }
 }

@@ -72,6 +72,11 @@ public sealed class Submit(
             return Outcome.Fail<SubmitView>(((Outcome<Planned>.Failed)planned).Violations);
         }
 
+        if (UnknownMarkers(plan) is { Count: > 0 } unknown)
+        {
+            return Outcome.Fail<SubmitView>(unknown);
+        }
+
         var steps = cascaded.Steps.Select(s => new StepView(s.Item.Value, s.From.Value, s.To.Value)).ToList();
         if (dryRun)
         {
@@ -302,7 +307,8 @@ public sealed class Submit(
             }
         }
 
-        foreach (var section in plan.WrittenSections)
+        // Unkeyed submits keep sections byte-identical (an escaped marker stays escaped).
+        foreach (var section in plan.NewChildren.Any(d => d.Key is not null) ? plan.WrittenSections : [])
         {
             if (item.Sections.TryGetValue(section, out var text) && TextMarkers.Expand(text, k => keyMap.Of(k)) is var expanded && expanded != text)
             {
@@ -338,6 +344,16 @@ public sealed class Submit(
     }
 
     // F-27: whitespace-only text is caught before any domain command, whatever the stage schema allows.
+    // OutputApplier checks markers only when `items` is present; an unkeyed submit must refuse them too, not throw in KeyMap.Of.
+    private static List<Violation> UnknownMarkers(SubmitPlan plan)
+    {
+        var known = plan.NewChildren.Select(d => d.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return [.. plan.WrittenSections
+            .SelectMany(s => plan.Item.Sections.TryGetValue(s, out var text)
+                ? TextMarkers.KeysIn(text).Where(k => !known.Contains(k)).Select(k => new Violation(ViolationCode.SchemaInvalid, $"Marker '{{@{k}}}' names a key no entry has.", s.Value))
+                : [])];
+    }
+
     private static IEnumerable<Violation> Blanks(JsonElement node, string path) => node.ValueKind switch
     {
         JsonValueKind.String when string.IsNullOrWhiteSpace(node.GetString()) =>
