@@ -19,6 +19,12 @@ public sealed record SubmitPlan
 
     public IReadOnlyList<WorkItem> UpdatedChildren { get; }
 
+    // New children addressed by key: they have no id yet, so links and parents name them by placeholder.
+    public IReadOnlyList<ChildDraft> Pending => NewChildren.Where(d => d.Key is not null).ToList();
+
+    // Item sections replaced by this submit; their text may carry {@key} markers still to expand.
+    public IReadOnlyList<SectionName> WrittenSections { get; init => field = ValueList<SectionName>.From(value); } = ValueList<SectionName>.From([]);
+
     // Effect targets (EffectPlanner), written after updated children and before Item.
     public IReadOnlyList<WorkItem> EffectTargets { get; init => field = ValueList<WorkItem>.From(value); } = ValueList<WorkItem>.From([]);
 
