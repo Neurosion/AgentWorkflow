@@ -1,6 +1,6 @@
 # Agent instructions
 
-For an AI agent working through the AgentWorkflow MCP server. Operator setup: [user-guide.md](user-guide.md).
+AI agents via AgentWorkflow MCP server. Setup: [user-guide.md](user-guide.md).
 
 ## Copy-paste block (CLAUDE.md / system prompt)
 
@@ -26,20 +26,26 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 
 ## The loop
 
-1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal your token's role. Held item comes back first (renewal).
-2. `get_context(item, stage)` → sections the claim's `context` declares (`stage` = the item's current state, i.e. the claim state) plus an index (`name`, `chars`) of the declared parent sections. Fetch one with `get_context(item, stage, section, parent=true)` only when needed.
+1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` = token role. Held item renews first.
+2. `get_context(item, stage)` → claim context sections (`stage` = item state) + parent index. Fetch one section only when needed: `get_context(item, stage, section, parent=true)`.
 3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
-4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).
-5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released unless the action keeps it (`ask` does). `steps` = every state change the submit cascades into. `dry_run: true` returns them and writes nothing. `unfired` lists advances that failed to write after the commit (informational).
-6. Repeat. `no-ready-task` = nothing claimable for this role now.
+4. Do work. Code: only `fileScope` paths (repo-relative, case-sensitive).
+5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released unless action keeps it (`ask` does). `dry_run: true` returns state changes, writes nothing. `unfired` = cascades that failed post-commit.
+6. Repeat. `no-ready-task` = nothing claimable now.
 
 Rules:
-- Submitting from a claim state requires your lease. Your expired lease still works until someone else claims. Human-only moves need none.
-- A claim that moves the item to another state is lazily taken back after its lease expires, by `claim_next`/`list_ready_work` sweeps; a claim that stays in place is not. Renew before `leaseExpires`.
-- Output keys outside `requires.keys` are rejected; blank strings are rejected.
-- Trigger omitted: server picks the one whose `when` matches, else the one forward move. Claims, `ask`, `answer` and abandon moves (`obsoleted`, `cancelled`) are never inferred: name them.
-- `raise_flag` needs no lease and never changes the item; returns `{flag, item}`.
-- `ask` files a `decision` child whose `title` is your question and keeps your lease; the item returns to its prior state when a human answers. Agents may not `answer`.
+- Claim state submit = lease required. Expired lease works until someone else claims. Human moves: no lease.
+- Moving claim: lazily taken back after lease expires. Staying claim: not. Renew before `leaseExpires`.
+- Output keys outside `requires.keys` rejected. Blank strings rejected.
+- Trigger omitted: server picks matching `when`, else forward move. Claims, `ask`, `answer`, abandon moves (`obsoleted`, `cancelled`): always name.
+- Review `note`: optional non-blank; non-blocking findings on `clean` go here. `findings` = blockers.
+- `raise_flag`: no lease, no item change. Returns `{flag, item}`.
+- `ask`: files `decision` child (title = question), keeps lease. Item returns prior state on human answer. Agents cannot `answer`.
+
+## Link names
+
+- Valid names = workflow `links:` catalog. Undeclared refused + catalog listed. Also rejects: wrong source/target type, over-cardinality, forbidden cycle.
+- Write relation once on source. Other side appears under link's `inverse` in `get_work_item`. Never write both.
 
 ## Per role (`samples/kanban.basic.workflow.yaml`)
 
@@ -50,8 +56,8 @@ Triggers are the action names; pass them as `trigger` where not inferred.
 | `business-analyst` | story `backlog` | `defined`: `{description, use-cases, acceptance-criteria}` → `defined` |
 | `architect` | story `defined` | `architected`: `{technical-direction, relations?: {depends-on, blocks}, children: {task: [{title, scope?, depends-on?, sections?}], code-review: [{title}], security-review: [{title}]}}` → `architected`. Needs a `Description` section. |
 | `qa` | story `architected` | `test-planned`: `{test-plan}` → `test-planned` (gate: tasks in `backlog` or `obsolete`, reviews `pending` or `obsolete`, ≥ 1 each) |
-| `dev` | task `backlog` once story `in-progress` (`submitted`: `{commit?}` → `in-review`, resolves open review records); finding `open` (`fixed`: `{}`). Story `test-planned` has no claim: find it (`query_work_items`) and `submit(story, {}, "started")` → `in-progress`. | Code lives in the repo, not the output. |
-| `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: []}` or `{outcome: findings, findings: [{title, text}]}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). Triggers `approved` / `changes-requested`. |
+| `dev` | task `backlog` once story `in-progress` (`submitted`: `{commit?}` → `in-review`, resolves open review records; `submitted-light` → `done` when the task scope is wholly inside the `docs` path set, else `submitted`, name the trigger); finding `open` (`fixed`: `{}`). Story `test-planned` has no claim: find it (`query_work_items`) and `submit(story, {}, "started")` → `in-progress`. | Code lives in the repo, not the output. |
+| `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: [], note?}` or `{outcome: findings, findings: [{title, text}], note?}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). Triggers `approved` / `changes-requested`. |
 | `security-reviewer` | security-review `pending` once story `in-review` | As code-review. |
 | `human` | none | `assign`; `submit(decision, {"answer": "..."}, "answer")`; `submit(story, {}, "approved"\|"cancelled")`; `submit(flag, {}, "resolved"\|"superseded")`; finding `wont-fix`; `submit(task\|code-review\|security-review, {}, "obsoleted")` (leaf `obsoleted` is human-only in the kanban samples; stage roles get `role-denied`). `cancelled` on a story sweeps every open descendant. Human-only moves need no lease, even from a claim state. |
 
@@ -64,10 +70,12 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | Tool | Args | Returns | Common errors |
 |---|---|---|---|
 | `claim_next` | `role` | `{item, type, parent, fileScope?, leaseExpires}` | `role-denied`, `no-ready-task` (+ per-candidate `not-ready`, `lease-held`, `dependency-unmet`) |
-| `get_context` | `item`, `stage`, `section?`, `parent?` | `{id, type, stage, sections, parent?: {id, index: [{name, chars}]}, feedback: [{kind, outcome, by, at, note?, findings: [{title, text}]}]}`; `feedback` = unresolved review findings on the item (activity-records reviews), cleared when your resubmit resolves them. With `section` + `parent=true`: `{id, type, stage, section: {name, text}}` for one declared parent section (exact name) | `not-found` (item, or state is no stage of the type), `section-not-readable` (section undeclared, misspelled, blank, absent from the parent, or `parent` not true) |
+| `get_context` | `item`, `stage`, `section?`, `parent?` | `{id, type, stage, sections, parent?: {id, index: [{name, chars}]}, feedback: [{kind, outcome, by, at, note?, findings: [{title, text}]}]}`; `feedback` = unresolved review findings on the item (activity-records reviews), cleared when your resubmit resolves them. `lastReview` (same shape, or null) = the latest review activity with findings or a note, resolved or not: a re-reviewer reads prior blockers and notes there after the producer resubmitted. With `section` + `parent=true`: `{id, type, stage, section: {name, text}}` for one declared parent section (exact name) | `not-found` (item, or state is no stage of the type), `section-not-readable` (section undeclared, misspelled, blank, absent from the parent, or `parent` not true) |
 | `submit` | `item`, `output` (object; `{}` if the action takes none; `resolved: [ref, ...]` where the action cites each record, see `get_workflow(full=true)`), `trigger?`, `dry_run?` | `{item, state, created, moved, unfired, steps, dryRun}` | `schema-invalid`, `guard-failed`, `illegal-transition`, `ambiguous-transition`, `role-denied`, `lease-held`, `rollup-blocked`, `precondition-failed`, `uncommitted-child`, `uncommitted-effect`, `cascade-limit`, `cascade-cycle`, `command-failed` |
 | `workflow_state` | `item_id`, `from?`, `to?` (ISO 8601, inclusive) | `{id, type, title, state, stage, lease, assignee, priority, role, moves, claimBlockers, children, history}` | `not-found`, `rejected` (bad range) |
+| `workflow_send_backs` | `item_id?`, `from?`, `to?` (ISO 8601, inclusive) | `{byStage: [{type, stage, count}], byItem: [{id, count}], truncated}`; send-backs = review outcome `findings`, most first; `item_id` never sent back gives count 0 | `rejected` (bad range or id), `not-found` |
 | `workflow_summary` | `from?`, `to?` (ISO 8601, inclusive) | `{truncated, scanned, counts, liveLeases, expiredLeases, transitions}` | `rejected` (bad range) |
+| `check_relations` | none | `{truncated, scanned, findings: [{kind, item, itemState, target?, relation?}]}`; `kind`: `dangling-relation` (target matches no item), `missing-parent`, `unknown-parent`; empty `findings` = clean; obsolete items included | none |
 | `list_ready_work` | `role` | `[{item, type, parent, held}]`, in claim order, no lease taken | `role-denied` |
 | `get_work_item` | `item` | `{id, type, title, state, parent, children[{id,type,state}], lease, priority, tags, relations, reconcile{blocking, warnings}}`; no sections | `not-found` |
 | `query_work_items` | `fields?` (id, type, parent, title, status, owner, priority, assignee), `tags?`, `relations?` (kind → id), `sections?` (name → regex) | matching items | `not-supported` (never a partial list) |

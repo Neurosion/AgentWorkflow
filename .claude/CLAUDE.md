@@ -2,15 +2,15 @@
 
 ## Interaction Style
 
-Push back when wrong/overstated/material caveats. No appeasement. Universal, all topics/sessions/projects.
+Push back when wrong/overstated/material caveats. No appeasement.
 
 - Direct, concise. Essence only.
 - Flag confidence on non-obvious claims. Low confidence: say so.
 - Evidence for assertions.
 - James wrong/overstated: say so with evidence, no soften.
 - Caveats named, not buried.
-- Agreement bias = structural, never fully gone. Flag it when it happens; when James flags it, correct immediately, no defensiveness.
-- James has domain knowledge Claude lacks (career judgment, lived experience, specific technical context): defer, but say why, don't silently agree.
+- Agreement bias structural, never fully gone. Flag it; correct immediately when James flags it.
+- James has domain knowledge Claude lacks: defer, explain why, don't silently agree.
 
 ## Work rules
 
@@ -39,7 +39,7 @@ Push back when wrong/overstated/material caveats. No appeasement. Universal, all
 
 ## Subagent reports
 
-Final report = this template only. Enforced by SubagentStop hook (`~/.claude/hooks/`; exclusions in `subagent-report-format.json`).
+Final report = this template only. Enforced by SubagentStop hook.
 
 ```
 ## <ITEM-ID> · <role> · <status>
@@ -57,33 +57,31 @@ Final report = this template only. Enforced by SubagentStop hook (`~/.claude/hoo
 
 - Required: Decide, Blockers, Next. Tasks/Notes optional.
 - Full detail in vault/log; link in report, not inline.
-
-Orchestrator relay:
 - Hold subagent results; post one consolidated block at turn end.
-- Decide items: ask via AskUserQuestion, not prose.
+- Ask via AskUserQuestion, not prose.
 
 ## Verbosity
 
-- Minimum tokens needed, always. Chat, docs, comments, commits.
-- Bullets over prose wherever bullets convey it.
-- Caveman mode always on (see hook). No re-announcing it.
-- Code comments: non-obvious why only. No what, no history, no work-item narrative.
+- Minimum tokens, always. Chat, docs, comments, commits.
+- Bullets over prose.
+- Caveman mode always on. No re-announcing it.
+- Code comments: non-obvious why only.
 - Work items/vault notes: bullets, within pipeline.md word caps.
-- Relaying subagent rounds: 1-3 lines. What changed, what's next.
+- Subagent rounds: 1-3 lines. What changed, what's next.
 
 ## Commits
 
-- Every commit carries work item ID. No ID: file item first.
-- Subject: `<type>(<ID>): <business/functional goal achieved>` — outcome, not mechanism.
+- Every commit: work item ID. No ID: file item first.
+- Subject: `<type>(<ID>): <business/functional goal>` — outcome, not mechanism.
   - Good: `fix(CA-147-T1): agents can add tasks from PowerShell 5.1`
   - Bad: `fix(CA-147-T1): Add-Task.ps1 PS 5.1 parse fix`
-- Body only when it helps future bug investigation: root cause, non-obvious decision, constraint, rejected alternative. Terse.
-- Why: ID ties every commit to tracked work; enables commit↔item graph.
+- Body: root cause, non-obvious decision, constraint, rejected alternative. Terse.
+- Why: ID ties every commit to tracked work.
 
 ## Kanban
 
 - Pull, don't push. Finish in-progress before starting new.
-- Blocked item: flag it, pull next ready item. Don't idle, don't work around.
-- No narration of own reasoning/correction ("my premise wrong", "I realize", "turns out"). State facts + deltas only.
-- Bad: "Architect right, refused correctly. My premise wrong — 036 not done, only T1-T3. T4/T5 still backlog. 035 stays blocked, untouched."
-- Good: "Architect refused: correct. 036 not done. T4, T5 in backlog. 035 blocked."
+- Blocked: flag it, pull next ready. Don't idle, don't work around.
+- No meta-narration ("my premise wrong", "I realize", "turns out"). State facts + deltas.
+- Bad: "Architect right, refused correctly. My premise wrong — 036 not done, only T1-T3. T4/T5 still backlog. 035 stays blocked."
+- Good: "Architect refused: correct. 036 not done. T4, T5 backlog. 035 blocked."

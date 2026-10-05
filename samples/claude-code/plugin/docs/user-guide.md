@@ -1,6 +1,6 @@
 # User guide
 
-For the human operator: concepts, setup, editing the workflow, daily ops, troubleshooting. Agent-side loop: [agent-instructions.md](agent-instructions.md). Internals: [dev-guide.md](dev-guide.md).
+Operator reference: concepts, setup, workflow editing, operations, troubleshooting. Agent loop: [agent-instructions.md](agent-instructions.md). Internals: [dev-guide.md](dev-guide.md).
 
 ## Concepts
 
@@ -25,7 +25,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Gate | `rollups.gates`: parent may enter `to` only if its direct children of `child` types are `all-in`/`any-in`/`none-in` a selector; `min` blocks the vacuous pass over zero children. |
 | Advance | `rollups.advances`: when ≥ 1 child of `child` type exists and all are in `states`, fire `trigger` on the parent as role `system`. Runs after every commit, cascading up. |
 | Derived state | `derived`: named condition (item in `state`, if set, and every `when` holds); same name = OR. Conditions: latest activity outcome, child quantifier, `lease: held\|free`. Read via `get_derived_state` → `{state, status, derived[]}`; `status` = first rule that holds in YAML order (null = show `state`). Informational, never moves anything. |
-| Effect | Action `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`; or `record` an activity (target `related`). Values: literal or JsonLogic. Target's lease is released. |
+| Effect | Action `effects`: set `status`/`assignee`/`priority` on `self`, `children`, `siblings` or `parent`, filtered by `types`/`states`; or `record` an activity (target `related`). Also `set` any field the workflow declares under `fields:`. Values: literal or JsonLogic. Target's lease is released. |
 | Hooks | `before:` commands run before the commit; a failure rejects the submit. `after:` run after it; a failure goes to `unfired`. Commands come from the catalog (`Commands:Path`). |
 | Review | Output `feedback: child-items \| activity-records \| {child-items: <type>}` on a state. Output `{outcome: clean\|findings, findings: [...]}`; findings become finding-type child items or activity records on the item. Records an activity (`review-pass` default). |
 | Finding | `finding-type` child from a `child-items` review. Must reach terminal before parent gates pass (reviewed sample). |
@@ -33,6 +33,7 @@ For the human operator: concepts, setup, editing the workflow, daily ops, troubl
 | Ask / answer | `ask` and `answer` are reserved trigger names: no effects, never inferred by `submit` (name them), cannot be advance triggers. An agent `ask`s by submitting `children: {decision: [{title: <question>}]}`: a decision child is filed, the item parks. A human `answer`s the decision (agents may not); the advance `{child: decision, states: {class: terminal}, parent: X, trigger: resume}` fires `resume` on the parent, which returns to `origin` and keeps the lease. Question = the decision's `title`. |
 | Assignment | `assign` (roles with an `answer` action) sets `assignee` to a role holding a claim on the type; that role claims it first, other roles skip it. |
 | File scope | Types with `file-scope: true` carry globs (`scope`) set by the action that created them. The PreToolUse hook blocks edits outside the actor's one live file-scoped lease. |
+| Link type | `links:` entry the workflow declares: the relation names a submit may write. Fields in [Link types](#link-types). Code names none; unknown names are refused. |
 | Reconcile | Read-time integrity report per item: `blocking` (item can't be claimed/submitted) and `warnings` (e.g. `unfired-rollup`, `legacy-format`). |
 
 ```mermaid
@@ -64,7 +65,7 @@ Derived from the definition per role (`RoleTools`); a tool a role can't use is n
 
 | Tool | Who gets it |
 |---|---|
-| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `get_role_tools`, `list_ready_work`, `get_roles` | every role |
+| `get_work_item`, `query_work_items`, `get_context`, `get_derived_state`, `list_permitted_actions`, `workflow_state`, `workflow_summary`, `get_workflow`, `get_workflow_diagram`, `check_relations`, `get_role_tools`, `list_ready_work`, `get_roles` | every role |
 | `claim_next` | roles holding ≥ 1 claim |
 | `submit` | roles on any action (asking and answering are submits) |
 | `raise_flag` | roles with no `answer` action (agents) |
@@ -77,28 +78,30 @@ Sample (verified by starting the server): `dev` and `code-reviewer` get read too
 
 ### 1. Obsidian
 
-- Install the **Local REST API** community plugin; note the API key and port (default `https://127.0.0.1:27124/`).
-- Pick a notes folder (e.g. `Work Items`); item note = `<folder>/<id>.md`.
-- Pin the plugin's self-signed cert (recommended):
+- Install **Local REST API** community plugin; note API key and port (default `https://127.0.0.1:27124/`).
+- Pick notes folder (e.g. `Work Items`); item note = `<folder>/<id>.md`.
+- Pin cert (recommended):
 
   ```sh
   openssl s_client -connect 127.0.0.1:27124 </dev/null 2>/dev/null \
     | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :
   ```
 
-- Server writes temp notes under `_agentworkflow/tmp` (`Obsidian:TempFolder`); leave it alone.
+- Server writes temp notes under `_agentworkflow/tmp`; leave it alone.
 
 ### 2. Server
 
-Pack into a local NuGet folder feed; each consuming repo then resolves an immutable, versioned copy via `dnx` — no shared build directory, no lock contention between repos running the server concurrently.
+Pack into local NuGet feed; each repo resolves immutable versioned copy via `dnx` — no shared build dir, no lock contention.
 
 ```powershell
 scripts/pack-local.ps1            # feed: $env:AW_LOCAL_FEED, else ~/.nuget-local
 ```
 
-Every run stamps a new `0.1.0-local.<timestamp>` version and builds in a private folder, so a running server never blocks the next pack. Launch the newest with `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`; reconnect the MCP server in Claude Code to pick up a new pack.
+Each run stamps new `0.1.0-local.<timestamp>` version in private folder; running server never blocks next pack. Launch newest: `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`. Reconnect MCP server in Claude Code to pick up new pack.
 
-Running `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` directly works for a quick check, but the running server locks that folder and blocks rebuilds; prefer the packed tool (identity comes from a per-call token, see below).
+Other repos use same feed: set `AW_LOCAL_FEED` once, run `scripts/pack-local.ps1` after change, add `dnx` line to consuming repo's `.mcp.json`. CI doesn't publish remotely.
+
+Direct run: `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` works for quick check but locks folder, blocking rebuilds. Prefer packed tool.
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 
@@ -113,19 +116,19 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:NotesFolder` | `Obsidian__NotesFolder` | Vault-relative; empty = root. |
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
 | `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
-| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` scan cap, default 1000. |
+| `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` and `check_relations` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
 | `LegacyReading:TypeByIdPattern` | `LegacyReading__TypeByIdPattern__0__Pattern`, `…__0__Type` | Legacy notes (no `type`): id regex → type. |
 | `Worktree:RepoRoot` | `Worktree__RepoRoot` | Absolute repo path. Server starts without it, but then any workflow command using `{repo}` or `{worktree}` is unavailable and the workflow fails to load (`command-failed`). Also `Worktree:BranchPattern` (default `task/{id}`, must contain `{id}`) and `Worktree:PathPattern` (default `agents/worktrees/{id}`, repo-relative). |
-| `Commands:Path` | `Commands__Path` | YAML command catalog: the allowlist of commands a workflow `before`/`after` may name. Unset = no commands. Invalid file fails startup with YAML paths. Format: `samples/commands.yaml` header. |
+| `Commands:Path` | `Commands__Path` | YAML command catalog: the allowlist of commands a workflow `before`/`after` may name. Unset = no commands. Invalid file fails startup with YAML paths. After startup the file is re-read when it changes: a valid edit applies to the next call, an invalid one (or a deleted file) keeps the last good catalog and logs a warning with the reasons. Workflows already re-load per call, so a command added to the catalog is usable at once. Format: `samples/commands.yaml` header. |
 | `Hook:Timeout` | `Hook__Timeout` | Hook verb budget, default 10s. |
 
 Startup fails (exit 1, message on stderr, nothing served) on invalid options or an empty/malformed `Workflows:` registry. A bad/missing/unknown-id token, or a workflow id whose file is missing or fails to load, no longer fails startup — it fails just that call (`internal-error`, nothing else served either).
 
 ### Worktree and commands
 
-There is no `open_worktree` tool. A worktree is opened by a catalog command a workflow runs itself, typically `before: [open-worktree]` on a claim and `after: [remove-worktree]` on the submit that finishes the work (no sample does this: `samples/commands.yaml` defines `open-worktree` and `remove-worktree`, and `samples/kanban.commands.workflow.yaml` runs lint/tests in the task's worktree). What stays:
+There is no `open_worktree` tool. A worktree is opened by a catalog command a workflow runs itself, typically `before: [open-worktree]` on a claim and `after: [remove-worktree]` on the submit that finishes the work (`samples/kanban.commands.workflow.yaml` opens it on the dev's task claim and runs lint/tests there and removes it when the review approves; `samples/commands.yaml` defines `open-worktree` and `remove-worktree`). What stays:
 
 - Variables `{branch}` (from `Worktree:BranchPattern`), `{repo}`, `{worktree}` (from `Worktree:RepoRoot` + `Worktree:PathPattern`) usable in command args and `with` values.
 - A command is loadable only if the server can run it: executable found, every `env` `from` variable set, and `Worktree:RepoRoot` set when it uses `{repo}` or `{worktree}`. Otherwise the workflow that names it fails to load with `command-failed`.
@@ -148,7 +151,7 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 
 ### 3. Claude Code
 
-`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook) and a README with install steps and live checks. Entry shape:
+`samples/claude-code/` has `mcp.json` (one server entry, no role/actor args), `settings.json` (vault Write/Edit deny + `obsidian` MCP deny + PreToolUse hook + PostToolUse repeated-command nudge) and a README with install steps and live checks. Entry shape:
 
 ```json
 {
@@ -172,10 +175,13 @@ To mint for several roles at once, `mint-token --workflow <id> --roles dev,qa --
 
 - One process now serves every persona in the session; mint a token per persona (above) and give each agent its own.
 - File-scope hook (dev sessions): `... dnx AgentWorkflow.Mcp --prerelease --yes -- hook pre-tool-use --role dev --actor dev-1` on `Write|Edit|MultiEdit`, same env as the server. This path still identifies itself by CLI args, not a token (it's a per-process check, not a per-call one). Exit 2 blocks. Keep the Claude Code hook `timeout` above `Hook:Timeout`.
+- Repeated-command hook (any session): `... dnx AgentWorkflow.Mcp --prerelease --yes -- hook post-tool-use [--threshold 3] [--state-dir <dir>]` on `Bash` (PostToolUse). Needs no env, vault or identity. The third run of the same command in a session exits 2, so Claude Code shows the agent a nudge to script it, add it to the catalog or raise a flag; once per command. Counts live in `<temp>/agentworkflow-hook/<session>.log`. Advisory: any failure exits 0.
 - Paste [agent-instructions.md](agent-instructions.md)'s short block (including the `token` argument instruction) into each agent's CLAUDE.md.
 - Run the F-9 live checks (`samples/claude-code/README.md`) on a scratch vault first.
 
 ## The workflow YAML
+
+New to it, or building one with an AI assistant: start from the [workflow cookbook](workflow-cookbook.md), one tested sample per feature (`samples/features/`).
 
 Validated at load: the embedded `workflow.schema.json` (shape), then the tree compiler and domain invariants (reachability, claim/expiry pairing, gate/advance sanity, effect targets, command availability). Errors carry the YAML path. YAML aliases are rejected. A workflow has no `stages:`, `kind: park`, `return-to-origin`, `run:` or decision records; those are all plain actions now.
 
@@ -332,15 +338,61 @@ stateDiagram-v2
 
 `get_workflow_diagram()` renders the real diagram straight from the loaded YAML; use it after editing the definition instead of hand-updating one.
 
+### Link types
+
+`links:` is the catalog of relations a submit may write (`relations`, child `depends-on`). Each entry:
+
+| Field | Meaning |
+|---|---|
+| `name` | The stored relation name. Unique; frontmatter key on the source note. |
+| `sources`, `targets` | Item types that may start / end it. Declared types only. |
+| `cardinality` | `one`: a source holds at most one target. `many`: any number. |
+| `cycles` | `false`: a submit that would close a cycle is refused (walk bounded; past the bound it is refused too). |
+| `inverse` | How the target sees it. Must collide with no name or other inverse. |
+| `blocking` | `true`: the source cannot be claimed until each target is met (below). |
+
+```yaml
+links:
+  - {name: depends-on, sources: [task], targets: [task, story], cardinality: many, cycles: false, inverse: required-by, blocking: true}
+  - {name: blocks, sources: [task], targets: [task], cardinality: many, cycles: false, inverse: blocked-by}
+```
+
+- Stored once: the relation lives on the source note only. `get_work_item` on the target lists it under the `inverse` name, found by query. Remove or change the source link and both views change; there is no second record to edit.
+- Notes that stored both `depends-on` and `blocks` for one relationship still load; read shows it once per side. Nothing is rewritten.
+- A submit that names an undeclared link, a wrong source or target type, exceeds `one`, or closes a forbidden cycle is refused (`rejected`) and nothing is stored.
+- A new link type is a YAML edit only: any non-reserved frontmatter list of wikilinks whose key is in the catalog reads as a relation; undeclared keys are ignored.
+- The shipped samples (`kanban.basic`, `advanced`, `commands`, `reviewed`) declare `depends-on` (inverse `required-by`, `blocking: true`) and `blocks` (inverse `blocked-by`).
+
+**Two-tier dependency rule.** A `blocking` edge is judged by one state class, chosen by where the target sits:
+- Target has the same non-null parent as the source (sibling edge): the target's state must be in `satisfies-siblings`.
+- Any other target: its state must be in `satisfies-dependencies`.
+- Readiness approximates "same work item" by same parent.
+
+Worked example, from `samples/kanban.reviewed.workflow.yaml` (the other three kanban samples declare the same for `task`; `samples/claude-code` ships plugin docs and config, no workflow YAML, so declares none):
+
+```yaml
+task:
+  states:
+    in-review:
+      satisfies-siblings: true          # no satisfies-dependencies
+    done: {kind: terminal, satisfies-dependencies: true, satisfies-siblings: true}
+```
+
+- Task B `depends-on` task A, both under story S: B is claimable once A is `in-review` or `done`.
+- Task B `depends-on` task C under another story: B waits until C is `done`; `in-review` does not count.
+- To get "same work item at `in-review`, cross item at `done`", mark `in-review` `satisfies-siblings` only and `done` both. Mark `in-review` `satisfies-dependencies` and the cross-item edge also releases at `in-review`.
+- `finding` `fixed` has both flags; `obsolete` has neither.
+
 ### Output map
 
 Submit `output` top-level keys allowed for an action (`workflow_state` shows them as `requires.keys`). A state's `output` is inherited by its non-claim actions; an action's own `output` replaces it whole.
 
 - `output.sections` keys: string → replaces that note section.
 - `activities`: `[{kind, outcome, note?}]`, `kind` in `output.activities`.
-- `relations`: `{<kind>: [ids]}`, kind in `output.relations`.
+- `relations`: `{<kind>: [ids]}`, kind in `output.relations`. Every target (here and in a child's `depends-on`) must be the id of an item that already exists: an unresolved one is refused with `not-found` at its output path and nothing is written. A child created in the same submit has no id yet, so it cannot be a target.
 - `children`: `{<type>: [{id?, title, scope?, depends-on?, sections?}]}`, type in `output.children`. `id` of an existing child this action created (still in initial state) updates it; otherwise new (needs `title`). `scope` only for `file-scope` types.
 - Review: `output.feedback` (`child-items` | `activity-records` | `{child-items: <type>}`; bare `child-items` uses `finding-type`) turns on `outcome` (`clean`|`findings`) and `findings` (child-items: `[{title, depends-on?, sections?}]`; activity-records: `[{title, text}]`). `findings` outcome needs ≥ 1 finding; `clean` needs none.
+- Review `note`: optional non-blank string on a review action, stored as the review activity's note. A `clean` review carries its non-blocking findings (warnings, nits) there, so the item advances and they stay on record; blockers go in `findings`. Rejected as an unknown key on any other action. Severity is a `[blocker]`/`[warning]`/`[nit]` title prefix by role instruction, not enforced.
 - Fields read by `when` or `fields-present` guards.
 - `output.schema` (JSON Schema 2020-12, path relative to the YAML) validates the whole object. Blank strings are always rejected.
 
@@ -354,9 +406,34 @@ Keyed map on an action: `guards: {sections-present: Description, no-unresolved: 
 | `fields-present` | output field names | Output carries the fields. |
 | `no-unresolved` | activity kinds (none = any kind) | Item has no open activity of those kinds; one violation per open record, targeting its ref or kind. Evaluated on submit; not yet in claim readiness. |
 | `parent-in` | state name or list (any of) | Parent is in one of the states. On a claim it is checked in readiness (item not claimable otherwise). |
+| `max-entries` / `min-entries` | `[state, count]` (count is a number) | Item has entered `state` fewer than / at least `count` times, from its transition history. Cap a review loop with `max-entries` on the bounce and `min-entries` on an escalation action (`samples/features/12-bounce-cap.workflow.yaml`). |
+| `scope-within` / `scope-outside` | one path-set name (declared under `path-sets`) | The item's declared file scope is entirely inside / not entirely inside the named set. Every scope glob is matched as a literal path against the set's patterns; an empty scope is never inside. A name `path-sets` does not declare fails the definition load. |
 | `output-schema` | one schema path | Output validates against it. `output.schema` adds it automatically; declare it only to name it explicitly. |
 
 Guards on a claim are claim guards: `claim_next` and `list_ready_work` skip an item whose claim guards fail, and `claimBlockers` says why.
+
+### Path sets and the docs-only route
+
+- `path-sets:` at the workflow root maps a name to glob patterns: `path-sets: {docs: ["docs/**/*.md", "*.md"]}`. Change the patterns in the YAML; no product change.
+- Judged on the task's declared `scope`, not the diff. Each scope glob is tested as a literal path, so name extensions as well as folders: `docs/**/*.cs` would match `docs/**`.
+- The four `samples/kanban.*.workflow.yaml` route a claimed task (state `backlog`) with `submitted-light` (dev, to `done`, guard `scope-within: [docs]`, skips code and security review) or `submitted` (guard `scope-outside: [docs]`, full review). Any scope path outside the set, including a comments-only edit in code, takes the full route. Story-level code-review and security-review are unaffected.
+
+### Bounce cap
+
+- Every review bounce in the four sample workflows carries `max-entries: [<review state>, 3]`; once the item has entered that state 3 times, `changes-requested` is refused and the reviewer fires `escalated` (guard `min-entries: [<review state>, 3]`) to `awaiting-decision`, where a human decides. Change the `3` in the YAML to change the cap.
+- The cap counts entries into each review state, so it is per stage, not per item. A `resume` back into the state also counts.
+
+### Send-back report
+
+- `workflow_send_backs(item_id?, from?, to?)` (read-only): review activities with outcome `findings`, counted `byStage` (`type`, `stage` = the state the review left, `unknown` if no transition matches, `count`) and `byItem` (`id`, `count`, most first). `item_id` limits it to one item (count 0 when never sent back); `from`/`to` (ISO 8601, inclusive) filter by review time. `truncated: true` when the scan hit `Reporting:MaxItems`.
+- Computed from existing activities and transitions; writes nothing, so reruns are identical.
+
+### Custom fields
+
+- `fields:` at the workflow root maps a name to `text`, `number` or `flag`. Names: lowercase letters, digits, `-`; built-in keys (`status`, `priority`, `lease`, ...) are refused.
+- Stored as scalar frontmatter keys. An effect `set`s one (`{target: self, set: {urgent: false}}`); the value must match the type, else the submit is refused and nothing is written.
+- Read in JsonLogic as `{var: item.<name>}` / `{var: target.<name>}`; filter with `query_work_items` `fields: {team: platform}` (equality, matched in memory after the store's search).
+- Not settable on child creation (`output.children`); use an effect. Sample: `samples/features/13-custom-fields.workflow.yaml`.
 
 ### How to
 
@@ -499,6 +576,7 @@ Check after editing: restart a server (load errors print with YAML paths) and ca
 ## Day-to-day
 
 - **Where things stand**: `workflow_summary()` → per type/state counts, live/expired leases, transitions; `from`/`to` (ISO date/time, inclusive) filter transitions; `truncated: true` past `Reporting:MaxItems`.
+- **Dangling links**: `check_relations()` → read-only lint of stored links: `findings` of `dangling-relation` (target matches no item), `missing-parent`, `unknown-parent`; obsolete items included; empty `findings` = clean; `truncated: true` past `Reporting:MaxItems`.
 - **One item**: `workflow_state(item_id)` → state, role, lease (holder, expiry, live), assignee, priority, `moves` (per trigger: `permitted`, `blockers` = what stops it now, `requires` = schema/fields/when/keys the submit needs), `claimBlockers`, children, history.
 - **The workflow**: `get_workflow(type?, full?)` (json; an outline by default, `full=true` for guards, effects, gates, advances and derived rules; the full payload on `kanban.reviewed` measures about 41,000 chars, the outline about 16,000) or `get_workflow_diagram(type?)` (one `stateDiagram-v2` per type, paste into an Obsidian ```` ```mermaid ```` block).
 - **What's ready to claim**: `list_ready_work(role)` → every item ready for that role, in claim order, without leasing any of it. Also sweeps expired leases in states that have an expiry action.
