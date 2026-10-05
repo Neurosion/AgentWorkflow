@@ -18,10 +18,9 @@ public sealed class ClaimNext(IWorkItemReader reader, Submit submit, IWorkflowRu
     public async Task<Outcome<ClaimView>> RunAsync(string? role, CancellationToken ct)
     {
         var actor = session.Actor;
-        if (role != actor.Role.Value)
+        if (SessionRoleGate.Check(actor, role) is { } denied)
         {
-            return Outcome.Fail<ClaimView>(new Violation(
-                ViolationCode.RoleDenied, $"This session claims as '{actor.Role}', not '{role}'.", role));
+            return Outcome.Fail<ClaimView>(denied);
         }
 
         var scanned = await CandidateScan.RunAsync(reader, workflow, expiry, actor.Role, ct);

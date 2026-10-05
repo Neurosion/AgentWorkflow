@@ -19,10 +19,9 @@ public sealed class ListReadyWork(
     public async Task<Outcome<IReadOnlyList<ReadyItemView>>> RunAsync(string? role, CancellationToken ct)
     {
         var actor = session.Actor;
-        if (role != actor.Role.Value)
+        if (SessionRoleGate.Check(actor, role) is { } denied)
         {
-            return Outcome.Fail<IReadOnlyList<ReadyItemView>>(new Violation(
-                ViolationCode.RoleDenied, $"This session claims as '{actor.Role}', not '{role}'.", role));
+            return Outcome.Fail<IReadOnlyList<ReadyItemView>>(denied);
         }
 
         var scanned = await CandidateScan.RunAsync(reader, workflow, expiry, actor.Role, ct);

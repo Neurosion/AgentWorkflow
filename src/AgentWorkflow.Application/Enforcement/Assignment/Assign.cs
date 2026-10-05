@@ -13,18 +13,11 @@ public sealed record AssignView(string Item, string? Assignee);
 public sealed class Assign(
     IWorkItemReader reader,
     IWriter<WorkItemId, WorkItem> writer,
-    IWorkflowRuntime workflow,
-    IActorContext session)
+    IWorkflowRuntime workflow)
 {
     public async Task<Outcome<AssignView>> RunAsync(string? item, string? assignee, CancellationToken ct)
     {
         var def = workflow.Definition;
-        var actor = session.Actor;
-        if (!RoleTools.For(def, actor.Role).Contains(ToolNames.Assign))
-        {
-            return Outcome.Fail<AssignView>(new Violation(ViolationCode.RoleDenied, $"Role '{actor.Role}' may not assign.", ToolNames.Assign));
-        }
-
         var parsed = WorkItemId.Create(item);
         if (parsed is not Outcome<WorkItemId>.Ok { Value: var id })
         {

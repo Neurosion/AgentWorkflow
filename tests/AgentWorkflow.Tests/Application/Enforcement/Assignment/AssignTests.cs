@@ -23,8 +23,8 @@ public class AssignTests
         _reader.Add(Item("S1", "story", "in-progress"), Item("S1-T1", "task", "in-progress", "S1", lease: Held));
     }
 
-    private Task<Outcome<AssignView>> Assign(string? assignee, string id = "S1-T1", string role = "human") =>
-        new Assign(_reader, _writer, Sample(), ActorSession(role, "james")).RunAsync(id, assignee, Ct);
+    private Task<Outcome<AssignView>> Assign(string? assignee, string id = "S1-T1") =>
+        new Assign(_reader, _writer, Sample()).RunAsync(id, assignee, Ct);
 
     private WorkItem Stored(string id) => _reader.GetAsync(new(id), Ct).Result!.Value;
 
@@ -70,14 +70,6 @@ public class AssignTests
 
         (violation.Code, violation.Target).ShouldBe((ViolationCode.Rejected, assignee));
         Stored("S1-T1").Assignee.ShouldBeNull();
-        await NothingSaved();
-    }
-
-    [Fact]
-    public async Task Agent_session_is_role_denied_and_nothing_written()
-    {
-        Failed(await Assign("dev", role: "dev")).ShouldHaveSingleItem().Code.ShouldBe(ViolationCode.RoleDenied);
-
         await NothingSaved();
     }
 
