@@ -133,7 +133,7 @@ public class SubmitTests
     public async Task An_assigned_pin_is_cleared_by_the_next_transition()
     {
         Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
-        (await new Assign(_vault.Reader(), _vault.Writer(), _runtime, ActorSession("human", "james")).RunAsync("AW-US-1-T1", "dev", Ct))
+        (await new Assign(_vault.Reader(), _vault.Writer(), _runtime).RunAsync("AW-US-1-T1", "dev", Ct))
             .ShouldBeOfType<Outcome<AssignView>.Ok>();
         (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
 
