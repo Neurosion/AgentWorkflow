@@ -13,7 +13,7 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 - Only edit files matching the claim's `fileScope`; `check_file_scope(item, path)` when unsure. Edits outside are blocked.
 - Long work: call `claim_next` again before `leaseExpires` to renew (it returns the item you hold).
 - Stuck, out of scope, broken build, missing design: `raise_flag(item, category, text)`, then continue or claim next.
-- Needs human judgement: `submit(item, {"children": {"decision": [{"title": "<question>"}]}}, "ask")`; the item parks until a human answers. Always pass `"ask"` (never inferred). Claim other work meanwhile.
+- Needs human judgement: `submit(item, {"items": [{"type": "decision", "title": "<question>"}]}, "ask")`; the item parks until a human answers. Always pass `"ask"` (never inferred). Claim other work meanwhile.
 - Errors return `violations[{code, message, target}]`; every reason at once, nothing written. Fix all, resubmit.
   - `ambiguous-transition`: pass `trigger`. `precondition-failed`: re-read, retry once.
   - `lease-held`: re-claim or leave it. `no-ready-task`: stop; report the listed reasons.
@@ -42,6 +42,17 @@ Rules:
 - `raise_flag` needs no lease and never changes the item; returns `{flag, item}`.
 - `ask` files a `decision` child whose `title` is your question and keeps your lease; the item returns to its prior state when a human answers. Agents may not `answer`.
 
+
+## Filing several items (`items`)
+
+- `items: [{key?, type, title, parent?, scope?, sections?, <link>?: [...]}]`: one list, any types the action's output allows. Prefer it over `children`.
+- `key`: your own label for a new entry (`[A-Za-z][A-Za-z0-9_-]{0,63}`), valid in this submit only, never stored.
+- Link to another new entry with `"@key"`: `{"key": "b", "type": "task", "title": "...", "depends-on": ["@a"]}`. An existing item is its plain id. Same for `parent`: `"@key"` = under that new entry; omitted = under the item you submit.
+- Mention a new entry in text with `{@key}`, e.g. a section saying `build {@a} first`; it becomes the allocated id, also in your own item's sections written by this submit. Backslash before it keeps it literal.
+- Unknown key, duplicate key, cycle, or an unknown `{@key}`: refused naming the entry key, nothing written.
+- `id` without `key` revises an existing child (no keys or markers on it). Both on one entry is refused.
+- Result `warnings`: a new entry whose title matches an open same-type item (case, whitespace ignored). Still stored; check it is not a duplicate.
+
 ## Link names
 
 - Valid link names (`relations` keys, child `depends-on`) are the workflow's `links:` catalog; an undeclared name is refused with the declared names listed. Other refusals: wrong source/target type, over-cardinality or forbidden cycle (`rejected`, nothing stored).
@@ -54,7 +65,7 @@ Triggers are the action names; pass them as `trigger` where not inferred.
 | Role | Claims | Submit output |
 |---|---|---|
 | `business-analyst` | story `backlog` | `defined`: `{description, use-cases, acceptance-criteria}` → `defined` |
-| `architect` | story `defined` | `architected`: `{technical-direction, relations?: {depends-on, blocks}, children: {task: [{title, scope?, depends-on?, sections?}], code-review: [{title}], security-review: [{title}]}}` → `architected`. Needs a `Description` section. |
+| `architect` | story `defined` | `architected`: `{technical-direction, relations?: {depends-on, blocks}, items: [{key?, type: task, title, scope?, depends-on?, sections?}, {type: code-review, title}, {type: security-review, title}]}` → `architected`. Needs a `Description` section. |
 | `qa` | story `architected` | `test-planned`: `{test-plan}` → `test-planned` (gate: tasks in `backlog` or `obsolete`, reviews `pending` or `obsolete`, ≥ 1 each) |
 | `dev` | task `backlog` once story `in-progress` (`submitted`: `{commit?}` → `in-review`, resolves open review records; `submitted-light` → `done` when the task scope is wholly inside the `docs` path set, else `submitted`, name the trigger); finding `open` (`fixed`: `{}`). Story `test-planned` has no claim: find it (`query_work_items`) and `submit(story, {}, "started")` → `in-progress`. | Code lives in the repo, not the output. |
 | `code-reviewer` | task `in-review`; code-review `pending` once story `in-review` | Task: `{outcome: clean, findings: [], note?}` or `{outcome: findings, findings: [{title, text}], note?}`. Review: `{outcome, findings: [{title, depends-on?, sections?}]}` (findings become finding items). Triggers `approved` / `changes-requested`. |

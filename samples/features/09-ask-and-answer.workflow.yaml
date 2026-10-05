@@ -1,6 +1,6 @@
 # Feature: ask a human. A claimer files a decision and parks; the answer resumes the item where it left off.
 # Keys shown: ask and answer (reserved triggers), resume, `to: origin`, output.children, decision type, an advance that fires resume.
-# Agent: submit trigger `ask` with output {children: {decision: [{title: "<question>"}]}}.
+# Agent: submit trigger `ask` with output {items: [{type: decision, title: "<question>"}]}.
 # Human: submit on the decision with trigger `answer` and output {answer: "<text>"}.
 id: Ask and answer
 flag-type: flag
