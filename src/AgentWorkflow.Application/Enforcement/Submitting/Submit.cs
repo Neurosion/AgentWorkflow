@@ -16,7 +16,10 @@ public sealed record StepView(string Item, string From, string To);
 // Steps = every state change the whole cascade plans, in order; with DryRun nothing was written.
 public sealed record SubmitView(
     string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired,
-    IReadOnlyList<StepView> Steps, bool DryRun, DateTimeOffset? LeaseExpires = null);
+    IReadOnlyList<StepView> Steps, bool DryRun, DateTimeOffset? LeaseExpires = null)
+{
+    public IReadOnlyList<WarningView> Warnings { get; init; } = [];
+}
 
 // Policy, output and the whole cascade (effects of effects, parent advances) are planned in memory first: every
 // reason at once, nothing written. Then: reserve ids on the item (t0 → t1), new children, updated children, effect
@@ -73,10 +76,11 @@ public sealed class Submit(
         }
 
         var steps = cascaded.Steps.Select(s => new StepView(s.Item.Value, s.From.Value, s.To.Value)).ToList();
+        var warnings = await TitleMatches.FindAsync(reader, def, plan.NewChildren, [.. plan.UpdatedChildren.Select(c => c.Id)], ct);
         if (dryRun)
         {
             return Outcome.Ok(new SubmitView(
-                itemId.Value, plan.Item.State.Value, [], [.. cascaded.Steps.Select(s => s.Item).Where(i => i != itemId).Select(i => i.Value)], [], steps, true));
+                itemId.Value, plan.Item.State.Value, [], [.. cascaded.Steps.Select(s => s.Item).Where(i => i != itemId).Select(i => i.Value)], [], steps, true) { Warnings = warnings });
         }
 
         var written = await WriteAsync(plan, ledger, loaded.Token, ct);
@@ -98,7 +102,10 @@ public sealed class Submit(
             ViolationView.Of([.. advanced.Skipped, .. afterFailed]),
             steps,
             false,
-            plan.Item.Lease?.Expires));
+            plan.Item.Lease?.Expires)
+        {
+            Warnings = warnings,
+        });
     }
 
     // Re-read, so the later of two racing sibling commits sees both and a double fire loses on the parent token. A
