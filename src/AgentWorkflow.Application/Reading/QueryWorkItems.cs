@@ -87,12 +87,7 @@ public sealed class QueryWorkItems(IWorkItemReader reader, IWorkflowRuntime work
     private static Outcome<ISpecification<WorkItem>> SectionPredicate(string section, string? pattern) =>
         SectionName.Create(section) is not Outcome<SectionName>.Ok { Value: var name }
             ? Reject("Section predicates need a section name.", section)
-            : SectionMatches.Create(name, pattern) switch
-            {
-                Outcome<SectionMatches>.Ok ok => Outcome.Ok<ISpecification<WorkItem>>(ok.Value),
-                Outcome<SectionMatches>.Failed failed => Outcome.Fail<ISpecification<WorkItem>>(failed.Violations),
-                _ => throw new InvalidOperationException("Unknown outcome."),
-            };
+            : SectionMatches.Create(name, pattern).To<ISpecification<WorkItem>>(m => m);
 
     private static Outcome<ISpecification<WorkItem>> Reject(string message, string? target) =>
         Outcome.Fail<ISpecification<WorkItem>>(new Violation(ViolationCode.Rejected, message, target));

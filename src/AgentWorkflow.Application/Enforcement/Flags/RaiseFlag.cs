@@ -66,12 +66,8 @@ public sealed class RaiseFlag(
         }
 
         // The reserved number stays a gap on failure; the next flag skips it.
-        return await writer.SaveAsync(flag, null, ct) switch
-        {
-            Outcome<ConcurrencyToken>.Ok => Outcome.Ok(new FlagView(id.Value, itemId.Value)),
-            Outcome<ConcurrencyToken>.Failed failed => Outcome.Fail<FlagView>(failed.Violations.Select(Collision)),
-            _ => throw new InvalidOperationException("Unknown outcome."),
-        };
+        return (await writer.SaveAsync(flag, null, ct))
+            .To(_ => new FlagView(id.Value, itemId.Value), violations => violations.Select(Collision));
     }
 
     // A note already at a freshly reserved id was made outside the counter; the caller may simply raise again.
