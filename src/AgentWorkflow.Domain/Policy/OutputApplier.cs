@@ -18,7 +18,8 @@ public static class OutputApplier
         StageOutput output,
         ActorId actor,
         OperationId op,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        HierarchyOptions? hierarchy = null)
     {
         var typeOf = def.TypeOf(ctx.Item.Type);
         if (typeOf is not Outcome<ItemTypeDefinition>.Ok { Value: var type })
@@ -26,7 +27,7 @@ public static class OutputApplier
             return Outcome.Fail<SubmitPlan>(((Outcome<ItemTypeDefinition>.Failed)typeOf).Violations);
         }
 
-        var plan = new Plan(def, transition, ctx, op);
+        var plan = new Plan(def, transition, ctx, op) { Limits = hierarchy ?? HierarchyOptions.Default };
         UnknownKeys(transition, output, plan);
         Resolves(transition, ctx.Item, output, now, plan);
         SectionFields(transition, output, plan);
@@ -256,6 +257,12 @@ public static class OutputApplier
     {
         if (Part(output, OutputKeys.Items, plan.Transition.Output.Children.Count > 0, JsonValueKind.Array, plan) is not { } list)
         {
+            return;
+        }
+
+        if (list.GetArrayLength() > plan.Limits.MaxItems)
+        {
+            plan.Fail($"Field '{OutputKeys.Items}' holds {list.GetArrayLength()} entries; at most {plan.Limits.MaxItems} are allowed.", OutputKeys.Items);
             return;
         }
 
@@ -513,21 +520,30 @@ public static class OutputApplier
             .Where(e => e.Parent is not null && EntryKeys.IsRef(e.Parent) && keyed.ContainsKey(e.Parent[1..]))
             .ToDictionary(e => e.Key!, e => e.Parent![1..]);
         var reported = new HashSet<string>(StringComparer.Ordinal);
+        var tooDeep = false;
         foreach (var start in parentOf.Keys.OrderBy(k => k, StringComparer.Ordinal))
         {
             var chain = new List<string>();
+            var seen = new HashSet<string>(StringComparer.Ordinal);
             var at = start;
-            while (parentOf.TryGetValue(at, out var up) && !chain.Contains(at))
+            while (parentOf.TryGetValue(at, out var up) && seen.Add(at))
             {
                 chain.Add(at);
                 at = up;
             }
 
-            if (chain.Contains(at) && !reported.Contains(at))
+            if (seen.Contains(at) && !reported.Contains(at))
             {
                 reported.UnionWith(chain.SkipWhile(k => k != at));
                 plan.CurrentKey = start;
                 plan.Fail($"Parents form a cycle: {string.Join(" -> ", chain.SkipWhile(k => k != at))} -> {at}.", $"{keyed[start].Target}.{OutputKeys.Parent}");
+                plan.CurrentKey = null;
+            }
+            else if (!tooDeep && chain.Count + 1 > plan.Limits.MaxDepth && !seen.Contains(at))
+            {
+                tooDeep = true;
+                plan.CurrentKey = start;
+                plan.Fail($"Entries nest {chain.Count + 1} deep; at most {plan.Limits.MaxDepth} levels are allowed.", $"{keyed[start].Target}.{OutputKeys.Parent}");
                 plan.CurrentKey = null;
             }
         }
@@ -803,6 +819,8 @@ public static class OutputApplier
 
     private sealed class Plan(WorkflowDefinition def, TransitionDefinition transition, ItemContext ctx, OperationId op)
     {
+        public HierarchyOptions Limits { get; init; } = HierarchyOptions.Default;
+
         public WorkflowDefinition Def => def;
 
         // Link keys are the catalog's names, so a child entry can carry any declared relation.

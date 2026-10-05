@@ -49,8 +49,13 @@ public static class ServerComposition
 
         services.AddOptions<HierarchySettings>().Bind(config.GetSection(HierarchySection))
             .Validate(o => o.MaxDepth >= 1, $"{HierarchySection}:{nameof(HierarchySettings.MaxDepth)} must be at least 1.")
+            .Validate(o => o.MaxItems >= 1, $"{HierarchySection}:{nameof(HierarchySettings.MaxItems)} must be at least 1.")
             .ValidateOnStart();
-        services.AddSingleton(sp => new HierarchyOptions(sp.GetRequiredService<IOptions<HierarchySettings>>().Value.MaxDepth));
+        services.AddSingleton(sp =>
+        {
+            var h = sp.GetRequiredService<IOptions<HierarchySettings>>().Value;
+            return new HierarchyOptions(h.MaxDepth, h.MaxItems);
+        });
         services.AddOptions<WorkflowOptions>().Bind(config.GetSection(WorkflowSection)).ValidateWorkflowOnStart();
         // Bind from root, not GetSection(WorkflowRegistrySection): WorkflowRegistryOptions.Workflows is itself
         // named "Workflows", so binding the "Workflows" section would look for "Workflows:Workflows:<id>:Path".

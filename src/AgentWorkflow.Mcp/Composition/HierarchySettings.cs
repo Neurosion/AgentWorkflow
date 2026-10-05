@@ -6,4 +6,6 @@ namespace AgentWorkflow.Mcp.Composition;
 public sealed class HierarchySettings
 {
     public int MaxDepth { get; set; } = HierarchyOptions.Default.MaxDepth;
+
+    public int MaxItems { get; set; } = HierarchyOptions.Default.MaxItems;
 }

@@ -172,7 +172,7 @@ public sealed class Submit(
         }
 
         var op = operations.Next();
-        var applied = OutputApplier.Apply(def, transition, ctx, output, actor.Id, op, now);
+        var applied = OutputApplier.Apply(def, transition, ctx, output, actor.Id, op, now, hierarchy);
         if (applied is not Outcome<SubmitPlan>.Ok { Value: var plan })
         {
             return Fail(applied);

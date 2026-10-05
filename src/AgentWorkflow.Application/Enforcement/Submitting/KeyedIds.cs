@@ -21,33 +21,32 @@ internal static class KeyedIds
 
         var order = new List<int>(drafts.Count);
         var placed = new HashSet<int>();
-        var visiting = new HashSet<int>();
-
-        void Place(int i)
-        {
-            if (placed.Contains(i))
-            {
-                return;
-            }
-
-            if (!visiting.Add(i))
-            {
-                throw new InvalidOperationException($"Parent cycle through entry '{drafts[i].Key}'.");
-            }
-
-            if (EntryKeys.IsPlaceholder(drafts[i].Parent) && indexByKey.TryGetValue(drafts[i].Parent.Value[1..], out var parent))
-            {
-                Place(parent);
-            }
-
-            visiting.Remove(i);
-            placed.Add(i);
-            order.Add(i);
-        }
-
         for (var i = 0; i < drafts.Count; i++)
         {
-            Place(i);
+            // Walk up to the nearest placed ancestor, then place the chain top-down; iterative so a deep chain cannot overflow the stack.
+            var chain = new List<int>();
+            var onChain = new HashSet<int>();
+            for (var at = i; !placed.Contains(at);)
+            {
+                if (!onChain.Add(at))
+                {
+                    throw new InvalidOperationException($"Parent cycle through entry '{drafts[at].Key}'.");
+                }
+
+                chain.Add(at);
+                if (!EntryKeys.IsPlaceholder(drafts[at].Parent) || !indexByKey.TryGetValue(drafts[at].Parent.Value[1..], out var parent))
+                {
+                    break;
+                }
+
+                at = parent;
+            }
+
+            for (var j = chain.Count - 1; j >= 0; j--)
+            {
+                placed.Add(chain[j]);
+                order.Add(chain[j]);
+            }
         }
 
         return order;
