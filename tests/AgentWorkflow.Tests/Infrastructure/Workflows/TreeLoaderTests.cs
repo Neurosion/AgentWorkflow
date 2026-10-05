@@ -111,6 +111,50 @@ public class TreeLoaderTests
             .Guards.Single().Args.ShouldBe(["Notes"]);
     }
 
+    private const string Pause = "pause: {roles: dev, to: working, keep-lease: true}";
+
+    private static IEnumerable<TransitionDefinition> CancelsWith(string yaml) =>
+        Loaded(Parse(yaml)).Definition.TypeOf(new("job")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value.Transitions.Where(t => t.Trigger.Value == "cancel");
+
+    [Fact]
+    public void Keep_assignee_compiles_from_an_action_body_and_defaults_to_false()
+    {
+        var yaml = Mutate(Tree, Pause, "pause: {roles: dev, to: working, keep-lease: true, keep-assignee: true}");
+        var job = Loaded(Parse(yaml)).Definition.TypeOf(new("job")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
+
+        job.Transitions.Where(t => t.KeepAssignee).Select(t => t.Trigger.Value).ShouldBe(["pause"]);
+    }
+
+    [Fact]
+    public void Keep_assignee_compiles_from_a_template()
+    {
+        var yaml = Mutate(Tree, "cancel: {roles: human, to: cancelled}", "cancel: {roles: human, to: cancelled, keep-assignee: true}");
+
+        CancelsWith(yaml).ShouldAllBe(t => t.KeepAssignee);
+        CancelsWith(Tree).ShouldAllBe(t => !t.KeepAssignee);
+    }
+
+    [Fact]
+    public void Keep_assignee_in_a_uses_overlay_wins_over_the_template()
+    {
+        var yaml = Mutate(Tree, "      all:\n        actions:\n          cancel:\n", "      all:\n        actions:\n          cancel: {keep-assignee: true}\n");
+
+        CancelsWith(yaml).ShouldAllBe(t => t.KeepAssignee);
+    }
+
+    [Theory]
+    [InlineData("true")]
+    [InlineData("false")]
+    public void The_schema_accepts_a_boolean_keep_assignee(string value) =>
+        Loaded(Parse(Mutate(Tree, Pause, $"pause: {{roles: dev, to: working, keep-lease: true, keep-assignee: {value}}}"))).ShouldNotBeNull();
+
+    [Theory]
+    [InlineData("\"yes\"")]
+    [InlineData("1")]
+    public void The_schema_rejects_a_non_boolean_keep_assignee(string value) =>
+        Failures(Parse(Mutate(Tree, Pause, $"pause: {{roles: dev, to: working, keep-lease: true, keep-assignee: {value}}}")))
+            .ShouldContain(v => v.Code == ViolationCode.SchemaInvalid && (v.Target ?? "").EndsWith("pause.keep-assignee", StringComparison.Ordinal));
+
     [Fact]
     public void A_template_without_a_body_is_used_by_name_and_a_claim_lease_can_override_the_duration()
     {

@@ -105,6 +105,8 @@ internal class TreeActionBodyDto
     public JsonElement? Lease { get; init; }
 
     public bool? KeepLease { get; init; }
+
+    public bool? KeepAssignee { get; init; }
 }
 
 internal sealed class TreeActionDto : TreeActionBodyDto

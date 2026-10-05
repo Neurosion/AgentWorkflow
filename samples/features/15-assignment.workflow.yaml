@@ -1,0 +1,41 @@
+# Feature: assignment is a hand-off pin. It clears on every recorded transition unless the action declares keep-assignee.
+# Keys shown: keep-assignee (true keeps the assignee through the action; default false clears it).
+# Human: assign an item to a role to pin it; the role's claim_next takes it first and other roles skip it.
+# The pin survives claims that stay in the same state, and ends at the next transition: hand-off clears it, park keeps it.
+id: Assignment
+flag-type: flag
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    id-suffix: ST
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          hand-off: {roles: dev, to: review}               # clears the assignee: the reviewer starts unassigned
+          park: {roles: dev, to: parked, keep-assignee: true}   # a pause is not a hand-off: the pin stays
+      parked:
+        actions:
+          resume: {roles: human, to: backlog}              # clears the assignee
+      review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {roles: reviewer, to: done}
+      done: {kind: terminal, satisfies-dependencies: true}
+  flag:
+    id-suffix: F
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {kind: terminal}
+
+children:
+  - {parent: "*", child: flag}

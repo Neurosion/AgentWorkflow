@@ -3,6 +3,7 @@ using AgentWorkflow.Application;
 using AgentWorkflow.Application.Context;
 using AgentWorkflow.Application.Commands;
 using AgentWorkflow.Application.Worktrees;
+using AgentWorkflow.Application.Enforcement.Assignment;
 using AgentWorkflow.Application.Enforcement.Claiming;
 using AgentWorkflow.Application.Enforcement.Submitting;
 using AgentWorkflow.Application.Ids;
@@ -92,6 +93,217 @@ public class SubmitTests
         task.Transitions.ShouldHaveSingleItem().ShouldBe(new TransitionRecord(new("backlog"), new("in-review"), new("dev"), new("dev-1"), Now, new("op-1")));
         _vault.Markdown(Story).ShouldBe(story);
         WrittenPaths().ShouldBe(["/vault/notes/AW-US-1-T1.md"]);
+    }
+
+    private const string PinnedDev = "assignee: dev";
+
+    private bool WroteAssignee() =>
+        _vault.Writes.Any(w => w.Body.Contains("assignee", StringComparison.OrdinalIgnoreCase)
+            || w.Headers.Any(h => h.Key.Contains("assignee", StringComparison.OrdinalIgnoreCase) || h.Value.Contains("assignee", StringComparison.OrdinalIgnoreCase)));
+
+    private SubmitTests PinnedTask(string state = "backlog", string lease = "dev-1") =>
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", state, Parent(Story), Leased(lease), PinnedDev);
+
+    // TC02, TC28
+    [Fact]
+    public async Task A_submit_into_another_roles_state_clears_the_assignee_and_the_store_shows_it()
+    {
+        PinnedTask();
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBeNull();
+        WroteAssignee().ShouldBeTrue();
+    }
+
+    // TC07: the cleared item is claimable by the next role with no assign call.
+    [Fact]
+    public async Task The_next_role_claims_the_item_after_the_hand_off_without_an_assign_call()
+    {
+        PinnedTask();
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
+
+        await Claim("code-reviewer", "cr-1");
+
+        (await Stored("AW-US-1-T1")).Lease!.Owner.Value.ShouldBe("cr-1");
+    }
+
+    // TC14: an explicit pin lasts until the next recorded transition.
+    [Fact]
+    public async Task An_assigned_pin_is_cleared_by_the_next_transition()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
+        (await new Assign(_vault.Reader(), _vault.Writer(), _runtime, ActorSession("human", "james")).RunAsync("AW-US-1-T1", "dev", Ct))
+            .ShouldBeOfType<Outcome<AssignView>.Ok>();
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBeNull();
+    }
+
+    // TC09, TC17: a question is not a hand-off; the pin survives the ask and the resume the answer fires.
+    [Fact]
+    public async Task An_ask_and_the_resume_its_answer_fires_keep_the_assignee()
+    {
+        PinnedTask();
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", Question, "ask"));
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
+
+        Ok(await Run("AW-US-1-T1-D1", "human", "human-1", """{"answer": "Postgres"}""", "answer")).Moved.ShouldBe(["AW-US-1-T1"]);
+
+        var resumed = await Stored("AW-US-1-T1");
+        (resumed.State.Value, resumed.Assignee).ShouldBe(("backlog", new RoleName("dev")));
+    }
+
+    // TC18
+    [Fact]
+    public async Task An_ask_without_keep_assignee_clears_the_pin()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            WorkflowYaml.SampleText,
+            "    keep-lease: true\n    keep-assignee: true\n    output: {children: [decision]}\n  # A reviewer",
+            "    keep-lease: true\n    output: {children: [decision]}\n  # A reviewer"));
+        PinnedTask();
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", Question, "ask"));
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBeNull();
+    }
+
+    // TC10a: the Submit call site passes the action's flag to the real transition.
+    [Fact]
+    public async Task A_submit_action_declaring_keep_assignee_keeps_the_assignee()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(WorkflowYaml.SampleText, Submitted, SubmittedWith("keep-assignee: true")));
+        PinnedTask();
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted")).State.ShouldBe("in-review");
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
+    }
+
+    // TC03
+    [Fact]
+    public async Task A_rollup_advance_clears_the_parents_assignee()
+    {
+        Note(Story, "story", "in-progress", "assignee: architect")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+
+        Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean)).Moved.ShouldBe([Story]);
+
+        var story = await Stored(Story);
+        (story.State.Value, story.Assignee).ShouldBe(("in-review", null));
+    }
+
+    // TC10b: the cascade call site passes the fired action's flag.
+    [Fact]
+    public async Task A_rollup_action_declaring_keep_assignee_keeps_the_parents_assignee()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            WorkflowYaml.SampleText,
+            "          tasks-complete: {roles: system, to: in-review}",
+            "          tasks-complete: {roles: system, to: in-review, keep-assignee: true}"));
+        Note(Story, "story", "in-progress", "assignee: architect")
+            .Note("AW-US-1-T1", "task", "in-review", Parent(Story), Leased("cr-1"))
+            .Note("AW-US-1-T2", "task", "done", Parent(Story));
+
+        Ok(await Run("AW-US-1-T1", "code-reviewer", "cr-1", Clean)).Moved.ShouldBe([Story]);
+
+        (await Stored(Story)).Assignee.ShouldBe(new RoleName("architect"));
+    }
+
+    // TC06: the rule is uniform, whatever role owns the target state.
+    [Theory]
+    [InlineData("finding", "open", "dev", "dev-1", "fixed", "{}")]
+    [InlineData("task", "in-review", "code-reviewer", "cr-1", "changes-requested", """{"outcome": "findings", "findings": [{"title": "Naming", "text": "Rename"}]}""")]
+    public async Task The_assignee_clears_into_a_role_less_state_and_into_a_state_of_the_same_role(
+        string type, string state, string role, string actor, string trigger, string output)
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-X1", type, state, Parent(Story), Leased(actor), PinnedDev);
+
+        Ok(await Run("AW-US-1-X1", role, actor, output, trigger));
+
+        (await Stored("AW-US-1-X1")).Assignee.ShouldBeNull();
+    }
+
+    // TC15: a claim that moves state is a recorded transition, so it consumes the pin.
+    [Fact]
+    public async Task A_claim_that_moves_state_consumes_the_pin()
+    {
+        _runtime = Runtime(TreeLoaderTests.Tree);
+        Note("E1", "epic", "open").Note("E1-J1", "job", "open", Parent("E1"), PinnedDev);
+
+        await Claim("dev", "dev-1");
+
+        var claimed = await Stored("E1-J1");
+        (claimed.State.Value, claimed.Assignee).ShouldBe(("working", null));
+    }
+
+    // TC15: a claim action declaring keep-assignee keeps the pin through the move.
+    [Fact]
+    public async Task A_claim_that_moves_state_keeps_the_pin_when_it_declares_keep_assignee()
+    {
+        _runtime = Runtime(WorkflowYaml.Mutate(
+            TreeLoaderTests.Tree,
+            "claim: {to: working, roles: dev, guards: {parent-in: [open]}}",
+            "claim: {to: working, roles: dev, guards: {parent-in: [open]}, keep-assignee: true}"));
+        Note("E1", "epic", "open").Note("E1-J1", "job", "open", Parent("E1"), PinnedDev);
+
+        await Claim("dev", "dev-1");
+
+        var claimed = await Stored("E1-J1");
+        (claimed.State.Value, claimed.Assignee).ShouldBe(("working", new RoleName("dev")));
+    }
+
+    // TC16: a claim that stays in its state records no transition, so the pin survives.
+    [Fact]
+    public async Task A_claim_that_stays_in_its_state_keeps_the_pin()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), PinnedDev);
+
+        await Claim("dev", "dev-1");
+
+        var claimed = await Stored("AW-US-1-T1");
+        (claimed.State.Value, claimed.Lease!.Owner.Value, claimed.Assignee).ShouldBe(("backlog", "dev-1", new RoleName("dev")));
+    }
+
+    // TC26, TC27
+    [Fact]
+    public async Task A_transition_on_an_unassigned_item_succeeds_and_writes_no_assignee()
+    {
+        Note(Story, "story", "in-progress").Note("AW-US-1-T1", "task", "backlog", Parent(Story), Leased("dev-1"));
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted"));
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBeNull();
+        WroteAssignee().ShouldBeFalse();
+    }
+
+    // TC29
+    [Fact]
+    public async Task A_refused_submit_leaves_the_pin()
+    {
+        PinnedTask();
+
+        Failed(await Run("AW-US-1-T1", "dev", "dev-1", """{"bogus": "x"}""", "submitted")).ShouldNotBeEmpty();
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
+        _vault.Writes.ShouldBeEmpty();
+    }
+
+    // TC30
+    [Fact]
+    public async Task A_dry_run_leaves_the_pin_and_writes_nothing()
+    {
+        PinnedTask();
+
+        Ok(await Run("AW-US-1-T1", "dev", "dev-1", trigger: "submitted", dryRun: true)).DryRun.ShouldBeTrue();
+
+        (await Stored("AW-US-1-T1")).Assignee.ShouldBe(new RoleName("dev"));
+        _vault.Writes.ShouldBeEmpty();
     }
 
     // TP-108, TP-111: every reason at once; nothing written.

@@ -1,6 +1,9 @@
 using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Domain.Workflows;
 using AgentWorkflow.Infrastructure.Workflows;
+using AgentWorkflow.Mcp.Tools.Enforcement.Assignment;
+using System.ComponentModel;
+using System.Reflection;
 using Shouldly;
 using static AgentWorkflow.Tests.Infrastructure.Workflows.WorkflowYaml;
 
@@ -77,11 +80,50 @@ public class SampleDefinitionTests
         var asks = def.Transitions.Where(t => t.Trigger == WorkflowTriggers.Ask).ToList();
 
         asks.Select(a => (a.From, a.Roles.Single())).ShouldBe(def.Claims.Select(c => (c.From, c.Roles.Single())));
-        asks.ShouldAllBe(a => a.Target == new TransitionTarget.State(Park) && a.KeepLease);
+        asks.ShouldAllBe(a => a.Target == new TransitionTarget.State(Park) && a.KeepLease && a.KeepAssignee);
         var resume = def.Transitions.Single(t => t.From == Park && t.Trigger == new TriggerName("resume"));
         resume.Target.ShouldBe(TransitionTarget.ReturnToOrigin.Instance);
         resume.IsEffectOnly.ShouldBeTrue();
         resume.KeepLease.ShouldBeTrue();
+        resume.KeepAssignee.ShouldBeTrue();
+    }
+
+    public static TheoryData<string> KanbanSamples() => new()
+    {
+        "kanban.basic.workflow.yaml", "kanban.reviewed.workflow.yaml", "kanban.commands.workflow.yaml", "kanban.advanced.workflow.yaml",
+    };
+
+    // A question is not a hand-off: only ask and resume keep the assignee.
+    [Theory]
+    [MemberData(nameof(KanbanSamples))]
+    public void Ask_and_resume_keep_the_assignee_and_no_other_action_does(string file)
+    {
+        var def = Loaded(Parse(File.ReadAllText(Path.Combine(SampleDir, file)), SampleDir, CommandCatalogs.Permissive())).Definition;
+
+        var kept = def.Types.SelectMany(t => t.Transitions).Where(t => t.KeepAssignee).ToList();
+        var asksAndResumes = def.Types.SelectMany(t => t.Transitions).Where(t => t.Trigger == WorkflowTriggers.Ask || t.Trigger.Value == "resume").ToList();
+
+        asksAndResumes.ShouldNotBeEmpty();
+        kept.ShouldBe(asksAndResumes, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void The_assignment_feature_sample_shows_the_default_clear_the_keep_option_and_the_pin()
+    {
+        var text = File.ReadAllText(Path.Combine(SampleDir, "features", "15-assignment.workflow.yaml"));
+        var story = Loaded(Parse(text, Path.Combine(SampleDir, "features"))).Definition.TypeOf(new("story")).ShouldBeOfType<Outcome<ItemTypeDefinition>.Ok>().Value;
+
+        story.Transitions.Where(t => t.KeepAssignee).Select(t => t.Trigger.Value).ShouldBe(["park"]);
+        story.Transitions.Where(t => !t.KeepAssignee).Select(t => t.Trigger.Value).ShouldBe(["claim", "hand-off", "resume", "claim", "approved"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public void The_assign_tool_description_says_the_assignment_is_cleared_at_the_next_transition_unless_keep_assignee()
+    {
+        var description = typeof(AssignTools).GetMethod(nameof(AssignTools.AssignAsync))!.GetCustomAttribute<DescriptionAttribute>()!.Description;
+
+        description.ShouldContain("cleared at the next transition");
+        description.ShouldContain("keep-assignee");
     }
 
     [Fact]
