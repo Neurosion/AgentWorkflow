@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AgentWorkflow.Domain.Primitives;
 using AgentWorkflow.Infrastructure.Security;
 using Microsoft.Extensions.DependencyInjection;
 using ModelContextProtocol.Protocol;
@@ -38,7 +39,7 @@ public static class TokenFilters
             return listed;
         };
 
-    private static JsonElement WithToken(JsonElement schema)
+    internal static JsonElement WithToken(JsonElement schema)
     {
         var node = JsonNode.Parse(schema.GetRawText())!.AsObject();
         var properties = node["properties"] as JsonObject ?? [];
@@ -58,12 +59,22 @@ public static class TokenFilters
         return JsonSerializer.SerializeToElement(node);
     }
 
-    // Registered inside ToolAccess.Contained, so a bad token here is caught there and turned into a Violation.
+    public static readonly ViolationCode InvalidToken = new("invalid-token");
+
+    // Registered inside ToolAccess.Contained; a bad token is answered here, ahead of role and argument checks.
     public static McpRequestHandler<CallToolRequestParams, CallToolResult> DecodeForCall(
         McpRequestHandler<CallToolRequestParams, CallToolResult> next) =>
         (request, ct) =>
         {
-            Store(request.Services, request.Params?.Arguments);
+            try
+            {
+                Store(request.Services, request.Params?.Arguments);
+            }
+            catch (InvalidTokenException e)
+            {
+                return ValueTask.FromResult(ToolResults.Error([new Violation(InvalidToken, e.Message, TokenArgumentKey)]));
+            }
+
             return next(request, ct);
         };
 

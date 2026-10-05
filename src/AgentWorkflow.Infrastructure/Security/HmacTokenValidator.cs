@@ -18,7 +18,13 @@ public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenV
     {
         if (string.IsNullOrWhiteSpace(token))
         {
-            throw new InvalidOperationException("No identity token was supplied with the call.");
+            throw new InvalidTokenException(InvalidTokenReason.Missing, "No token supplied. Obtain a token and retry.");
+        }
+
+        var segments = token.Split('.').Length;
+        if (segments != 3)
+        {
+            throw Malformed($"expected 3 dot-separated segments, got {segments}");
         }
 
         var parameters = new TokenValidationParameters
@@ -34,13 +40,13 @@ public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenV
         var result = Handler.ValidateTokenAsync(token, parameters).GetAwaiter().GetResult();
         if (!result.IsValid)
         {
-            throw new InvalidOperationException($"The identity token failed validation: {result.Exception?.Message ?? "unknown reason"}.");
+            throw Classify(result.Exception);
         }
 
         var jwt = (JsonWebToken)result.SecurityToken;
         if (!jwt.TryGetClaim(WorkflowIdClaim, out var workflowIdClaim) || string.IsNullOrEmpty(workflowIdClaim.Value))
         {
-            throw new InvalidOperationException($"The identity token carries no '{WorkflowIdClaim}' claim.");
+            throw Malformed($"no '{WorkflowIdClaim}' claim");
         }
 
         return new TokenClaims(
@@ -48,4 +54,20 @@ public sealed class HmacTokenValidator(IOptions<TokenOptions> options) : ITokenV
             jwt.TryGetClaim(RoleClaim, out var role) ? role.Value : null,
             jwt.TryGetClaim(ActorClaim, out var actor) ? actor.Value : null);
     }
+
+    private const string Retry = "Obtain a fresh token and retry.";
+
+    private static InvalidTokenException Malformed(string what) =>
+        new(InvalidTokenReason.Malformed, $"Token malformed: {what}. {Retry}");
+
+    private static InvalidTokenException Classify(Exception? failure) => failure switch
+    {
+        SecurityTokenExpiredException expired =>
+            new(InvalidTokenReason.Expired, $"Token expired at {expired.Expires.ToUniversalTime():yyyy-MM-dd'T'HH:mm:ss'Z'}. {Retry}"),
+        SecurityTokenNotYetValidException =>
+            new(InvalidTokenReason.Unrecognised, $"Token not recognised (not valid yet). {Retry}"),
+        SecurityTokenMalformedException or ArgumentException or FormatException or System.Text.Json.JsonException =>
+            Malformed("header or payload is not valid base64url JSON"),
+        _ => new(InvalidTokenReason.Unrecognised, $"Token not recognised (bad signature). {Retry}"),
+    };
 }
