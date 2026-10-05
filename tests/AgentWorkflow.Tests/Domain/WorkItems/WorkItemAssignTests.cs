@@ -40,4 +40,44 @@ public class WorkItemAssignTests
 
         record.Cause.ShouldBe(cause);
     }
+
+    private static WorkItem Assigned()
+    {
+        var item = Given.Item();
+        item.Assign(Given.Role);
+        return item;
+    }
+
+    [Fact]
+    public void ApplyTransition_clears_the_assignee_with_one_change_entry()
+    {
+        var item = Assigned();
+
+        item.ApplyTransition(Given.InReview, new RoleName("code-reviewer"), Given.Actor, Given.Now);
+
+        item.Assignee.ShouldBeNull();
+        item.PendingChanges.OfType<AssigneeSet>().ShouldBe([new AssigneeSet(Given.Role), new AssigneeSet(null)]);
+    }
+
+    [Fact]
+    public void ApplyTransition_keeping_the_assignee_leaves_it_and_records_no_assignee_change()
+    {
+        var item = Assigned();
+
+        item.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now, keepAssignee: true);
+
+        item.Assignee.ShouldBe(Given.Role);
+        item.PendingChanges.OfType<AssigneeSet>().ShouldBe([new AssigneeSet(Given.Role)]);
+    }
+
+    [Fact]
+    public void ApplyTransition_on_an_unassigned_item_succeeds_and_records_no_assignee_change()
+    {
+        var item = Given.Item();
+
+        item.ApplyTransition(Given.InReview, Given.Role, Given.Actor, Given.Now);
+
+        item.Assignee.ShouldBeNull();
+        item.PendingChanges.OfType<AssigneeSet>().ShouldBeEmpty();
+    }
 }

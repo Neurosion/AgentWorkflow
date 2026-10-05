@@ -47,6 +47,31 @@ public class ReadinessTests
         violation.Message.ShouldContain(assignee);
     }
 
+    [Theory]
+    [InlineData("code-reviewer")]
+    [InlineData("architect")]
+    public void The_assignment_refusal_names_the_holder_and_how_to_clear_it_without_a_tool_name(string assignee)
+    {
+        var task = Task(S, "1");
+        task.Assign(new RoleName(assignee));
+
+        var violation = Check(task, []).ShouldHaveSingleItem();
+
+        (violation.Code, violation.Target).ShouldBe((ViolationCode.NotReady, assignee));
+        violation.Message.ShouldBe($"Item is assigned to '{assignee}', not 'dev'. Unassign it (blank assignee) or have '{assignee}' claim it.");
+    }
+
+    [Fact]
+    public void Refusals_for_other_reasons_carry_no_assignment_text()
+    {
+        var notInStage = Check(Task(S, "1", InReview), []).ShouldHaveSingleItem();
+        var leased = Check(Task(S, "1", lease: LiveLease(OtherDev)), []).ShouldHaveSingleItem();
+        var dep = Item("OTHER", Story, Backlog);
+        var unmet = Check(Task(S, "1", deps: [dep]), [dep]).ShouldHaveSingleItem();
+
+        new[] { notInStage, leased, unmet }.ShouldAllBe(v => !v.Message.Contains("ssign"));
+    }
+
     // TP-37
     [Fact]
     public void Not_in_stage_state_is_not_ready()

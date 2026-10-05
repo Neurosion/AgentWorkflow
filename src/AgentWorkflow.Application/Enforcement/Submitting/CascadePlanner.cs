@@ -143,7 +143,7 @@ public sealed class CascadePlanner(IWorkflowRuntime workflow, HierarchyOptions h
                         continue;
                     }
 
-                    ctx.Item.ApplyTransition(to, WorkflowRoles.System, SystemActor, now, op);
+                    ctx.Item.ApplyTransition(to, WorkflowRoles.System, SystemActor, now, op, keepAssignee: fired.KeepAssignee);
                     if (Admit(ctx.Item) is { } refused)
                     {
                         return [refused];

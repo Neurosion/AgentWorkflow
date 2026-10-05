@@ -85,7 +85,7 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `get_workflow_diagram` | `type?` | `{id, diagrams[{type, mermaid}]}` | `not-found` (type) |
 | `raise_flag` | `item`, `category`, `text` | `{flag, item}` | `schema-invalid` (blank), `not-found`, `precondition-failed` (retry) |
 | `check_file_scope` | `item`, `path` (repo-relative, `/`) | `{item, path}` | `out-of-scope`, `path-outside-root`, `no-file-scope` |
-| `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role holds no claim on the type) |
+| `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role holds no claim on the type). An assignment lasts until the item's next transition unless the action declares `keep-assignee`. A role that claims an item pinned to another gets `Item is assigned to '<role>', not '<claimer>'. Unassign it (blank assignee) or have '<role>' claim it.` |
 | `get_role_tools` | `role?` (omit = every role) | `{roles: [{role, tools[]}]}` | none |
 
 Failures the server reports before or outside a tool's own logic. The `message` says what to do; no log reading needed:

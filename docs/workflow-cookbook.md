@@ -21,6 +21,7 @@ For a full process, read the big samples (`samples/kanban.*.workflow.yaml`). For
 | Land work as a pull request | [11-pull-request](../samples/features/11-pull-request.workflow.yaml) | `before` (push, open PR), `output.schema` guarding a command input |
 | Stop an endless review loop and hand it to a human | [12-bounce-cap](../samples/features/12-bounce-cap.workflow.yaml) | `max-entries`, `min-entries` |
 | Track extra data on every item (estimate, team, urgent) | [13-custom-fields](../samples/features/13-custom-fields.workflow.yaml) | `fields`, `set` on a declared field, field filter in `query_work_items` |
+| Pin work to a role until it hands off, or keep the pin across a question | [15-assignment](../samples/features/15-assignment.workflow.yaml) | `keep-assignee` (default: assignment clears at the next transition) |
 
 Every sample header names the keys it shows and carries comments on the why.
 

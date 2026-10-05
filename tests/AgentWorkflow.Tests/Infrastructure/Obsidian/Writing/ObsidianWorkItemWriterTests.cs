@@ -54,7 +54,7 @@ public class ObsidianWorkItemWriterTests
         item.Claim(new Lease(Dev, Now.AddHours(1)));
         item.SetPriority(5);
         item.Assign(new RoleName("code-reviewer"));
-        item.ApplyTransition(new StateName("done"), new RoleName("dev"), Dev, Now, new OperationId("op-9"), new WorkItemId("AW-US-1-T1"));
+        item.ApplyTransition(new StateName("done"), new RoleName("dev"), Dev, Now, new OperationId("op-9"), new WorkItemId("AW-US-1-T1"), keepAssignee: true);
     }
 
     // TP-90
@@ -326,7 +326,7 @@ public class ObsidianWorkItemWriterTests
         var item = NewTask(Hostile);
         item.Claim(new Lease(Dev, Now));
         item.Assign(new RoleName("dev"));
-        item.ApplyTransition(new StateName("in-progress"), new RoleName("dev"), Dev, Now, cause: Story);
+        item.ApplyTransition(new StateName("in-progress"), new RoleName("dev"), Dev, Now, cause: Story, keepAssignee: true);
 
         await _vault.Writer().SaveAsync(item, null, Ct);
 

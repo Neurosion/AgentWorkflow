@@ -179,14 +179,14 @@ public sealed class Submit(
         {
             if (!transition.IsSelfLoop)
             {
-                item.ApplyTransition(to, actor.Role, actor.Id, now, op);
+                item.ApplyTransition(to, actor.Role, actor.Id, now, op, keepAssignee: transition.KeepAssignee);
             }
 
             item.Claim(new Lease(actor.Id, now + lease.Duration));
         }
         else
         {
-            item.ApplyTransition(to, actor.Role, actor.Id, now, op);
+            item.ApplyTransition(to, actor.Role, actor.Id, now, op, keepAssignee: transition.KeepAssignee);
             if (item.Lease is not null && !transition.KeepLease)
             {
                 item.Release();
