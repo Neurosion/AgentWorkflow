@@ -55,7 +55,9 @@ public class StartupTests
             var result = await server.CallAsync(ToolNames.GetWorkItem, new() { ["item"] = "AW-US-1" });
 
             result.IsError.ShouldBe(true);
-            TestServer.Json(result).ToString().ShouldContain("internal-error");
+            var violation = TestServer.Json(result).GetProperty("violations")[0];
+            violation.GetProperty("code").GetString().ShouldBe("internal-error");
+            violation.GetProperty("message").GetString().ShouldStartWith("Unexpected failure: ");
         }
         finally
         {

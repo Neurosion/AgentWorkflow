@@ -2,6 +2,7 @@ using System.Text.Json;
 using AgentWorkflow.Application;
 using AgentWorkflow.Domain.Persistence;
 using AgentWorkflow.Domain.Primitives;
+using AgentWorkflow.Mcp.Composition;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using ModelContextProtocol.Protocol;
@@ -39,7 +40,7 @@ public static partial class ToolAccess
             catch (Exception e) when (!(e is OperationCanceledException && ct.IsCancellationRequested))
             {
                 LogToolFailed(Services(request.Services).GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ToolAccess)), e, request.Params?.Name);
-                return e is StoreUnavailableException ? ToolResults.StoreUnavailable() : ToolResults.Internal();
+                return e is StoreUnavailableException ? ToolResults.StoreUnavailable() : ToolResults.Internal(e, CallToken(request));
             }
         };
 
@@ -52,6 +53,11 @@ public static partial class ToolAccess
             .Intersect(registered, StringComparer.Ordinal)
             .ToHashSet(StringComparer.Ordinal);
     }
+
+    private static string? CallToken(RequestContext<CallToolRequestParams> request) =>
+        request.Params?.Arguments is { } arguments && arguments.TryGetValue(TokenFilters.TokenArgumentKey, out var token) && token.ValueKind == JsonValueKind.String
+            ? token.GetString()
+            : null;
 
     private static IActorContext Session(IServiceProvider? services) => Services(services).GetRequiredService<IActorContext>();
 
