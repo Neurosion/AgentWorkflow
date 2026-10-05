@@ -185,12 +185,18 @@ public sealed class WorkItem
     }
 
     public TransitionRecord ApplyTransition(
-        StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null, WorkItemId? cause = null)
+        StateName to, RoleName role, ActorId actor, DateTimeOffset now, OperationId? op = null, WorkItemId? cause = null,
+        bool keepAssignee = false)
     {
         var record = new TransitionRecord(State, to, role, actor, now, op, cause);
         AppendTransition(record);
         State = to;
         _changes.Add(new StateSet(to));
+        if (!keepAssignee && Assignee is not null)
+        {
+            Assign(null);
+        }
+
         return record;
     }
 

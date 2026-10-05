@@ -196,14 +196,16 @@ public sealed class EffectPlanner(WorkflowPolicy policy)
             return null;
         }
 
-        if (policy.EvaluateEffect(request.Def, request.Scope.ContextOf(target), to, request.Now) is Outcome<TransitionDefinition>.Failed failed)
+        var evaluated = policy.EvaluateEffect(request.Def, request.Scope.ContextOf(target), to, request.Now);
+        if (evaluated is Outcome<TransitionDefinition>.Failed failed)
         {
             violations.AddRange(failed.Violations.Select(v => new Violation(v.Code, $"Effect on '{target.Id}' field '{ItemField.Status}': {v.Message}", target.Id.Value)));
             return null;
         }
 
+        var keepAssignee = evaluated is Outcome<TransitionDefinition>.Ok { Value.KeepAssignee: true };
         planned[target.Id] = to;
-        return () => target.ApplyTransition(to, WorkflowRoles.System, request.Actor, request.Now, request.Op, request.Scope.Item.Id);
+        return () => target.ApplyTransition(to, WorkflowRoles.System, request.Actor, request.Now, request.Op, request.Scope.Item.Id, keepAssignee);
     }
 
     // The plan never writes a state reconcile would block: the item and its parent over their planned children.

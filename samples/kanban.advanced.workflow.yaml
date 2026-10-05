@@ -38,6 +38,7 @@ actions:
     roles: claimers
     to: awaiting-decision
     keep-lease: true
+    keep-assignee: true
     output: {children: [decision]}
   # A reviewer whose bounce cap is reached hands the decision to a human instead of sending the work back again.
   escalated:
@@ -45,7 +46,7 @@ actions:
     to: awaiting-decision
     keep-lease: true
     output: {children: [decision]}
-  resume: {roles: system, to: origin, keep-lease: true}
+  resume: {roles: system, to: origin, keep-lease: true, keep-assignee: true}
   obsoleted:
     roles: [business-analyst, architect, qa, dev, code-reviewer, security-reviewer, human]
     to: obsolete

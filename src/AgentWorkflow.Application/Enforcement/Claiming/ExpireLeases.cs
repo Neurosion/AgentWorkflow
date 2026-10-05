@@ -68,7 +68,7 @@ public sealed class ExpireLeases(
             return;
         }
 
-        item.ApplyTransition(to, WorkflowRoles.System, SystemActor, now, operations.Next());
+        item.ApplyTransition(to, WorkflowRoles.System, SystemActor, now, operations.Next(), keepAssignee: expiry.KeepAssignee);
         if (item.Lease is not null)
         {
             item.Release();

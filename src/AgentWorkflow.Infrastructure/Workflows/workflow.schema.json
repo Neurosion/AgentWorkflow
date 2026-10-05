@@ -664,6 +664,9 @@
         },
         "keep-lease": {
           "type": "boolean"
+        },
+        "keep-assignee": {
+          "type": "boolean"
         }
       }
     },
@@ -725,6 +728,9 @@
           ]
         },
         "keep-lease": {
+          "type": "boolean"
+        },
+        "keep-assignee": {
           "type": "boolean"
         },
         "roles": {

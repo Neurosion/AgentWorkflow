@@ -85,6 +85,8 @@ internal sealed class TransitionDto
 
     public bool KeepLease { get; init; }
 
+    public bool KeepAssignee { get; init; }
+
     public bool OnExpiry { get; init; }
 
     // YAML path of the tree action this came from, for load errors.
