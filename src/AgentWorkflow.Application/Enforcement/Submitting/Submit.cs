@@ -166,7 +166,7 @@ public sealed class Submit(
             return Fail(applied);
         }
 
-        var reads = new PlanReads(reader);
+        var reads = new PlanReads(reader, plan.Pending);
         var unresolved = await RelationTargets.CheckAsync(reads, plan.Links, ct);
         var refused = await LinkRules.CheckAsync(def, reads, plan.Links, ct);
         if (unresolved.Count + refused.Count > 0)
@@ -267,27 +267,46 @@ public sealed class Submit(
         var item = plan.Item;
         var token = t0;
         var created = new List<WorkItem>();
+        var keyMap = new KeyMap(new Dictionary<string, WorkItemId>());
         if (plan.NewChildren.Count > 0)
         {
             var suffixes = plan.NewChildren.Select(d => ((Outcome<ItemTypeDefinition>.Ok)workflow.Definition.TypeOf(d.Type)).Value.IdSuffix!).ToList();
-            var reserved = await ids.ReserveAsync(item.Id, suffixes.CountBy(s => s).ToDictionary(), t0, ct);
-            if (reserved is not Outcome<ChildIdBlock>.Ok { Value: var block })
+            var topLevel = suffixes.Where((_, i) => KeyedIds.IsTopLevel(plan.NewChildren[i])).CountBy(s => s).ToDictionary();
+            IReadOnlyDictionary<string, int> first = new Dictionary<string, int>();
+            if (topLevel.Count > 0)
             {
-                return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<ChildIdBlock>.Failed)reserved).Violations);
+                var reserved = await ids.ReserveAsync(item.Id, topLevel, t0, ct);
+                if (reserved is not Outcome<ChildIdBlock>.Ok { Value: var block })
+                {
+                    return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<ChildIdBlock>.Failed)reserved).Violations);
+                }
+
+                token = block.ParentToken;
+                first = block.FirstBySuffix;
             }
 
-            token = block.ParentToken;
-            var next = new Dictionary<string, int>(block.FirstBySuffix);
-            for (var i = 0; i < plan.NewChildren.Count; i++)
+            var allocated = KeyedIds.Allocate(item.Id, plan.NewChildren, suffixes, first);
+            keyMap = new KeyMap(plan.NewChildren
+                .Select((d, i) => (d.Key, Id: allocated[i]))
+                .Where(k => k.Key is not null)
+                .ToDictionary(k => k.Key!, k => k.Id, StringComparer.Ordinal));
+            foreach (var i in KeyedIds.ParentFirst(plan.NewChildren))
             {
-                var childId = ChildIds.Format(item.Id, suffixes[i], next[suffixes[i]]++);
-                var materialized = plan.NewChildren[i].Materialize(childId);
+                var materialized = plan.NewChildren[i].Resolve(keyMap).Materialize(allocated[i]);
                 if (materialized is not Outcome<WorkItem>.Ok { Value: var child })
                 {
                     return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<WorkItem>.Failed)materialized).Violations);
                 }
 
                 created.Add(child);
+            }
+        }
+
+        foreach (var section in plan.WrittenSections)
+        {
+            if (item.Sections.TryGetValue(section, out var text) && TextMarkers.Expand(text, k => keyMap.Of(k)) is var expanded && expanded != text)
+            {
+                item.ReplaceSection(section, expanded);
             }
         }
 
