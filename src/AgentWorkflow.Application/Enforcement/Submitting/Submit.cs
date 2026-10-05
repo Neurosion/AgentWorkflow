@@ -16,7 +16,10 @@ public sealed record StepView(string Item, string From, string To);
 // Steps = every state change the whole cascade plans, in order; with DryRun nothing was written.
 public sealed record SubmitView(
     string Item, string State, IReadOnlyList<string> Created, IReadOnlyList<string> Moved, IReadOnlyList<ViolationView> Unfired,
-    IReadOnlyList<StepView> Steps, bool DryRun, DateTimeOffset? LeaseExpires = null);
+    IReadOnlyList<StepView> Steps, bool DryRun, DateTimeOffset? LeaseExpires = null)
+{
+    public IReadOnlyList<WarningView> Warnings { get; init; } = [];
+}
 
 // Policy, output and the whole cascade (effects of effects, parent advances) are planned in memory first: every
 // reason at once, nothing written. Then: reserve ids on the item (t0 → t1), new children, updated children, effect
@@ -72,11 +75,17 @@ public sealed class Submit(
             return Outcome.Fail<SubmitView>(((Outcome<Planned>.Failed)planned).Violations);
         }
 
+        if (UnknownMarkers(plan) is { Count: > 0 } unknown)
+        {
+            return Outcome.Fail<SubmitView>(unknown);
+        }
+
         var steps = cascaded.Steps.Select(s => new StepView(s.Item.Value, s.From.Value, s.To.Value)).ToList();
+        var warnings = await TitleMatches.FindAsync(reader, def, plan.NewChildren, [.. plan.UpdatedChildren.Select(c => c.Id)], ct);
         if (dryRun)
         {
             return Outcome.Ok(new SubmitView(
-                itemId.Value, plan.Item.State.Value, [], [.. cascaded.Steps.Select(s => s.Item).Where(i => i != itemId).Select(i => i.Value)], [], steps, true));
+                itemId.Value, plan.Item.State.Value, [], [.. cascaded.Steps.Select(s => s.Item).Where(i => i != itemId).Select(i => i.Value)], [], steps, true) { Warnings = warnings });
         }
 
         var written = await WriteAsync(plan, ledger, loaded.Token, ct);
@@ -98,7 +107,10 @@ public sealed class Submit(
             ViolationView.Of([.. advanced.Skipped, .. afterFailed]),
             steps,
             false,
-            plan.Item.Lease?.Expires));
+            plan.Item.Lease?.Expires)
+        {
+            Warnings = warnings,
+        });
     }
 
     // Re-read, so the later of two racing sibling commits sees both and a double fire loses on the parent token. A
@@ -160,13 +172,13 @@ public sealed class Submit(
         }
 
         var op = operations.Next();
-        var applied = OutputApplier.Apply(def, transition, ctx, output, actor.Id, op, now);
+        var applied = OutputApplier.Apply(def, transition, ctx, output, actor.Id, op, now, hierarchy);
         if (applied is not Outcome<SubmitPlan>.Ok { Value: var plan })
         {
             return Fail(applied);
         }
 
-        var reads = new PlanReads(reader);
+        var reads = new PlanReads(reader, plan.Pending);
         var unresolved = await RelationTargets.CheckAsync(reads, plan.Links, ct);
         var refused = await LinkRules.CheckAsync(def, reads, plan.Links, ct);
         if (unresolved.Count + refused.Count > 0)
@@ -267,27 +279,47 @@ public sealed class Submit(
         var item = plan.Item;
         var token = t0;
         var created = new List<WorkItem>();
+        var keyMap = new KeyMap(new Dictionary<string, WorkItemId>());
         if (plan.NewChildren.Count > 0)
         {
             var suffixes = plan.NewChildren.Select(d => ((Outcome<ItemTypeDefinition>.Ok)workflow.Definition.TypeOf(d.Type)).Value.IdSuffix!).ToList();
-            var reserved = await ids.ReserveAsync(item.Id, suffixes.CountBy(s => s).ToDictionary(), t0, ct);
-            if (reserved is not Outcome<ChildIdBlock>.Ok { Value: var block })
+            var topLevel = suffixes.Where((_, i) => KeyedIds.IsTopLevel(plan.NewChildren[i])).CountBy(s => s).ToDictionary();
+            IReadOnlyDictionary<string, int> first = new Dictionary<string, int>();
+            if (topLevel.Count > 0)
             {
-                return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<ChildIdBlock>.Failed)reserved).Violations);
+                var reserved = await ids.ReserveAsync(item.Id, topLevel, t0, ct);
+                if (reserved is not Outcome<ChildIdBlock>.Ok { Value: var block })
+                {
+                    return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<ChildIdBlock>.Failed)reserved).Violations);
+                }
+
+                token = block.ParentToken;
+                first = block.FirstBySuffix;
             }
 
-            token = block.ParentToken;
-            var next = new Dictionary<string, int>(block.FirstBySuffix);
-            for (var i = 0; i < plan.NewChildren.Count; i++)
+            var allocated = KeyedIds.Allocate(item.Id, plan.NewChildren, suffixes, first);
+            keyMap = new KeyMap(plan.NewChildren
+                .Select((d, i) => (d.Key, Id: allocated[i]))
+                .Where(k => k.Key is not null)
+                .ToDictionary(k => k.Key!, k => k.Id, StringComparer.Ordinal));
+            foreach (var i in KeyedIds.ParentFirst(plan.NewChildren))
             {
-                var childId = ChildIds.Format(item.Id, suffixes[i], next[suffixes[i]]++);
-                var materialized = plan.NewChildren[i].Materialize(childId);
+                var materialized = plan.NewChildren[i].Resolve(keyMap).Materialize(allocated[i]);
                 if (materialized is not Outcome<WorkItem>.Ok { Value: var child })
                 {
                     return Outcome.Fail<IReadOnlyList<WorkItemId>>(((Outcome<WorkItem>.Failed)materialized).Violations);
                 }
 
                 created.Add(child);
+            }
+        }
+
+        // Unkeyed submits keep sections byte-identical (an escaped marker stays escaped).
+        foreach (var section in plan.NewChildren.Any(d => d.Key is not null) ? plan.WrittenSections : [])
+        {
+            if (item.Sections.TryGetValue(section, out var text) && TextMarkers.Expand(text, k => keyMap.Of(k)) is var expanded && expanded != text)
+            {
+                item.ReplaceSection(section, expanded);
             }
         }
 
@@ -319,6 +351,16 @@ public sealed class Submit(
     }
 
     // F-27: whitespace-only text is caught before any domain command, whatever the stage schema allows.
+    // OutputApplier checks markers only when `items` is present; an unkeyed submit must refuse them too, not throw in KeyMap.Of.
+    private static List<Violation> UnknownMarkers(SubmitPlan plan)
+    {
+        var known = plan.NewChildren.Select(d => d.Key).OfType<string>().ToHashSet(StringComparer.Ordinal);
+        return [.. plan.WrittenSections
+            .SelectMany(s => plan.Item.Sections.TryGetValue(s, out var text)
+                ? TextMarkers.KeysIn(text).Where(k => !known.Contains(k)).Select(k => new Violation(ViolationCode.SchemaInvalid, $"Marker '{{@{k}}}' names a key no entry has.", s.Value))
+                : [])];
+    }
+
     private static IEnumerable<Violation> Blanks(JsonElement node, string path) => node.ValueKind switch
     {
         JsonValueKind.String when string.IsNullOrWhiteSpace(node.GetString()) =>

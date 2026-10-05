@@ -13,6 +13,7 @@ C# stdio MCP server that enforces a YAML-defined kanban workflow over work items
 - **Card types** — stories, tasks, findings, reviews, flags, or any type you define, each with its own columns and its own parent/child rules.
 - **Fair claiming** — when an agent asks for work, it gets the right next card (already holds it, assigned to it, next in line, priority, then oldest first) and only if that card is actually ready.
 - **Checked completion** — finishing a card means passing a checklist: did it produce what was required, is a human decision needed first, does it create the right follow-on cards, does finishing it also move its parent forward.
+- **Whole plans in one go** — a role submits one list of new cards of any allowed type, gives each a local key, and links them by key (`"@key"`, or `{@key}` in text); the server creates and links them all, or refuses with the offending entry named. See [user guide](docs/user-guide.md) (`items`).
 - **Questions and flags** — an agent can pause a card and ask a human a question, or raise a concern on a card without stopping anyone else's work.
 - **Per-role toolset** — each role only sees the tools its job actually needs; nothing extra is exposed.
 - **Guardrail on file edits** — an agent can only edit files inside the card it currently holds; anything else is blocked automatically.

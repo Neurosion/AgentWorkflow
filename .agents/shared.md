@@ -36,7 +36,7 @@ Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instruc
 
 ## Escalation
 - Out of scope, upstream defect, broken build: `raise_flag(item, category, text)`, then continue other work.
-- Human judgement needed: `submit(item, {"children": {"decision": [{"title": "<question>"}]}}, "ask")`; the item waits until a human answers. Never guess.
+- Human judgement needed: `submit(item, {"items": [{"type": "decision", "title": "<question>"}]}, "ask")`; the item waits until a human answers. Never guess.
 - Categories: `scope-question` `design-gap` `goal-deviation` `not-ready` `test-gap` `build-failure` `security-concern` `tooling`.
 - Never fire `obsoleted` or `cancelled` unless told.
 - Never skip hooks (`--no-verify`) without explicit prior human approval for that exact bypass.
