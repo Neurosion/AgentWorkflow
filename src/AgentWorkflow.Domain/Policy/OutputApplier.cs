@@ -601,7 +601,7 @@ public static class OutputApplier
 
         foreach (var (kind, ids) in spec.Links)
         {
-            plan.Link($"{target}.{kind}", kind, ids, childType.Name, null);
+            plan.Link($"{target}.{kind}", kind, ids, childType.Name, key is null ? null : EntryKeys.Placeholder(key));
         }
 
         plan.Drafts.Add(new(

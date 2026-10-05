@@ -284,8 +284,8 @@ public class ItemsOutputTests
             [new Relation(RelationKind.DependsOn, EntryKeys.Placeholder("b")), new Relation(RelationKind.DependsOn, new WorkItemId("S-T9"))]);
         plan.Links.Select(l => (l.Path, l.Target, l.Source)).ShouldBe(
         [
-            ("items[0].depends-on", EntryKeys.Placeholder("b"), (WorkItemId?)null),
-            ("items[0].depends-on", new WorkItemId("S-T9"), (WorkItemId?)null),
+            ("items[0].depends-on", EntryKeys.Placeholder("b"), (WorkItemId?)EntryKeys.Placeholder("a")),
+            ("items[0].depends-on", new WorkItemId("S-T9"), (WorkItemId?)EntryKeys.Placeholder("a")),
         ]);
     }
 
