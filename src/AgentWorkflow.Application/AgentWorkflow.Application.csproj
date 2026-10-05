@@ -5,4 +5,8 @@
   </ItemGroup>
 
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentWorkflow.Tests" />
+  </ItemGroup>
+
 </Project>

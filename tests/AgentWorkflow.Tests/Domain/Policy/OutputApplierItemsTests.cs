@@ -521,6 +521,52 @@ public class ItemsOutputTests
         OutputApplier.KnownKeys(ActionOf(Def, Story, Architected)).ShouldContain("items");
         OutputApplier.KnownKeys(ActionOf(Def, Story, Backlog)).ShouldNotContain("items");
     }
+
+    private static string Chain(int count) => "{\"items\": [" + string.Join(",", Enumerable.Range(0, count).Select(i =>
+        i == 0
+            ? "{\"key\": \"k0\", \"type\": \"task\", \"title\": \"T\"}"
+            : $"{{\"key\": \"k{i}\", \"type\": \"task\", \"title\": \"T\", \"parent\": \"@k{i - 1}\"}}")) + "]}";
+
+    private static IReadOnlyList<Violation> Limited(string json, int maxDepth, int maxItems) =>
+        Failures(OutputApplier.Apply(Def, ActionOf(Def, Story, Architected), Ctx(ArchitectedStory()), StageOutput.Parse(json), ArchitectActor.Id, Op, Now, new HierarchyOptions(maxDepth, maxItems)));
+
+    [Fact]
+    public void More_entries_than_the_cap_are_refused_before_any_entry_is_read()
+    {
+        var violations = Limited(Chain(4), maxDepth: 8, maxItems: 3);
+
+        var v = violations.ShouldHaveSingleItem();
+        (v.Code, v.Target).ShouldBe((ViolationCode.SchemaInvalid, "items"));
+        v.Message.ShouldContain("at most 3");
+    }
+
+    [Fact]
+    public void Entries_at_the_cap_are_not_refused_for_length()
+    {
+        Limited(Chain(3), maxDepth: 8, maxItems: 3).ShouldNotContain(v => v.Message.Contains("at most"));
+    }
+
+    [Fact]
+    public void A_chain_deeper_than_the_cap_is_refused_once()
+    {
+        var violations = Limited(Chain(4), maxDepth: 3, maxItems: 100);
+
+        violations.Where(v => v.Message.Contains("levels")).ShouldHaveSingleItem().Message.ShouldContain("at most 3");
+    }
+
+    [Fact]
+    public void A_chain_exactly_at_the_depth_cap_is_not_refused_for_depth()
+    {
+        Limited(Chain(3), maxDepth: 3, maxItems: 100).ShouldNotContain(v => v.Message.Contains("levels"));
+    }
+
+    [Fact]
+    public void A_long_flat_list_within_the_cap_is_planned()
+    {
+        var json = "{\"items\": [" + string.Join(",", Enumerable.Range(0, 100).Select(i => $"{{\"key\": \"k{i}\", \"type\": \"task\", \"title\": \"T{i}\"}}")) + "]}";
+
+        Plan(json).NewChildren.Count.ShouldBe(100);
+    }
 }
 public class ChildDraftResolveTests
 {

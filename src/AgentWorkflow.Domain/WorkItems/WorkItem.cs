@@ -1,3 +1,4 @@
+using AgentWorkflow.Domain.Policy;
 using AgentWorkflow.Domain.Primitives;
 using static AgentWorkflow.Domain.WorkItems.WorkItemChange;
 
@@ -250,6 +251,11 @@ public sealed class WorkItem
         }
 
         var distinct = targets.Distinct().ToList();
+        if (distinct.FirstOrDefault(EntryKeys.IsPlaceholder) is { } unresolved)
+        {
+            return Outcome.Fail<IReadOnlyList<Relation>>(new Violation(ViolationCode.Rejected, $"Relation target '{unresolved}' is an unresolved key reference.", kind.Value));
+        }
+
         var replaced = distinct.Select(t => new Relation(kind, t)).ToList();
         _relations.RemoveAll(r => r.Kind == kind);
         _relations.AddRange(replaced);

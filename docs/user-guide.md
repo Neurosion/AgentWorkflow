@@ -115,7 +115,8 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:CertificateThumbprint` | `Obsidian__CertificateThumbprint` | SHA-256 hex. Unset = normal chain validation. |
 | `Obsidian:NotesFolder` | `Obsidian__NotesFolder` | Vault-relative; empty = root. |
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
-| `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
+| `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit and nesting inside one `items` list, default 8. |
+| `Hierarchy:MaxItems` | `Hierarchy__MaxItems` | Most entries in one `items` list, default 100. |
 | `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` and `check_relations` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
