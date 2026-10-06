@@ -1,6 +1,6 @@
 # User guide
 
-For the human operator: concepts, setup, editing the workflow, daily ops, troubleshooting. Agent-side loop: [agent-instructions.md](agent-instructions.md). Internals: [dev-guide.md](dev-guide.md).
+Operator reference: concepts, setup, workflow editing, operations, troubleshooting. Agent loop: [agent-instructions.md](agent-instructions.md). Internals: [dev-guide.md](dev-guide.md).
 
 ## Concepts
 
@@ -78,30 +78,30 @@ Sample (verified by starting the server): `dev` and `code-reviewer` get read too
 
 ### 1. Obsidian
 
-- Install the **Local REST API** community plugin; note the API key and port (default `https://127.0.0.1:27124/`).
-- Pick a notes folder (e.g. `Work Items`); item note = `<folder>/<id>.md`.
-- Pin the plugin's self-signed cert (recommended):
+- Install **Local REST API** community plugin; note API key and port (default `https://127.0.0.1:27124/`).
+- Pick notes folder (e.g. `Work Items`); item note = `<folder>/<id>.md`.
+- Pin cert (recommended):
 
   ```sh
   openssl s_client -connect 127.0.0.1:27124 </dev/null 2>/dev/null \
     | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2 | tr -d :
   ```
 
-- Server writes temp notes under `_agentworkflow/tmp` (`Obsidian:TempFolder`); leave it alone.
+- Server writes temp notes under `_agentworkflow/tmp`; leave it alone.
 
 ### 2. Server
 
-Pack into a local NuGet folder feed; each consuming repo then resolves an immutable, versioned copy via `dnx` — no shared build directory, no lock contention between repos running the server concurrently.
+Pack into local NuGet feed; each repo resolves immutable versioned copy via `dnx` — no shared build dir, no lock contention.
 
 ```powershell
 scripts/pack-local.ps1            # feed: $env:AW_LOCAL_FEED, else ~/.nuget-local
 ```
 
-Every run stamps a new `0.1.0-local.<timestamp>` version and builds in a private folder, so a running server never blocks the next pack. Launch the newest with `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`; reconnect the MCP server in Claude Code to pick up a new pack.
+Each run stamps new `0.1.0-local.<timestamp>` version in private folder; running server never blocks next pack. Launch newest: `dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes`. Reconnect MCP server in Claude Code to pick up new pack.
 
-Other repos on the same machine use the same feed: set `AW_LOCAL_FEED` once (or keep the `~/.nuget-local` default), run `scripts/pack-local.ps1` here after a change, and give each consuming repo's `.mcp.json` the `dnx` line above. CI does not publish to a remote feed.
+Other repos use same feed: set `AW_LOCAL_FEED` once, run `scripts/pack-local.ps1` after change, add `dnx` line to consuming repo's `.mcp.json`. CI doesn't publish remotely.
 
-Running `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` directly works for a quick check, but the running server locks that folder and blocks rebuilds; prefer the packed tool (identity comes from a per-call token, see below).
+Direct run: `dotnet <repo>/src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll` works for quick check but locks folder, blocking rebuilds. Prefer packed tool.
 
 Settings sources, later wins: `appsettings.json` next to the binary (never the working directory: a planted file there could redirect the store and leak the key), env vars (`__` = `:`), command line.
 

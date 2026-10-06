@@ -23,3 +23,7 @@ Spec: `docs/work-items/AGENTWF-US-001.md`. Docs: `README.md`, `docs/user-guide.m
 - Expected failures are `Outcome<T>`/`Violation`, not exceptions. Sole exception: MCP tool methods `OrThrow()` so the SDK infers `outputSchema` from `T`; the `Contained` filter maps it back to a violation result.
 - Commands: catalog YAML (`Commands:Path`) is the allowlist; no shell, inputs full-match regex, child env allowlisted.
 - Tests: xUnit v3, Shouldly, NSubstitute, AutoFixture; `FakeVault` for the store.
+
+## Agents
+
+- Every agent (orchestrator and subagents) runs caveman ultra in chat and reports; spawn prompts say so. Rule lives in `.agents/shared.md`.

@@ -2,6 +2,9 @@
 
 Read first. Role file adds to this, never repeats it. Tools: `docs/agent-instructions.md`. Formats and DoR/DoD: `definitions.md`.
 
+## Style
+- Chat, reports, notes: caveman ultra (strip articles/filler/conjunctions, fragments, no abbreviations or arrows). Code, commits, PRs, docs: normal prose. Security warnings and irreversible-action confirmations: normal.
+
 ## Identity
 - Pass `token: "<yours>"` on every workflow call. Never another persona's.
 - Never read or edit vault notes. Workflow tools only.

@@ -42,10 +42,6 @@ Rules:
 - `raise_flag`: no lease, no item change. Returns `{flag, item}`.
 - `ask`: files `decision` child (title = question), keeps lease. Item returns prior state on human answer. Agents cannot `answer`.
 
-## Link names
-
-- Valid names = workflow `links:` catalog. Undeclared refused + catalog listed. Also rejects: wrong source/target type, over-cardinality, forbidden cycle.
-- Write relation once on source. Other side appears under link's `inverse` in `get_work_item`. Never write both.
 
 ## Filing several items (`items`)
 
@@ -56,6 +52,11 @@ Rules:
 - Unknown key, duplicate key, cycle, or an unknown `{@key}`: refused naming the entry key, nothing written.
 - `id` without `key` revises an existing child (no keys or markers on it). Both on one entry is refused.
 - Result `warnings`: a new entry whose title matches an open same-type item (case, whitespace ignored). Still stored; check it is not a duplicate.
+
+## Link names
+
+- Valid names = workflow `links:` catalog. Undeclared refused + catalog listed. Also rejects: wrong source/target type, over-cardinality, forbidden cycle.
+- Write relation once on source. Other side appears under link's `inverse` in `get_work_item`. Never write both.
 
 ## Per role (`samples/kanban.basic.workflow.yaml`)
 
@@ -95,7 +96,15 @@ All results are JSON text; errors are `isError` with `{"violations": [{code, mes
 | `get_workflow_diagram` | `type?` | `{id, diagrams[{type, mermaid}]}` | `not-found` (type) |
 | `raise_flag` | `item`, `category`, `text` | `{flag, item}` | `schema-invalid` (blank), `not-found`, `precondition-failed` (retry) |
 | `check_file_scope` | `item`, `path` (repo-relative, `/`) | `{item, path}` | `out-of-scope`, `path-outside-root`, `no-file-scope` |
-| `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role holds no claim on the type) |
+| `assign` (human) | `item`, `assignee?` (blank = unassign) | `{item, assignee}` | `rejected` (role holds no claim on the type). An assignment lasts until the item's next transition unless the action declares `keep-assignee`. A role that claims an item pinned to another gets `Item is assigned to '<role>', not '<claimer>'. Unassign it (blank assignee) or have '<role>' claim it.` |
 | `get_role_tools` | `role?` (omit = every role) | `{roles: [{role, tools[]}]}` | none |
 
-Other codes: `store-unavailable` (store down: stop), `legacy-format` (legacy note: read-only), `internal-error` (server log), `malformed-note`, `hierarchy-cycle`, `illegal-child`, `undeclared-state`, `undeclared-type` (store data problems: flag them).
+Failures the server reports before or outside a tool's own logic. The `message` says what to do; no log reading needed:
+
+| Code | Message starts | Do |
+|---|---|---|
+| `invalid-token` | `No token supplied.`, `Token malformed:`, `Token expired at <UTC time>.`, `Token not recognised (bad signature).` / `(not valid yet).` | Obtain a fresh token and retry. `target` is `token`. |
+| `invalid-argument` | `Missing required argument 'X'. Received: a, b. Expected parameters: name (type, required\|optional), ...` or `Argument 'p' must be T, got K. Expected parameters: ...` | Fix the named argument (`target`, top-level) and retry. Nothing was run. |
+| `internal-error` | `Unexpected failure: <exception message>` (your token shown as `[token]`) | Not your input. Retry once; if it repeats, flag it. The stack trace is in the server log only. |
+
+Other codes: `store-unavailable` (store down: stop), `legacy-format` (legacy note: read-only), `malformed-note`, `hierarchy-cycle`, `illegal-child`, `undeclared-state`, `undeclared-type` (store data problems: flag them).

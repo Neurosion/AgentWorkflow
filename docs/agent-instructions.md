@@ -1,6 +1,6 @@
 # Agent instructions
 
-For an AI agent working through the AgentWorkflow MCP server. Operator setup: [user-guide.md](user-guide.md).
+AI agents via AgentWorkflow MCP server. Setup: [user-guide.md](user-guide.md).
 
 ## Copy-paste block (CLAUDE.md / system prompt)
 
@@ -26,21 +26,21 @@ For an AI agent working through the AgentWorkflow MCP server. Operator setup: [u
 
 ## The loop
 
-1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` must equal your token's role. Held item comes back first (renewal).
-2. `get_context(item, stage)` → sections the claim's `context` declares (`stage` = the item's current state, i.e. the claim state) plus an index (`name`, `chars`) of the declared parent sections. Fetch one with `get_context(item, stage, section, parent=true)` only when needed.
+1. `claim_next(role)` → `{item, type, parent, fileScope?, leaseExpires}`. `role` = token role. Held item renews first.
+2. `get_context(item, stage)` → claim context sections (`stage` = item state) + parent index. Fetch one section only when needed: `get_context(item, stage, section, parent=true)`.
 3. Optional: `workflow_state(item_id)` → `moves[]` with `permitted`, `blockers`, `requires {schema, fields, when, keys}`.
-4. Do the work. Code edits: only paths matching `fileScope` globs (repo-relative, case-sensitive).
-5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released unless the action keeps it (`ask` does). `steps` = every state change the submit cascades into. `dry_run: true` returns them and writes nothing. `unfired` lists advances that failed to write after the commit (informational).
-6. Repeat. `no-ready-task` = nothing claimable for this role now.
+4. Do work. Code: only `fileScope` paths (repo-relative, case-sensitive).
+5. `submit(item, output, trigger?, dry_run?)` → `{item, state, created[], moved[], unfired[], steps[], dryRun}`. Lease released unless action keeps it (`ask` does). `dry_run: true` returns state changes, writes nothing. `unfired` = cascades that failed post-commit.
+6. Repeat. `no-ready-task` = nothing claimable now.
 
 Rules:
-- Submitting from a claim state requires your lease. Your expired lease still works until someone else claims. Human-only moves need none.
-- A claim that moves the item to another state is lazily taken back after its lease expires, by `claim_next`/`list_ready_work` sweeps; a claim that stays in place is not. Renew before `leaseExpires`.
-- Output keys outside `requires.keys` are rejected; blank strings are rejected.
-- Trigger omitted: server picks the one whose `when` matches, else the one forward move. Claims, `ask`, `answer` and abandon moves (`obsoleted`, `cancelled`) are never inferred: name them.
-- Review `note`: optional non-blank string on review actions; non-blocking findings on a `clean` pass go there. `findings` is for blockers.
-- `raise_flag` needs no lease and never changes the item; returns `{flag, item}`.
-- `ask` files a `decision` child whose `title` is your question and keeps your lease; the item returns to its prior state when a human answers. Agents may not `answer`.
+- Claim state submit = lease required. Expired lease works until someone else claims. Human moves: no lease.
+- Moving claim: lazily taken back after lease expires. Staying claim: not. Renew before `leaseExpires`.
+- Output keys outside `requires.keys` rejected. Blank strings rejected.
+- Trigger omitted: server picks matching `when`, else forward move. Claims, `ask`, `answer`, abandon moves (`obsoleted`, `cancelled`): always name.
+- Review `note`: optional non-blank; non-blocking findings on `clean` go here. `findings` = blockers.
+- `raise_flag`: no lease, no item change. Returns `{flag, item}`.
+- `ask`: files `decision` child (title = question), keeps lease. Item returns prior state on human answer. Agents cannot `answer`.
 
 
 ## Filing several items (`items`)
@@ -55,8 +55,8 @@ Rules:
 
 ## Link names
 
-- Valid link names (`relations` keys, child `depends-on`) are the workflow's `links:` catalog; an undeclared name is refused with the declared names listed. Other refusals: wrong source/target type, over-cardinality or forbidden cycle (`rejected`, nothing stored).
-- Write a relation once, on its source. The other side appears under the link's `inverse` name in `get_work_item`; never write both directions.
+- Valid names = workflow `links:` catalog. Undeclared refused + catalog listed. Also rejects: wrong source/target type, over-cardinality, forbidden cycle.
+- Write relation once on source. Other side appears under link's `inverse` in `get_work_item`. Never write both.
 
 ## Per role (`samples/kanban.basic.workflow.yaml`)
 

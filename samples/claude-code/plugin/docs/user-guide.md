@@ -9,7 +9,7 @@ Operator reference: concepts, setup, workflow editing, operations, troubleshooti
 | Item type | `types.<name>` in the YAML: `initial`, `states`, `derived`. Code names no type; everything is data. |
 | State | `types.<t>.states.<s>`. Keys: `actions`, `kind` (`normal` default, or `terminal`), `satisfies-dependencies`, `satisfies-siblings`, `context`, `output`. |
 | State class | Selector over a type's states: `terminal`, `non-terminal`, `satisfies-dependencies`, `satisfies-siblings`. Resolved per type, so one rule spans types. |
-| Action | `states.<s>.actions.<trigger>`: `roles`, `to`, optional `when` (one output field = value), `guards`, `effects`, `output`, `before`/`after` (configured commands), `keep-lease`, `lease`, `context`. The key is the trigger a submit names. |
+| Action | `states.<s>.actions.<trigger>`: `roles`, `to`, optional `when` (one output field = value), `guards`, `effects`, `output`, `before`/`after` (configured commands), `keep-lease`, `keep-assignee`, `lease`, `context`. The key is the trigger a submit names. |
 | Action template | Top-level `actions:`. A state action of the same name (or `uses: <template>`) inherits its keys; any key it sets replaces the template's value whole. A bare name (`obsoleted:`) is the template as is. |
 | `all` | Pseudo-state `states.all.actions`: added to every non-terminal state of the type. Not a real state; do not redeclare an action it already gives. |
 | Role | Any name in `roles:`. Built in: `system` (rollup advances, effect-driven moves; never a session). `role-sets` name groups; built in: `everyone` (every declared role), `claimers` (every role holding a claim). |
@@ -31,7 +31,7 @@ Operator reference: concepts, setup, workflow editing, operations, troubleshooti
 | Finding | `finding-type` child from a `child-items` review. Must reach terminal before parent gates pass (reviewed sample). |
 | Flag | `flag-type` child, raised by any role without an `answer` action, on any item, any state, no lease. No claim: not claimable. Humans resolve it via `submit`. |
 | Ask / answer | `ask` and `answer` are reserved trigger names: no effects, never inferred by `submit` (name them), cannot be advance triggers. An agent `ask`s by submitting `items: [{type: decision, title: <question>}]`: a decision child is filed, the item parks. A human `answer`s the decision (agents may not); the advance `{child: decision, states: {class: terminal}, parent: X, trigger: resume}` fires `resume` on the parent, which returns to `origin` and keeps the lease. Question = the decision's `title`. |
-| Assignment | `assign` (roles with an `answer` action) sets `assignee` to a role holding a claim on the type; that role claims it first, other roles skip it. |
+| Assignment | `assign` (roles with an `answer` action) sets `assignee` to a role holding a claim on the type; that role claims it first, other roles skip it. The pin lasts until the item's next recorded transition, which clears it; an action with `keep-assignee: true` (kanban `ask`, `resume`) keeps it. Another role's claim is refused with `Item is assigned to '<role>', not '<claimer>'. Unassign it (blank assignee) or have '<role>' claim it.` |
 | File scope | Types with `file-scope: true` carry globs (`scope`) set by the action that created them. The PreToolUse hook blocks edits outside the actor's one live file-scoped lease. |
 | Link type | `links:` entry the workflow declares: the relation names a submit may write. Fields in [Link types](#link-types). Code names none; unknown names are refused. |
 | Reconcile | Read-time integrity report per item: `blocking` (item can't be claimed/submitted) and `warnings` (e.g. `unfired-rollup`, `legacy-format`). |
@@ -115,7 +115,8 @@ Settings sources, later wins: `appsettings.json` next to the binary (never the w
 | `Obsidian:CertificateThumbprint` | `Obsidian__CertificateThumbprint` | SHA-256 hex. Unset = normal chain validation. |
 | `Obsidian:NotesFolder` | `Obsidian__NotesFolder` | Vault-relative; empty = root. |
 | `Obsidian:Timeout` | `Obsidian__Timeout` | Per request, default 10s. |
-| `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit, default 8. |
+| `Hierarchy:MaxDepth` | `Hierarchy__MaxDepth` | Ancestor walk limit and nesting inside one `items` list, default 8. |
+| `Hierarchy:MaxItems` | `Hierarchy__MaxItems` | Most entries in one `items` list, default 100. |
 | `Reporting:MaxItems` | `Reporting__MaxItems` | Store-wide `workflow_summary` and `check_relations` scan cap, default 1000. |
 | `ObsidianReading:QueryableSections` | `ObsidianReading__QueryableSections__0` | Sections `query_work_items` may regex; default none. |
 | `ObsidianReading:RelationKinds` | `ObsidianReading__RelationKinds__0` | Custom relation kinds the workflow declares; default none. No longer auto-derived from the definition (identity, and so which definition, resolves per call now — declare them explicitly). |
@@ -200,8 +201,9 @@ actions:                       # templates: a state's action of the same name in
     roles: claimers            # built-in set: every role that holds a claim
     to: awaiting-decision
     keep-lease: true
+    keep-assignee: true
     output: {children: [decision]}
-  resume: {roles: system, to: origin, keep-lease: true}   # origin = the state before the ask
+  resume: {roles: system, to: origin, keep-lease: true, keep-assignee: true}   # origin = the state before the ask
   obsoleted: {roles: everyone, to: obsolete}              # everyone = every declared role
 
 types:
@@ -389,7 +391,7 @@ Submit `output` top-level keys allowed for an action (`workflow_state` shows the
 
 - `output.sections` keys: string → replaces that note section.
 - `activities`: `[{kind, outcome, note?}]`, `kind` in `output.activities`.
-- `relations`: `{<kind>: [ids]}`, kind in `output.relations`. Every target (here and in a child's `depends-on`) must be the id of an item that already exists: an unresolved one is refused with `not-found` at its output path and nothing is written. A child created in the same submit has no id yet, so it cannot be a target.
+- `relations`: `{<kind>: [ids]}`, kind in `output.relations`. Every target (here and in a child's `depends-on`) must be the id of an item that already exists: an unresolved one is refused with `not-found` at its output path and nothing is written. In `children` a same-submit child cannot be a target (no id yet); in `items` use `"@key"`.
 - `children`: `{<type>: [{id?, title, scope?, depends-on?, sections?}]}`, type in `output.children`. `id` of an existing child this action created (still in initial state) updates it; otherwise new (needs `title`). `scope` only for `file-scope` types.
 - `items`: `[{key?, type, id?, parent?, title, scope?, sections?, <link>?: ["@key" | id]}]`, `type` in `output.children`; one list for new and revised entries, alongside or instead of `children` (which is the same entries without a key).
   - `key`: `[A-Za-z][A-Za-z0-9_-]{0,63}`, unique within the submit, never stored; a keyed entry without `id` creates. `id` without `key` revises, same rules as `children`; both on one entry is refused. A revised entry cannot use keys, markers or `parent`.
@@ -597,7 +599,7 @@ Check after editing: restart a server (load errors print with YAML paths) and ca
 - **Restart after upgrading**: a running server keeps the workflow it loaded; the cancel/obsolete rules above apply to a deployment only after its workflow YAML is updated and the server restarted.
 - **Design-review bounce (reviewed and commands samples)**: `changes-requested` on a story in `design-review` also obsoletes its open tasks, code-reviews and security-reviews (the architect resubmits a fresh set). Consequences: work in progress on those tasks is lost and their leases dropped; an architect cannot revise a swept child by id (a resubmit without ids creates the new set).
 - **Leases**: a submit from a claim state needs the caller's lease, unless no role on the action holds a claim. So `human` moves (flag `resolved`, decision `answer`, story `cancelled`) need no lease. A claim takes the lease itself; a claim into another state needs a system expiry action (see Concepts).
-- **Direct work**: `assign(item, role)`; blank assignee unassigns. State and lease unchanged.
+- **Direct work**: `assign(item, role)`; blank assignee unassigns. State and lease unchanged. The assignment is cleared at the next transition unless that action declares `keep-assignee: true` (like `keep-lease`). A claim that stays in its state is no transition, so the pin survives it.
 - **Stale lease**: wait for expiry; the next `claim_next` (or `list_ready_work`) sweeps it back where the workflow has an expiry action, otherwise the next claim takes it.
 
 ## Troubleshooting
