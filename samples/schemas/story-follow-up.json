@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "follow-up-task: architect adds one or more tasks to a story already in progress",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/itemTask" },
+      "description": "Tasks to add to the story."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "itemTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title"],
+      "properties": {
+        "type": { "const": "task", "description": "Item type: task." },
+        "key": {
+          "$ref": "#/$defs/text",
+          "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit."
+        },
+        "title": { "$ref": "#/$defs/text", "description": "One-line title of the item." },
+        "scope": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/text" },
+          "description": "Repo paths (globs) the task may edit."
+        },
+        "depends-on": {
+          "$ref": "#/$defs/ids",
+          "description": "Items this one waits on: <submitting item id>.<key> of an entry in this submit, or an existing id."
+        },
+        "description": { "$ref": "#/$defs/text", "description": "What the item is about, as markdown." }
+      }
+    }
+  }
+}

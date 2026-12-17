@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "build submit: the builder's finished work on the story branch",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["commit", "summary"],
+  "properties": {
+    "commit": { "type": "string", "pattern": "^[0-9a-f]{7,40}$", "description": "Sha of the last commit on the story branch." },
+    "summary": { "type": "string", "pattern": "\\S", "maxLength": 2000, "description": "What changed and how each acceptance criterion is met, one line per criterion id." }
+  }
+}

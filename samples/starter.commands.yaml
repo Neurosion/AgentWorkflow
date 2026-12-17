@@ -1,0 +1,181 @@
+# Starter command catalog: `aw setup` writes it beside a preset workflow as commands.yaml and points Commands__Path at it.
+# It is the allowlist of what a workflow step may execute. The checks (lint, build, run-tests) are for .NET: edit them for another stack.
+# The git commands need Worktree__RepoRoot (`aw setup --repo-root`).
+# run-tests runs on VSTest and Microsoft.Testing.Platform. It passes no --nologo, which Microsoft.Testing.Platform hands to each test app.
+# A run that selected no test fails (expect-output), as does a test project that lost test discovery (reject-output, xunit only).
+commands:
+  lint:
+    read-only: true
+    executable:
+      name: dotnet
+      args: [format, --verify-no-changes]
+    working-directory: "{worktree}"
+    hint: 'Lint check (dotnet format --verify-no-changes) failed in {worktree}: run dotnet format, commit the result, submit again.'
+    report-lines: '(?m)^.*: error [A-Z0-9]+:.*$'
+    timeout: 5m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
+
+  build:
+    read-only: true
+    executable:
+      name: dotnet
+      args: [build, --nologo, -warnaserror]
+    working-directory: "{worktree}"
+    hint: 'Build check (dotnet build -warnaserror) failed in {worktree}: fix the errors, commit, submit again.'
+    report-lines: '(?m)^.*: error [A-Z0-9]+:.*$'
+    timeout: 10m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
+
+  run-tests:
+    read-only: true
+    executable:
+      name: dotnet
+      args:
+        - test
+        - {if: filter, args: [--filter, "{filter}", "-p:VSTestCLIRunSettings=xUnit.DiagnosticMessages=true", "-p:VSTestLogger=console%3Bverbosity=normal"]}
+        - {unless: filter, args: ["-p:VSTestCLIRunSettings=RunConfiguration.TreatNoTestsAsError=true"]}
+    working-directory: "{worktree}"
+    inputs:
+      filter: {pattern: "[A-Za-z0-9_.=&|!~()]{1,200}", required: false}
+    hint: 'Test check (dotnet test) failed in {worktree}: fix the failing or missing tests, commit, submit again.'
+    report-lines: '(?im)^\s*failed\s+\S.*$'
+    timeout: 45m
+    max-output: 8388608
+    expect-output: '(?i)\btotal(?: tests)?:\s*[1-9]'
+    reject-output:
+      pattern: '(?m)Discovered:\s+\S+ \(0 test cases[^\r\n]*|\S+\.dll \([^)]*\) Zero tests ran'
+      message: 'tests were not found: a test project lost test discovery.'
+    env:
+      - PATH
+      - PATHEXT
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - TEMP
+      - TMP
+      - SystemRoot
+      - ProgramFiles
+      - ProgramFiles(x86)
+      - ProgramData
+      - DOTNET_ROOT
+      - DOTNET_NOLOGO: "1"
+      - MSBUILDDISABLENODEREUSE: "1"
+      - DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      - UseSharedCompilation: "false"
+      - TESTINGPLATFORM_EXITCODE_IGNORE: "8"
+      - DOTNET_CLI_UI_LANGUAGE: "en"
+
+  # Committed files the task branch changed against `base`, one per line (merge-base diff, so later changes on `base` are not counted). `--no-renames` lists both the old and the new path of a move, so moving an out-of-scope file into scope still names the old path.
+  # Capture it with `as: changed` and hand it to the built-in scope-offenders.
+  changed-files:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", -c, core.quotepath=off, diff, --name-only, --no-renames, "refs/heads/{base}...HEAD", --]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # Exit 0 with no output only when the worktree has no uncommitted, staged or untracked file (ignored files do not count). The checks and the merge
+  # act on different things otherwise: the checks see the working tree, the merge takes committed history. Each match is one dirty path.
+  worktree-clean:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", -c, core.quotepath=off, status, --porcelain, --untracked-files=all]
+    reject-output:
+      pattern: '(?m)^.+$'
+      message: 'the worktree has uncommitted or untracked files, so the checked tree is not what merges: commit or remove them.'
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # Run in this order: open-worktree (new branch cut from refs/heads/<base>), prune-worktrees, attach-worktree (a branch that already exists: reopen
+  # after a review bounce, a failed open that left only the branch, or a worktree directory deleted by hand). open and attach skip themselves, so exactly
+  # one of them runs, or neither if the worktree is open.
+  open-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, -b, "{branch}", "{worktree}", "refs/heads/{base}"]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    unless:
+      succeeds: branch-exists
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Exit 0 when the task branch exists, loose or packed. Skip probe of open-worktree.
+  branch-exists:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{repo}", rev-parse, --verify, --quiet, "refs/heads/{branch}"]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Drops the registration of a worktree whose directory was deleted by hand; git refuses to attach it again until then.
+  prune-worktrees:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, prune]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  attach-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, "{worktree}", "{branch}"]
+    unless:
+      exists: "{worktree}/.git"
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  remove-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, remove, "{worktree}"]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # -d, never -D: git refuses an unmerged branch, so unlanded work is never lost.
+  delete-branch:
+    executable:
+      name: git
+      args: [-C, "{repo}", branch, -d, "{ref}"]
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  merge-branch:
+    executable:
+      name: git
+      args:
+        - -C
+        - "{repo}"
+        - merge
+        - --no-ff
+        - {if: message, args: [-m, "{message}"]}
+        - {unless: message, args: [--no-edit]}
+        - "{ref}"
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      message: {pattern: "(?!-)[A-Za-z0-9._:,()/-]{1,120}", required: false}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"

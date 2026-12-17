@@ -1,0 +1,360 @@
+# Command catalog: the allowlist of what a workflow `before:` or `after:` step may execute. Point Commands__Path at this file.
+# - executable: a bare name (no arguments) or {name, args}. Never a shell. Arguments are an ordered list;
+#   {if: input} / {unless: input} / {if: {input, equals}} include a group of arguments conditionally.
+# - inputs: what the workflow supplies via `with:`. A bare pattern is required; {pattern, required: false, default}
+#   makes it optional. A value must match its pattern in full and may not start with '-'.
+# - env: the only variables the child sees. NAME = pass through; NAME: value = literal; NAME: {from: VAR} = remap.
+#   The dotnet commands (lint, build, run-tests, run-story-tests) must pass ProgramFiles, ProgramFiles(x86) and ProgramData on Windows: NuGet
+#   restore builds its machine-wide config and fallback paths from them and fails with "Value cannot be null (Parameter 'path1')" without.
+# - read-only: true marks a command that changes nothing outside its own process (a check, a build, a rev-parse). Default false: assumed to have
+#   side effects (merge, commit, push, worktree, branch, pack, pr). A dry run (submit dryRun, claim candidate previews) runs only read-only
+#   commands in `before` and `do` and reports each skipped one by name, so only read-only commands can veto there. A guard (`if`, any
+#   position) naming a command without read-only: true fails the definition load (`if-side-effects`).
+# - unless: {exists: path}: skip the command when the path exists (makes it idempotent).
+# - expect-output: <regex>: a command that exits 0 still fails unless the pattern is found in its stdout.
+# - The test commands run on both .NET test platforms (VSTest and Microsoft.Testing.Platform). They pass no --nologo, which Microsoft.Testing.Platform
+#   hands to each test app and xunit rejects. TESTINGPLATFORM_EXITCODE_IGNORE 8 lets a project with no selected test pass; expect-output then fails a
+#   run that selected no test at all. max-output is raised: a large solution writes more than the 64 KiB default.
+# - An unfiltered test run sets TreatNoTestsAsError: VSTest exits 0 for a project whose test discovery died (for example out of memory), and
+#   another project's total satisfies expect-output. So a VSTest test project holding no test fails the run. A filtered run cannot set it, since
+#   a project with no selected test must pass: there the xunit diagnostics (xUnit.DiagnosticMessages) print `Discovered: <project> (<n> test cases`
+#   with n counted before the filter, and reject-output fails the run when n is 0 or a Microsoft.Testing.Platform test app reports `Zero tests ran`.
+#   Sample limits: only the xunit VSTest adapter is detected, and a filtered run containing a legitimately empty xunit project fails too.
+# - reject-output: {pattern, message}: a command fails when the pattern is found in its stdout, whatever the exit code; checked before the exit code.
+commands:
+  lint:
+    read-only: true
+    executable:
+      name: dotnet
+      args: [format, --verify-no-changes]
+    working-directory: "{worktree}"
+    hint: 'Lint check (dotnet format --verify-no-changes) failed in {worktree}: run dotnet format, commit the result, submit again.'
+    report-lines: '(?m)^.*: error [A-Z0-9]+:.*$'
+    timeout: 5m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
+
+  build:
+    read-only: true
+    executable:
+      name: dotnet
+      args: [build, --nologo, -warnaserror]
+    working-directory: "{worktree}"
+    hint: 'Build check (dotnet build -warnaserror) failed in {worktree}: fix the errors, commit, submit again.'
+    report-lines: '(?m)^.*: error [A-Z0-9]+:.*$'
+    timeout: 10m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
+
+  run-tests:
+    read-only: true
+    executable:
+      name: dotnet
+      args:
+        - test
+        - {if: filter, args: [--filter, "{filter}", "-p:VSTestCLIRunSettings=xUnit.DiagnosticMessages=true", "-p:VSTestLogger=console%3Bverbosity=normal"]}
+        - {unless: filter, args: ["-p:VSTestCLIRunSettings=RunConfiguration.TreatNoTestsAsError=true"]}
+    working-directory: "{worktree}"
+    inputs:
+      filter: {pattern: "[A-Za-z0-9_.=&|!~()]{1,200}", required: false}
+    hint: 'Test check (dotnet test) failed in {worktree}: fix the failing or missing tests, commit, submit again.'
+    report-lines: '(?im)^\s*failed\s+\S.*$'
+    timeout: 45m
+    max-output: 8388608
+    expect-output: '(?i)\btotal(?: tests)?:\s*[1-9]'
+    reject-output:
+      pattern: '(?m)Discovered:\s+\S+ \(0 test cases[^\r\n]*|\S+\.dll \([^)]*\) Zero tests ran'
+      message: 'tests were not found: a test project lost test discovery.'
+    env:
+      - PATH
+      - PATHEXT
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - TEMP
+      - TMP
+      - SystemRoot
+      - ProgramFiles
+      - ProgramFiles(x86)
+      - ProgramData
+      - DOTNET_ROOT
+      - DOTNET_NOLOGO: "1"
+      - MSBUILDDISABLENODEREUSE: "1"
+      - DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      - UseSharedCompilation: "false"
+      - TESTINGPLATFORM_EXITCODE_IGNORE: "8"
+      - DOTNET_CLI_UI_LANGUAGE: "en"
+
+  # run-tests for a child item that shares its parent's worktree (agentworkflow-build.workflow.yaml slices).
+  # ProgramFiles: without it NuGet restore fails with "Value cannot be null. (Parameter 'path1')".
+  run-story-tests:
+    read-only: true
+    executable: {name: dotnet, args: [test, "-p:VSTestCLIRunSettings=RunConfiguration.TreatNoTestsAsError=true"]}
+    working-directory: "{item.parent.worktree}"
+    timeout: 15m
+    max-output: 8388608
+    expect-output: '(?i)\btotal:\s*[1-9]'
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, DOTNET_NOLOGO: "1", MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false", TESTINGPLATFORM_EXITCODE_IGNORE: "8", DOTNET_CLI_UI_LANGUAGE: "en"]
+
+  # Exit 0 with no output only when the worktree has no uncommitted, staged or untracked file (ignored files do not count). The checks and the merge
+  # act on different things otherwise: the checks see the working tree, the merge takes committed history. Each match is one dirty path.
+  worktree-clean:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", -c, core.quotepath=off, status, --porcelain, --untracked-files=all]
+    reject-output:
+      pattern: '(?m)^.+$'
+      message: 'the worktree has uncommitted or untracked files, so the checked tree is not what merges: commit or remove them.'
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # Run in this order: open-worktree (new branch cut from refs/heads/<base>), prune-worktrees, attach-worktree (a branch that already exists: reopen
+  # after a review bounce, a failed open that left only the branch, or a worktree directory deleted by hand). open and attach skip themselves, so exactly
+  # one of them runs, or neither if the worktree is open.
+  open-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, -b, "{branch}", "{worktree}", "refs/heads/{base}"]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    unless:
+      succeeds: branch-exists
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Exit 0 when the task branch exists, loose or packed. Skip probe of open-worktree.
+  branch-exists:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{repo}", rev-parse, --verify, --quiet, "refs/heads/{branch}"]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Drops the registration of a worktree whose directory was deleted by hand; git refuses to attach it again until then.
+  prune-worktrees:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, prune]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  attach-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, "{worktree}", "{branch}"]
+    unless:
+      exists: "{worktree}/.git"
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Opens a worktree on a branch that exists (the landing branch of a story). Skips itself when the worktree is open. A missing ref fails naming it.
+  attach-branch:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, add, "{worktree}", "{ref}"]
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    unless:
+      exists: "{worktree}/.git"
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # Landing checks, in this order: merge-clean (does main merge into the worktree without a conflict; exit 1 names the conflicted files; writes objects only,
+  # the tree and refs stay), merge-base-in (merges main into the worktree), lint, build, run-tests on that merged tree, base-contained and tree-matches (the
+  # checked tree is the ref that merges), then merge-branch. A merge-base-in that fails midway leaves a merge in progress: worktree-clean refuses the next
+  # attempt until `git merge --abort` is run in the worktree.
+  merge-clean:
+    executable:
+      name: git
+      args: [-C, "{worktree}", merge-tree, --write-tree, --name-only, HEAD, "refs/heads/{base}"]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    hint: 'Landing refused: main does not merge into the branch without conflicts. Merge main into the branch in {worktree}, resolve the conflicted files, commit.'
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  merge-base-in:
+    executable:
+      name: git
+      args: [-C, "{worktree}", merge, --no-edit, "refs/heads/{base}"]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # Exit 0 when the base branch is an ancestor of the ref: the checks ran on a tree that holds the base.
+  base-contained:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", merge-base, --is-ancestor, "refs/heads/{base}", "refs/heads/{ref}"]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    hint: 'Landing refused: {base} is not merged into {ref}.'
+    env: [PATH, HOME, USERPROFILE, APPDATA, SystemRoot]
+
+  # Exit 0 when the checked HEAD holds the same tree as the ref that merge-branch merges.
+  tree-matches:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", diff, --quiet, HEAD, "refs/heads/{ref}", --]
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    hint: 'Landing refused: the checked worktree differs from {ref}, so the checks did not run on what merges.'
+    env: [PATH, HOME, USERPROFILE, APPDATA, SystemRoot]
+
+  remove-worktree:
+    executable:
+      name: git
+      args: [-C, "{repo}", worktree, remove, "{worktree}"]
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot]
+
+  # -d, never -D: git refuses an unmerged branch, so unlanded work is never lost.
+  delete-branch:
+    executable:
+      name: git
+      args: [-C, "{repo}", branch, -d, "{ref}"]
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  merge-branch:
+    executable:
+      name: git
+      args:
+        - -C
+        - "{repo}"
+        - merge
+        - --no-ff
+        - {if: message, args: [-m, "{message}"]}
+        - {unless: message, args: [--no-edit]}
+        - "{ref}"
+    inputs:
+      ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      message: {pattern: "(?!-)[A-Za-z0-9._:,()/-]{1,120}", required: false}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # This repo's own build workflow runs it after a story lands: packs the merged checkout in {repo} into the local feed.
+  pack-local:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/pack-local.ps1"]
+    working-directory: "{repo}"
+    timeout: 5m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, AW_LOCAL_FEED, DOTNET_NOLOGO: "1", MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
+
+  # Removes the clean review checkouts agents/worktrees/rv-<id> and rv-<id>.*; a dirty one is kept and named on stderr (exit 1).
+  remove-review-checkouts:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/remove-review-checkouts.ps1", -Repo, "{repo}", -Id, "{item.id}"]
+    working-directory: "{repo}"
+    timeout: 2m
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData]
+
+  # Removes the merged task worktrees and branches of a story (agents/worktrees/<story id>.*).
+  clean-task-worktrees:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/clean-merged-worktrees.ps1", -Id, "{item.id}.", -Apply]
+    working-directory: "{repo}"
+    timeout: 2m
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData]
+
+  # Committed files the task branch changed against `base`, one per line (merge-base diff, so later changes on `base` are not counted). `--no-renames` lists both the old and the new path of a move, so moving an out-of-scope file into scope still names the old path.
+  # Capture it with `as: changed` and hand it to the built-in scope-offenders.
+  changed-files:
+    read-only: true
+    executable:
+      name: git
+      args: [-C, "{worktree}", -c, core.quotepath=off, diff, --name-only, --no-renames, "refs/heads/{base}...HEAD", --]
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GIT_TERMINAL_PROMPT: "0"
+
+  push:
+    executable:
+      name: git
+      args: [-C, "{repo}", push, "{remote}", HEAD]
+    inputs:
+      remote: {pattern: "(?!-)[A-Za-z0-9][A-Za-z0-9_.-]*", default: origin}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - SSH_AUTH_SOCK
+      - GIT_TERMINAL_PROMPT: "0"
+
+  push-branch:
+    executable:
+      name: git
+      args: [-C, "{repo}", push, --set-upstream, "{remote}", "{branch}"]
+    inputs:
+      remote: {pattern: "(?!-)[A-Za-z0-9][A-Za-z0-9_.-]*", default: origin}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - SSH_AUTH_SOCK
+      - GIT_TERMINAL_PROMPT: "0"
+
+  open-pr:
+    executable:
+      name: gh
+      args:
+        - pr
+        - create
+        - --head
+        - "{head}"
+        - --title
+        - "{title}"
+        - --body
+        - "{item.id}"
+        - {if: {input: draft, equals: "yes"}, args: [--draft]}
+    working-directory: "{repo}"
+    inputs:
+      head: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      title: "(?!-)[A-Za-z0-9._:,()/-]{1,120}"
+      draft: {pattern: "yes|no", default: "no"}
+    env:
+      - PATH
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - SystemRoot
+      - GH_TOKEN: {from: AW_GH_TOKEN}

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "default story create: the raw ask",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "brief"],
+  "properties": {
+    "title": { "$ref": "#/$defs/line", "description": "One-line title of the story." },
+    "brief": { "$ref": "#/$defs/brief", "description": "The ask in the requester's words: what they want and why. At most about 150 words." }
+  },
+  "$defs": {
+    "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+    "brief": { "type": "string", "pattern": "\\S", "maxLength": 1100 }
+  }
+}

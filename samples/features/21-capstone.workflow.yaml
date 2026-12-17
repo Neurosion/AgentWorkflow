@@ -1,0 +1,50 @@
+# Feature: capstone. A story split into tasks, each task reviewed with a bounce cap and checked by commands.
+# Needs the catalog (Commands:Path = samples/commands.yaml) and Worktree:RepoRoot.
+# Uses only earlier rungs: roles, leases, templates, shared, children + child-settled, iterations, escalation, before/after.
+id: Capstone
+
+roles: [architect, dev, reviewer, human]
+
+cascade: {max-steps: 50}
+
+actions:
+  claim: {lease: true}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: architect, to: planning}
+      planning:
+        actions:
+          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}}
+      in-progress:
+        actions:
+          # The system closes the story once every task is done.
+          tasks-completed:
+            roles: system
+            on: child-settled
+            to: done
+            if: {children: {type: task, all-in: {class: satisfies-dependencies}, min: 1}}
+      done: {satisfies-dependencies: true}
+  task:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, if: {parent-in: in-progress}, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests]}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {uses: leave, roles: reviewer, to: done, after: [remove-worktree]}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}}
+          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}}
+      needs-human:
+        actions:
+          accepted: {roles: human, to: done, after: [remove-worktree]}
+          reopened: {roles: human, to: backlog}
+      done: {satisfies-dependencies: true}

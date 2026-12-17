@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tool-result tokens over time</title>
+<style>
+.viz-root{color-scheme:light;--surface-1:#fcfcfb;--text-primary:#0b0b0b;--text-secondary:#52514e;--text-muted:#76756f;--grid:#e6e5e1;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#e87ba4}
+@media (prefers-color-scheme:dark){:root:where(:not([data-theme="light"])) .viz-root{color-scheme:dark;--surface-1:#1a1a19;--text-primary:#f0efec;--text-secondary:#c3c2b7;--text-muted:#9a998f;--grid:#2e2e2c;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181}}
+body{margin:0;background:var(--surface-1,#fcfcfb)}
+.viz-root{background:var(--surface-1);color:var(--text-primary);font:14px/1.45 system-ui,sans-serif;padding:24px;max-width:1000px;margin:auto}
+h1{font-size:18px;margin:0 0 4px}h2{font-size:14px;margin:28px 0 2px}
+.sub{color:var(--text-secondary);margin:0 0 12px}
+.row{display:flex;gap:16px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.legend{display:flex;gap:14px;flex-wrap:wrap;color:var(--text-secondary)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+button{font:inherit;color:var(--text-primary);background:none;border:1px solid var(--grid);padding:3px 12px;cursor:pointer}
+button:first-of-type{border-radius:6px 0 0 6px}button:last-of-type{border-radius:0 6px 6px 0}
+button[aria-pressed=true]{background:var(--grid)}
+svg{width:100%;height:auto;display:block;overflow:visible}
+svg text{fill:var(--text-muted);font-size:11px}
+.tip{position:fixed;pointer-events:none;background:var(--surface-1);border:1px solid var(--grid);border-radius:6px;padding:8px 10px;font-size:12px;box-shadow:0 2px 8px #0003;display:none;z-index:9}
+.tip b{display:block;margin-bottom:4px}.tip span{display:flex;justify-content:space-between;gap:16px}
+details{margin-top:24px;color:var(--text-secondary)}summary{cursor:pointer}
+table{border-collapse:collapse;margin-top:8px;font-size:12px}td,th{padding:3px 10px;border-bottom:1px solid var(--grid);text-align:right}th:first-child,td:first-child{text-align:left}
+code{background:var(--grid);padding:1px 5px;border-radius:4px}
+</style></head>
+<body><div class="viz-root">
+<h1>Tool-result tokens over time</h1>
+<p class="sub">ArchitectureDSL transcripts. Tokens are chars&nbsp;/&nbsp;4 of tool results (what lands in context), not billed tokens.</p>
+<div class="row"><span>Bucket:</span><span><button id="bDay" aria-pressed="true">Day</button><button id="bWeek" aria-pressed="false">Week</button></span></div>
+<div class="legend" id="legend"></div>
+<h2>Tokens per bucket, by tool category</h2>
+<p class="sub">Stacked. Dashed line = first day workflow MCP tools appear.</p>
+<svg id="c1" viewBox="0 0 960 300"></svg>
+<h2>Workflow share of all tool-result tokens</h2>
+<svg id="c2" viewBox="0 0 960 160"></svg>
+<h2>Average <code>get_context</code> result size (tokens per call)</h2>
+<svg id="c3" viewBox="0 0 960 160"></svg>
+<details open><summary>How buckets and categories are defined</summary>
+<ul>
+<li><b>Day</b>: UTC date of the tool <i>result</i> message timestamp. <b>Week</b>: UTC week starting Monday, labelled by its Monday. Buckets with no transcripts are shown as empty gaps (not zero) and break the lines. The last day is partial (UTC rolls over before local midnight).</li>
+<li><b>Workflow</b>: any <code>mcp__workflow__*</code> / <code>mcp__agentworkflow__*</code> tool.</li>
+<li><b>Obsidian</b>: any <code>mcp__obsidian__*</code> tool (work-item note reads, <code>Agents/*</code> role docs, search, patch).</li>
+<li><b>Read / Bash / Grep</b>: the native tools. <b>Grep + other</b>: Grep plus every remaining tool (Glob, Edit, Agent, PowerShell, ...).</li>
+<li>Calls with no matching result, and results with no timestamp, are skipped.</li>
+</ul></details>
+<details><summary>Table view</summary><div id="tbl"></div></details>
+<div class="tip" id="tip"></div>
+</div>
+<script>
+const RAW = /*__DATA__*/[];
+const SERIES = [
+  ['Workflow', r => r.wf ?? 0, 'var(--s1)'],
+  ['Obsidian', r => (r['obs-item'] ?? 0) + (r['obs-role'] ?? 0) + (r['obs-other'] ?? 0), 'var(--s2)'],
+  ['Read', r => r.Read ?? 0, 'var(--s3)'],
+  ['Bash', r => r.Bash ?? 0, 'var(--s4)'],
+  ['Grep + other', r => (r.Grep ?? 0) + (r.other ?? 0), 'var(--s5)'],
+];
+const NS = 'http://www.w3.org/2000/svg', W = 960, M = { l: 48, r: 8, t: 8, b: 24 };
+const $ = id => document.getElementById(id), tip = $('tip');
+const el = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.appendChild(e); return e; };
+const monday = d => { const x = new Date(d + 'T00:00:00Z'); x.setUTCDate(x.getUTCDate() - ((x.getUTCDay() + 6) % 7)); return x.toISOString().slice(0, 10); };
+const fmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? Math.round(n / 1e3) + 'k' : String(Math.round(n));
+
+function bucketed(mode) {
+  const m = new Map();
+  for (const r of RAW) {
+    const k = mode === 'week' ? monday(r.day) : r.day;
+    const b = m.get(k) ?? { key: k, v: SERIES.map(() => 0), ctxN: 0, ctxT: 0 };
+    SERIES.forEach((s, i) => b.v[i] += s[1](r));
+    b.ctxN += r.ctxN; b.ctxT += r.ctxT; m.set(k, b);
+  }
+  const keys = [...m.keys()].sort();
+  const out = [], stepDays = mode === 'week' ? 7 : 1;
+  for (let d = new Date(keys[0] + 'T00:00:00Z'), end = new Date(keys.at(-1) + 'T00:00:00Z'); d <= end; d.setUTCDate(d.getUTCDate() + stepDays)) {
+    const k = d.toISOString().slice(0, 10), b = m.get(k);
+    out.push(b ? { ...b, total: b.v.reduce((a, c) => a + c, 0) } : { key: k, v: SERIES.map(() => 0), ctxN: 0, ctxT: 0, total: 0, gap: true });
+  }
+  return out;
+}
+
+function frame(svg, H, ymax, ticks, unit) {
+  svg.innerHTML = ''; svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  const y = v => M.t + (H - M.t - M.b) * (1 - v / ymax);
+  for (let i = 0; i <= ticks; i++) {
+    const v = ymax * i / ticks;
+    el('line', { x1: M.l, x2: W - M.r, y1: y(v), y2: y(v), stroke: 'var(--grid)', 'stroke-width': 1 }, svg);
+    el('text', { x: M.l - 6, y: y(v) + 4, 'text-anchor': 'end' }, svg).textContent = unit === '%' ? Math.round(v) + '%' : fmt(v);
+  }
+  return y;
+}
+// consecutive non-null points form one segment; gaps (null) break the line
+function line(svg, pts) {
+  let seg = [];
+  const flush = () => { if (seg.length > 1) el('polyline', { points: seg.join(' '), fill: 'none', stroke: 'var(--s1)', 'stroke-width': 2 }, svg); seg = []; };
+  pts.forEach(p => p ? seg.push(p.join(',')) : flush()); flush();
+}
+function xlabels(svg, H, rows, x) {
+  const step = Math.ceil(rows.length / 12);
+  rows.forEach((r, i) => i % step === 0 && (el('text', { x: x(i), y: H - 6, 'text-anchor': 'middle' }, svg).textContent = r.key.slice(5)));
+}
+function showTip(ev, title, lines) {
+  tip.innerHTML = `<b>${title}</b>` + lines.map(([c, n, v]) => `<span><em style="font-style:normal">${c ? `<i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${c};margin-right:6px"></i>` : ''}${n}</em><em style="font-style:normal">${v}</em></span>`).join('');
+  tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - 220) + 'px'; tip.style.top = ev.clientY + 14 + 'px';
+}
+const hideTip = () => tip.style.display = 'none';
+
+function render(mode) {
+  const rows = bucketed(mode), n = rows.length;
+  const step = (W - M.l - M.r) / n, bw = Math.max(2, step - 2);
+  const x = i => M.l + step * (i + 0.5);
+  const firstWf = rows.findIndex(r => r.v[0] > 0);
+
+  // chart 1: stacked bars
+  const svg1 = $('c1'), H1 = 300;
+  const ymax = Math.ceil(Math.max(...rows.map(r => r.total)) / 1e6) * 1e6 || 1e6;
+  const y1 = frame(svg1, H1, ymax, ymax / 1e6);
+  rows.forEach((r, i) => {
+    let acc = 0;
+    const g = el('g', {}, svg1);
+    r.v.forEach((v, j) => {
+      if (!v) return;
+      const top = y1(acc + v), h = y1(acc) - top;
+      el('rect', { x: x(i) - bw / 2, y: top, width: bw, height: Math.max(0, h - 1), fill: SERIES[j][2], rx: j === r.v.findLastIndex(q => q) ? 3 : 0 }, g);
+      acc += v;
+    });
+    const hit = el('rect', { x: x(i) - step / 2, y: M.t, width: step, height: H1 - M.t - M.b, fill: 'transparent' }, g);
+    hit.onmousemove = ev => showTip(ev, r.key + (mode === 'week' ? ' (week)' : ''), [...SERIES.map((s, j) => [s[2], s[0], fmt(r.v[j])]), [null, 'Total', fmt(r.total)]]);
+    hit.onmouseleave = hideTip;
+  });
+  if (firstWf > 0) {
+    const fx = x(firstWf) - step / 2;
+    el('line', { x1: fx, x2: fx, y1: M.t, y2: H1 - M.b, stroke: 'var(--text-muted)', 'stroke-dasharray': '4 3' }, svg1);
+    el('text', { x: fx + 4, y: M.t + 10 }, svg1).textContent = 'workflow MCP';
+  }
+  xlabels(svg1, H1, rows, x);
+
+  // chart 2: workflow share line
+  const svg2 = $('c2'), H2 = 160;
+  const share = rows.map(r => r.gap ? null : r.total ? 100 * r.v[0] / r.total : 0);
+  const y2 = frame(svg2, H2, 100, 4, '%');
+  line(svg2, share.map((s, i) => s == null ? null : [x(i), y2(s)]));
+  share.forEach((s, i) => {
+    if (s == null) return;
+    el('circle', { cx: x(i), cy: y2(s), r: 3, fill: 'var(--s1)', stroke: 'var(--surface-1)', 'stroke-width': 2 }, svg2);
+    const hit = el('rect', { x: x(i) - step / 2, y: M.t, width: step, height: H2 - M.t - M.b, fill: 'transparent' }, svg2);
+    hit.onmousemove = ev => showTip(ev, rows[i].key, [['var(--s1)', 'Workflow share', s.toFixed(1) + '%']]);
+    hit.onmouseleave = hideTip;
+  });
+  xlabels(svg2, H2, rows, x);
+
+  // chart 3: get_context average
+  const svg3 = $('c3'), H3 = 160;
+  const avg = rows.map(r => r.ctxN ? r.ctxT / r.ctxN : null);
+  const y3 = frame(svg3, H3, Math.ceil(Math.max(...avg.map(a => a ?? 0)) / 500) * 500 || 500, 4);
+  line(svg3, avg.map((a, i) => a == null ? null : [x(i), y3(a)]));
+  const pts = avg.map((a, i) => a == null ? null : [x(i), y3(a), a, rows[i]]).filter(Boolean);
+  pts.forEach(p => {
+    el('circle', { cx: p[0], cy: p[1], r: 3, fill: 'var(--s1)', stroke: 'var(--surface-1)', 'stroke-width': 2 }, svg3);
+    const hit = el('rect', { x: p[0] - step / 2, y: M.t, width: step, height: H3 - M.t - M.b, fill: 'transparent' }, svg3);
+    hit.onmousemove = ev => showTip(ev, p[3].key, [['var(--s1)', 'avg get_context', Math.round(p[2]) + ' tok'], [null, 'calls', p[3].ctxN]]);
+    hit.onmouseleave = hideTip;
+  });
+  xlabels(svg3, H3, rows, x);
+
+  $('tbl').innerHTML = '<table><tr><th>bucket</th>' + SERIES.map(s => `<th>${s[0]}</th>`).join('') + '<th>total</th><th>wf share</th><th>ctx avg</th></tr>' +
+    rows.map((r, i) => `<tr><td>${r.key}</td>${r.v.map(v => `<td>${fmt(v)}</td>`).join('')}<td>${fmt(r.total)}</td><td>${share[i] == null ? '' : share[i].toFixed(1) + '%'}</td><td>${avg[i] == null ? '' : Math.round(avg[i])}</td></tr>`).join('') + '</table>';
+}
+$('legend').innerHTML = SERIES.map(s => `<span><i style="background:${s[2]}"></i>${s[0]}</span>`).join('');
+for (const [id, mode] of [['bDay', 'day'], ['bWeek', 'week']])
+  $(id).onclick = () => { $('bDay').setAttribute('aria-pressed', mode === 'day'); $('bWeek').setAttribute('aria-pressed', mode === 'week'); render(mode); };
+render('day');
+</script></body></html>

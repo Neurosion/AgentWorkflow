@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story test plan revise: change the test plan in place",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["test-plan"],
+  "properties": {
+    "test-plan": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Replaces the test plan: test cases tracing each acceptance criterion to a test and the task that writes it."
+    }
+  }
+}

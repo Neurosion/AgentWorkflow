@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story create: a title",
+  "type": "object",
+  "required": ["title"],
+  "properties": {
+    "title": { "type": "string", "pattern": "\\S", "maxLength": 200, "description": "One-line title of the story." }
+  },
+  "additionalProperties": false
+}

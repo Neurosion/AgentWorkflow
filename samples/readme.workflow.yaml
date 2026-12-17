@@ -1,0 +1,116 @@
+# The README's running example: one story from analyst to dev to reviewer.
+# Every YAML excerpt in README.md comes from this file. Needs the catalog (Commands:Path = samples/commands.yaml).
+id: Readme
+
+roles: [analyst, dev, reviewer]
+
+actions:
+  claim:
+    lease: PT2H
+  # Only the lease holder makes the move; the move frees the lease.
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+
+label: title
+parts:
+  title:
+    type: string
+    pattern: "\\S"
+    title: Title
+  description:
+    type: string
+    contentMediaType: text/plain
+    title: Description
+  criteria:
+    title: Acceptance Criteria
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties:
+        id:
+          type: string
+          pattern: "^AC[1-9][0-9]*$"
+        text:
+          type: string
+          pattern: "\\S"
+    aw-key: id
+    aw-mint:
+      key: id
+      prefix: AC
+      shorthand: text
+    aw-edit:
+      replace: set
+      append: concat
+      patch:
+        upsert-by: id
+        existing: true
+
+types:
+  story:
+    root:
+      id-prefix: STORY-
+    create:
+      roles: [analyst]
+      output:
+        schema: schemas/readme.story-create.json
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim:
+            roles: [analyst]
+          defined:
+            uses: leave
+            roles: [analyst]
+            to: ready
+            output:
+              schema: schemas/readme.story-defined.json
+
+      ready:
+        context:
+          parts: [description, criteria]
+        actions:
+          claim:
+            roles: [dev]
+          submitted:
+            uses: leave
+            roles: [dev]
+            to: in-review
+            before: [lint, build, run-tests]
+          expire:
+            roles: [system]
+            on: lease-expired
+            to: ready
+            do: [lease-release]
+
+      in-review:
+        context:
+          parts: [description, criteria]
+        output:
+          schema: schemas/review-pending.json
+          review:
+            covers: criteria
+            of: item
+            findings: activity-records
+        actions:
+          claim:
+            roles: [reviewer]
+          approved:
+            uses: leave
+            roles: [reviewer]
+            to: done
+            when:
+              outcome: clean
+          changes-requested:
+            uses: leave
+            roles: [reviewer]
+            to: ready
+            when:
+              outcome: findings
+
+      done:
+        satisfies-dependencies: true

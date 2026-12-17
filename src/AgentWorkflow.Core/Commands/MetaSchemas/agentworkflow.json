@@ -1,0 +1,82 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/Neurosion/AgentWorkflow/main/src/AgentWorkflow.Core/Commands/MetaSchemas/agentworkflow.json",
+
+    "title": "AgentWorkflow part vocabulary",
+    "description": "The aw- keywords a workflow part schema may carry at its root, beside the draft 2020-12 keywords. Closed: any other aw- keyword is refused.",
+
+    "type": "object",
+    "properties": {
+        "aw-key": {
+            "description": "The entries of this array of objects are identified by this property.",
+            "type": "string",
+            "minLength": 1
+        },
+        "aw-mint": {
+            "description": "The engine gives an entry without a key the id <prefix><n>; n is never reused. With shorthand, an input string s becomes {<shorthand>: s}.",
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key", "prefix"],
+            "properties": {
+                "key": { "type": "string", "minLength": 1 },
+                "prefix": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]*$" },
+                "shorthand": { "type": "string", "minLength": 1 }
+            }
+        },
+        "aw-edit": {
+            "description": "Edit modes the part offers: mode name to operator. Absent: {replace: set}.",
+            "type": "object",
+            "minProperties": 1,
+            "propertyNames": { "pattern": "^[a-z][a-z0-9-]*$" },
+            "additionalProperties": {
+                "oneOf": [
+                    { "enum": ["set", "concat", "union", "except"] },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["upsert-by"],
+                        "properties": {
+                            "upsert-by": { "type": "string", "minLength": 1 },
+                            "existing": { "type": "boolean" }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["replace-by"],
+                        "properties": {
+                            "replace-by": { "type": "string", "minLength": 1 },
+                            "existing": { "type": "boolean" }
+                        }
+                    }
+                ]
+            }
+        },
+        "aw-link": {
+            "description": "The values are ids of items this item links to by this link kind.",
+            "type": "string",
+            "minLength": 1
+        },
+        "aw-history": {
+            "description": "The log entry of a move that changes this part records what it changed: added and removed entries for a list, the new value otherwise.",
+            "type": "boolean"
+        },
+        "aw-unique": {
+            "description": "Within one item, no two entries of this array of objects share a value of any of these properties.",
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "type": "string", "minLength": 1 }
+        },
+        "aw-unique-across": {
+            "description": "No two items of the same type hold the same value of this part.",
+            "enum": ["type"]
+        },
+        "aw-message": {
+            "description": "Violation message per JSON Schema keyword (minItems, pattern, required...) when a check on this part fails. Absent: the engine words it from the keyword and the part title.",
+            "type": "object",
+            "minProperties": 1,
+            "additionalProperties": { "type": "string", "minLength": 1 }
+        }
+    }
+}

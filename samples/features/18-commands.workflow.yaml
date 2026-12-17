@@ -1,0 +1,41 @@
+# Feature: run catalog commands around an action. Needs the catalog (Commands:Path = samples/commands.yaml)
+# and Worktree:RepoRoot. Commands live in the catalog, never here: the catalog is the allowlist.
+# Keys shown: before, after, command, with.
+# before: runs before the commit; a failure rejects the submit and nothing is written. Also works on a claim.
+# after:  runs once committed; a failure is reported in `unfired` and never rolls back.
+id: Commands
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          # open-worktree needs `base`, the branch a new task branch is cut from; open-worktree + attach-worktree are idempotent.
+          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          # Run in list order. Entries are a bare name or {command, with: {input: template}}.
+          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests]}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+            before: [{command: merge-branch, with: {ref: "{branch}"}}]
+            after: [remove-worktree]
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

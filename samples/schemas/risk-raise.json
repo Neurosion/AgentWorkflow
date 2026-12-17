@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "risk raised: one decision for a human, with the reason",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 1,
+      "items": { "$ref": "#/$defs/item" },
+      "description": "Exactly one decision; the item waits until a human answers it."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "description"],
+      "properties": {
+        "type": { "const": "decision", "description": "Item type: decision." },
+        "key": { "$ref": "#/$defs/text", "description": "Id suffix for this entry: it becomes <submitting item id>.<key>." },
+        "title": { "$ref": "#/$defs/text", "description": "One-line title of the risk." },
+        "description": { "$ref": "#/$defs/text", "description": "Why it is a risk, as markdown." }
+      }
+    }
+  }
+}

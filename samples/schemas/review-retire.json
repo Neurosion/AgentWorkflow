@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review retire: end a pending review that will not be done, with the reason",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["reason"],
+  "properties": {
+    "reason": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Why this review will not be done. Kept on the review; a retired review never counts as passed."
+    }
+  }
+}

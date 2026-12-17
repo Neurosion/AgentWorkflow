@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(/abs/path/to/store/**)",
+      "Read(~/.agentworkflow/keys/**)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aw_bin=$(command -v aw || command -v aw.cmd) || { echo \"File scope blocked the edit (fail closed): aw not found in the hook shell (looked for aw, aw.cmd)\" >&2; exit 2; }; Store__Kind=\"$STORE_KIND\" Store__File__Root=\"$STORE_ROOT\" Workflows__default__Path=\"$WORKFLOW_PATH\" \"$aw_bin\" hook pre-tool-use --role \"$AGENT_ROLE\" --actor \"$AGENT_ACTOR\" || { echo \"File scope blocked the edit (fail closed): aw hook pre-tool-use ended with exit $?\" >&2; exit 2; }",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "aw hook post-tool-use",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

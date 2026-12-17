@@ -1,0 +1,53 @@
+# Feature: create. A role creates a new top-level item; the workflow decides what it may create and how it is numbered.
+# Keys shown: root (id-prefix, id-width) on a type, create (roles, output with a schema whose properties write parts) under that type.
+# Tools: get_workflow(view=creates) shows what your role may create and the input schema; create_item(type, output) creates it. The input is
+# `title` plus the fields the schema allows; it never names a parent, id or creator. The type is the one that declares `create`, the id
+# comes from the type's root rule (<id-prefix><n>, zero-padded to id-width, never reused), and the creator from your token.
+# A role in no `create` sees neither tool. Only a type that declares `root` may declare `create`.
+id: Create
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  criteria:
+    title: Acceptance Criteria
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties: {id: {type: string, pattern: "^AC[1-9][0-9]*$"}, text: {type: string, pattern: "\\S"}}
+    aw-key: id
+    aw-mint: {key: id, prefix: AC, shorthand: text}
+    aw-edit: {replace: set, append: concat, patch: {upsert-by: id, existing: true}}
+  summary: {type: string, contentMediaType: text/plain, title: Summary}
+
+types:
+  idea:
+    root: {id-prefix: IDEA-, id-width: 3}   # ids IDEA-001, IDEA-002, ... width defaults to 1
+    create:
+      roles: [dev, human]
+      output:
+        schema: schemas/idea-create.json   # `summary` becomes a section; `criteria`, an array of strings, is stored as AC1, AC2, ...
+    initial: open
+    states:
+      open:
+        context: {parts: [summary, criteria]}   # `criteria` lists the item's criteria as `AC1: text` lines
+        actions:
+          claim: {roles: dev}
+          finish: {uses: leave, roles: dev, to: done}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

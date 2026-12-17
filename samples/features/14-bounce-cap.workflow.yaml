@@ -1,0 +1,42 @@
+# Feature: cap a review loop, then hand the item to a human.
+# Keys shown: if with iterations: {of: <state>, fewer-than | at-least: <count>, reset-on: [<state>...]}: how many times the item has entered a state;
+# `reset-on` restarts that count when the item enters one of those states.
+# The reviewer may send work back while the item has entered in-review fewer than 3 times; on the third review
+# only `escalated` is open (at-least), which parks the item with a human. When the human reopens it, the count
+# restarts at needs-human, so the reworked item gets a fresh 3 reviews.
+id: Bounce cap
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  task:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted: {uses: leave, roles: dev, to: in-review}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {uses: leave, roles: reviewer, to: done}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}}
+          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}}
+      needs-human:
+        actions:
+          # The human decides: ship it, or send it back for another round.
+          accepted: {roles: human, to: done}
+          reopened: {roles: human, to: backlog}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "improvements create: the item that process improvements are filed under",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title"],
+  "properties": {
+    "title": { "$ref": "#/$defs/text", "description": "One-line name, e.g. Process improvements." }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

@@ -1,0 +1,68 @@
+# Feature: ask a human. A claimer files a decision and parks; the answer resumes the item where it left off.
+# Keys shown: ask and answer (reserved triggers), resume, `to: return`, return-to, output.children, decision type, on: child-settled.
+# Agent: submit trigger `ask` with output {items: [{type: decision, title: "<question>"}]}.
+# Human: submit on the decision with trigger `answer` and output {answer: "<text>"}.
+id: Ask and answer
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # The asker keeps the lease while parked: a move never touches it, so there is no release step here.
+  ask:
+    roles: claimers            # every role that holds a claim
+    to: awaiting-decision
+    if: {lease-claimed-by: true}
+    output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  # Fires by itself once every decision under the item is answered. `return` goes back to the state the item parked from.
+  resume:
+    roles: system
+    on: child-settled
+    to: return
+    if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  answer: {type: string, contentMediaType: text/plain, title: Answer}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          ask:
+          # `return-to` overrides the origin for this park: the answer lands in rework, not back in backlog.
+          escalate: {roles: dev, to: awaiting-decision, return-to: rework, if: {lease-claimed-by: true}, output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}}
+          finish: {uses: leave, roles: dev, to: done}
+      rework:
+        actions:
+          claim: {roles: dev}
+          ask:
+          finish: {uses: leave, roles: dev, to: done}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {satisfies-dependencies: true}
+  decision:
+    initial: open
+    states:
+      open:
+        actions:
+          # Only roles with an `answer` action are humans: agents cannot answer.
+          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
+      answered: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

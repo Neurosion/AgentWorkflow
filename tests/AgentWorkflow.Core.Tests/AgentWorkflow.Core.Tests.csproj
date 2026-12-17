@@ -1,0 +1,37 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="AgentWorkflow.Core.Contracts" />
+    <Using Include="AgentWorkflow.Core.Planning" />
+    <Using Include="AgentWorkflow.Core.Commands" />
+    <Using Include="AgentWorkflow.Core.Definitions" />
+    <Using Include="AgentWorkflow.Stores.FileSystem" />
+    <Using Include="AgentWorkflow.Stores.Obsidian" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.17.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Stores\AgentWorkflow.Stores.csproj" />
+    <ProjectReference Include="..\..\tools\ProbeTool\ProbeTool.csproj" ReferenceOutputAssembly="false" OutputItemType="ProbeOutput" />
+  </ItemGroup>
+
+  <!-- Real child-process tool the tests spawn; lands in <test output>/probe/ProbeTool[.exe]. -->
+  <Target Name="CopyProbeTool" AfterTargets="Build">
+    <ItemGroup>
+      <ProbeFile Include="%(ProbeOutput.RootDir)%(ProbeOutput.Directory)*.*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(ProbeFile)" DestinationFolder="$(OutDir)probe" SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

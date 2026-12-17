@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="AgentWorkflow.Core.Contracts" />
+    <Using Include="AgentWorkflow.Core.Planning" />
+    <Using Include="AgentWorkflow.Core.Commands" />
+    <Using Include="AgentWorkflow.Core.Definitions" />
+    <Using Include="AgentWorkflow.Stores.FileSystem" />
+    <Using Include="AgentWorkflow.Stores.Obsidian" />
+    <Using Include="AgentWorkflow.Core.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Jint" Version="4.17.0" />
+    <PackageReference Include="Shouldly" Version="4.3.0" />
+    <PackageReference Include="xunit.v3.mtp-v2" Version="4.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Stores\AgentWorkflow.Stores.csproj" />
+    <!-- Build order only: CrossProcess tests spawn the worker as its own process. -->
+    <ProjectReference Include="..\AgentWorkflow.Stores.ConcurrencyWorker\AgentWorkflow.Stores.ConcurrencyWorker.csproj" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Shared conformance bases; Core.Tests runs them against the in-process and file stores. -->
+    <Compile Include="..\AgentWorkflow.Core.Tests\StoreContract.cs" Link="StoreContract.cs" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\Support\*.cs" Link="Support\%(Filename)%(Extension)" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\IndexContract.cs" Link="IndexContract.cs" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\ItemLeaserContract.cs" Link="ItemLeaserContract.cs" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\StoreCapabilityContract.cs" Link="StoreCapabilityContract.cs" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\IdCounterContract.cs" Link="IdCounterContract.cs" />
+    <Compile Include="..\AgentWorkflow.Core.Tests\UnreadableItemContract.cs" Link="UnreadableItemContract.cs" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,6 @@
+{
+  "name": "agentworkflow",
+  "displayName": "AgentWorkflow",
+  "description": "MCP server and setup skill for AgentWorkflow, which enforces a YAML-defined process workflow for work items (plain-file or Obsidian store).",
+  "author": { "name": "James Winter" }
+}

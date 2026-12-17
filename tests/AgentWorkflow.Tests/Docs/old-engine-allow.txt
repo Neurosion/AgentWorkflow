@@ -1,0 +1,16 @@
+# Old-engine names that the current engine reuses, or guards elsewhere. Format: Name | reason. One reason per entry; no entry without a path or an owner.
+# RoleTools is not listed: it only survives in docs/tool-reference.md, and AGENTWF-US-148.guard removes that text instead.
+ActivityKind | reused by current engine: src/AgentWorkflow.Application/Telemetry/CallTelemetry.cs
+CheckFileScope | reused by current engine: src/AgentWorkflow.Application/Flows/EngineAccess.cs
+CheckRelations | reused by current engine: src/AgentWorkflow.Application/Flows/EngineReader.Reports.cs
+DerivedCondition | reused by current engine: src/AgentWorkflow.Core/Contracts/DerivedRule.cs
+ExpireLeases | reused by current engine: src/AgentWorkflow.Core/Contracts/Dispatch.cs
+GetContext | reused by current engine: src/AgentWorkflow.Application/Flows/EngineFlows.cs
+GetItem | reused by current engine: src/AgentWorkflow.Application/Flows/EngineFlows.cs
+GetRoleTools | reused by current engine: src/AgentWorkflow.Application/ToolNames.cs
+GetWorkflow | reused by current engine: src/AgentWorkflow.Application/ToolNames.cs
+ObsidianOptions | reused by current engine: src/AgentWorkflow.Composition/StoreModules.cs
+ProcessCommandRunner | reused by current engine: src/AgentWorkflow.Application/Commands/StreamingProcessRunner.cs
+RootIds | reused by current engine: src/AgentWorkflow.Application/Flows/EngineWorld.cs
+StateSelector | reused by current engine: src/AgentWorkflow.Core/Definitions/ProductYamlLoader.cs
+TokenSource | guarded by CliIdentityFitnessTests (AGENTWF-US-193)

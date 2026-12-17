@@ -1,0 +1,46 @@
+# Feature: leases. A claim takes a time-boxed lease; an expired lease frees the item.
+# Keys shown: lease (true, ISO 8601 duration), claim into another state, if: lease-claimed-by, do: lease-release,
+# on: lease-expired, derived lease held/free.
+# Nothing about a lease is implicit. `lease` takes it. A move keeps it unless the action's `do` releases it. The holder
+# check (`if: {lease-claimed-by: true}`) is written on every action a claimer fires to leave a claimed state; the loader
+# refuses a claimed state with no way out that releases, and a leaving action with no holder check.
+id: Leases
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}      # default duration, Workflow:DefaultLeaseDuration
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, to: building, lease: PT4H}
+      building:
+        actions:
+          # The system returns the item to backlog when the lease lapses. The host raises lease-expired for items past due.
+          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+          # The holder gives the claim back; names where the item goes since the claim moved it.
+          release: {uses: leave, roles: dev, to: backlog}
+          # A human frees a claim someone else holds. A human holds no lease, so the holder check does not apply.
+          force-release: {roles: human, to: backlog, do: [lease-release]}
+          # No `do`: the holder's lease runs on through the move.
+          built: {roles: dev, to: verifying, if: {lease-claimed-by: true}}
+      verifying:
+        actions:
+          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+          verified: {uses: leave, roles: dev, to: done}
+      done: {satisfies-dependencies: true}
+    derived:
+      - {name: being-worked, state: building, when: [{lease: held}]}
+      - {name: abandoned, state: building, when: [{lease: free}]}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

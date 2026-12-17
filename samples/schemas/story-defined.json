@@ -1,0 +1,116 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story defined: architect output, tasks and reviews to create",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "technical-direction",
+    "items"
+  ],
+  "properties": {
+    "technical-direction": {
+      "$ref": "#/$defs/text",
+      "description": "Design the tasks follow: premises, decisions, components, contracts and risks."
+    },
+    "items": {
+      "type": "array",
+      "items": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/itemTask"
+          },
+          {
+            "$ref": "#/$defs/itemReview"
+          }
+        ]
+      },
+      "description": "Tasks and reviews to create. Each entry needs type and title. The story needs at least one open task, code-review and security-review after the submit; a child already filed stays as it is, so a resubmit may leave it out. Change or end a filed child with its own move (task-revised, review-revised, retired), not here."
+    },
+    "depends-on": {
+      "$ref": "#/$defs/ids",
+      "description": "Ids of existing items this item waits on."
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "ids": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      }
+    },
+    "itemTask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "const": "task",
+          "description": "Item type: task."
+        },
+        "key": {
+          "$ref": "#/$defs/text",
+          "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit."
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "One-line title of the item."
+        },
+        "scope": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/text"
+          },
+          "description": "Repo paths (globs) the task may edit."
+        },
+        "depends-on": {
+          "$ref": "#/$defs/ids",
+          "description": "Items this one waits on: <submitting item id>.<key> of an entry in this submit, or an existing id."
+        },
+        "description": {
+          "$ref": "#/$defs/text",
+          "description": "What the item is about, as markdown."
+        }
+      }
+    },
+    "itemReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "title"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "code-review",
+            "security-review"
+          ],
+          "description": "Item type: code-review or security-review."
+        },
+        "key": {
+          "$ref": "#/$defs/text",
+          "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit."
+        },
+        "title": {
+          "$ref": "#/$defs/text",
+          "description": "One-line title of the item."
+        },
+        "depends-on": {
+          "$ref": "#/$defs/ids",
+          "description": "Items this one waits on: <submitting item id>.<key> of an entry in this submit, or an existing id."
+        },
+        "description": {
+          "$ref": "#/$defs/text",
+          "description": "What the item is about, as markdown."
+        }
+      }
+    }
+  }
+}

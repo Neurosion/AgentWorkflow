@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Stores\AgentWorkflow.Stores.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Application\AgentWorkflow.Application.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The workflow and schemas the worker runs, copied next to it. -->
+    <None Include="Fixtures\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

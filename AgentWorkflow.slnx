@@ -1,0 +1,24 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/AgentWorkflow.Application/AgentWorkflow.Application.csproj" />
+    <Project Path="src/AgentWorkflow.Cli/AgentWorkflow.Cli.csproj" />
+    <Project Path="src/AgentWorkflow.Composition/AgentWorkflow.Composition.csproj" />
+    <Project Path="src/AgentWorkflow.Core/AgentWorkflow.Core.csproj" />
+    <Project Path="src/AgentWorkflow.Mcp/AgentWorkflow.Mcp.csproj" />
+    <Project Path="src/AgentWorkflow.Stores/AgentWorkflow.Stores.csproj" />
+  </Folder>
+  <Folder Name="/bench/">
+    <Project Path="bench/AgentWorkflow.Bench/AgentWorkflow.Bench.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/AgentWorkflow.Core.Tests/AgentWorkflow.Core.Tests.csproj" />
+    <Project Path="tests/AgentWorkflow.LegacyNotes.Tests/AgentWorkflow.LegacyNotes.Tests.csproj" />
+    <Project Path="tests/AgentWorkflow.Stores.Tests/AgentWorkflow.Stores.Tests.csproj" />
+    <Project Path="tests/AgentWorkflow.Stores.ConcurrencyWorker/AgentWorkflow.Stores.ConcurrencyWorker.csproj" />
+    <Project Path="tests/AgentWorkflow.Tests/AgentWorkflow.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/AgentWorkflow.LegacyNotes/AgentWorkflow.LegacyNotes.csproj" />
+    <Project Path="tools/ProbeTool/ProbeTool.csproj" />
+  </Folder>
+</Solution>

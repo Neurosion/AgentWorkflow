@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "quick fix rebuild: fresh reviews for the head the builder will submit",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "allOf": [
+    { "properties": { "items": { "contains": { "properties": { "type": { "const": "code-review" } } } } } },
+    { "properties": { "items": { "contains": { "properties": { "type": { "const": "security-review" } } } } } }
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/itemReview" },
+      "description": "Reviews to create: at least one code-review and one security-review."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "itemReview": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title"],
+      "properties": {
+        "type": { "enum": ["code-review", "security-review"], "description": "Item type: code-review or security-review." },
+        "key": { "$ref": "#/$defs/text", "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit." },
+        "title": { "$ref": "#/$defs/text", "description": "One-line title of the item." },
+        "depends-on": { "$ref": "#/$defs/ids", "description": "Items this one waits on: <submitting item id>.<key> of an entry in this submit, or an existing id." },
+        "description": { "$ref": "#/$defs/text", "description": "What the item is about, as markdown." }
+      }
+    }
+  }
+}

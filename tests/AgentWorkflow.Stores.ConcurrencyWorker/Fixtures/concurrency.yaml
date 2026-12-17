@@ -1,0 +1,36 @@
+# The workflow the concurrency worker runs: a counter item for contended updates, and a story with a claim, a plain side action
+# and one that files child tasks (a multi-step plan the crash modes interrupt).
+roles: [dev, architect]
+
+label: title
+parts:
+  title: {type: string, pattern: "[^ ]", title: Title}
+  scope: {type: array, items: {type: string, pattern: "[^ ]"}}
+  count: {type: integer, title: Count}
+
+types:
+  counter:
+    initial: open
+    states:
+      open: {}
+  task:
+    initial: open
+    states:
+      open: {}
+  story:
+    file-scope: scope
+    root: {id-prefix: STORY-, id-width: 3}
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev, to: working, lease: PT1H}
+      working:
+        actions:
+          finish: {roles: dev, to: done, if: {lease-claimed-by: true}, do: [lease-release]}
+          touch: {roles: dev, side: true}
+          add-task:
+            roles: architect
+            side: true
+            output: {schema: schemas/follow-up.json, children: {items: {types: [task]}}}
+      done: {}

@@ -1,0 +1,12 @@
+{
+  "name": "agentworkflow",
+  "owner": {
+    "name": "James Winter"
+  },
+  "plugins": [
+    {
+      "name": "agentworkflow",
+      "source": "./samples/claude-code/plugin"
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+# The smallest workflow the server-surface tests run against: two claiming roles, a human gate, a story that files tasks.
+roles: [dev, qa, human, pm, business-analyst]
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  scope: {type: array, items: {type: string, pattern: "^(?![/\\\\]|[A-Za-z]:)(?!(.*[/\\\\])?\\.\\.([/\\\\]|$)).+$"}}
+  summary: {type: string, contentMediaType: text/plain, title: Summary}
+  notes: {type: string, contentMediaType: text/plain, title: Notes}
+  answer: {type: string, contentMediaType: text/plain, title: Answer}
+
+types:
+  story:
+    file-scope: scope
+    root: {id-prefix: STORY-, id-width: 3}
+    create:
+      roles: [human, dev]
+      output: {schema: schemas/server-engine.story-create.json}
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev, to: working, lease: PT1H}
+          cancel: {roles: human, to: cancelled}
+      working:
+        actions:
+          finish:
+            roles: dev
+            to: review
+            if: {lease-claimed-by: true}
+            output: {schema: schemas/server-engine.story-working-finish.json}
+            do: [lease-release]
+          note: {roles: dev, side: true}
+      review:
+        actions:
+          claim: {roles: qa, to: reviewing, lease: PT1H}
+      reviewing:
+        actions:
+          approve: {roles: qa, to: done, if: {lease-claimed-by: true}, do: [lease-release]}
+          reject: {roles: qa, to: open, if: {lease-claimed-by: true}, do: [lease-release]}
+      done: {}
+      cancelled: {}
+  decision:
+    id-format: "{parent}-D{n}"
+    initial: open
+    states:
+      open:
+        actions:
+          answer: {roles: human, to: answered, output: {schema: schemas/server-engine.decision-open-answer.json}}
+      answered: {}

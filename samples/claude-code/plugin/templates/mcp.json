@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "workflow": {
+      "type": "stdio",
+      "command": "dotnet",
+      "args": ["dnx", "AgentWorkflow.Mcp", "--prerelease", "--yes"],
+      "env": {
+        "Store__Kind": "${STORE_KIND}",
+        "Store__File__Root": "${STORE_ROOT}",
+        "Workflows__default__Path": "${WORKFLOW_PATH}",
+        "Session__PublicKeyPath": "${SESSION_PUBLIC_KEY_PATH}"
+      }
+    }
+  }
+}

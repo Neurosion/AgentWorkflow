@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "decision answer: the human's answer, written to the Answer section",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer"],
+  "properties": {
+    "answer": { "type": "string", "pattern": "\\S", "description": "The answer to the decision's question; the asking item resumes once it is recorded." }
+  }
+}

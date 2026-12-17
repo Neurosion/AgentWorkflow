@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story backlog: business-analyst output",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["description", "use-cases", "criteria"],
+  "properties": {
+    "description": { "$ref": "#/$defs/text", "description": "What the story delivers and why." },
+    "use-cases": { "$ref": "#/$defs/text", "description": "Who does what with the change, one use case per entry." },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/text" },
+      "description": "Testable conditions that must hold for the story to be done, one per entry; each is stored with an AC<n> id."
+    },
+    "depends-on": { "type": "array", "items": { "type": "string" }, "description": "Ids of items this story waits for." },
+    "relates-to": { "type": "array", "items": { "type": "string" }, "description": "Ids of related items." }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

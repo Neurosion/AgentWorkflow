@@ -1,0 +1,85 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RuntimeIdentifiers>win-x64;win-arm64;osx-arm64;linux-x64;linux-arm64;linux-musl-x64</RuntimeIdentifiers>
+    <OutputType>Exe</OutputType>
+
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>aw</ToolCommandName>
+
+    <!-- Self-contained on publish only: tests reference this project, and a non-self-contained exe cannot reference a self-contained one -->
+    <PublishSelfContained>true</PublishSelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+
+    <PackageId>AgentWorkflow.Cli</PackageId>
+    <!-- Version comes from GitVersion.MsBuild (Directory.Build.props, gitversion.yml); it overrides any value set here. -->
+    <Authors>James Winter</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <RepositoryUrl>https://github.com/Neurosion/AgentWorkflow</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageProjectUrl>https://github.com/Neurosion/AgentWorkflow</PackageProjectUrl>
+    <PackageTags>AI; CLI; workflow</PackageTags>
+    <Description>The aw command: runs, sets up and inspects a YAML-defined process workflow for work items.</Description>
+  </PropertyGroup>
+
+  <!-- Agent-facing docs: embedded for `setup` and copied into the plugin on pack (CopyDocsToPlugin), so both match this build. -->
+  <ItemGroup>
+    <AgentDocs Include="..\..\docs\agent-block.md;..\..\docs\cli-reference.md;..\..\docs\agent-instructions.md;..\..\docs\glossary.md;..\..\docs\getting-started.md;..\..\docs\build-a-workflow.md;..\..\docs\user-guide.md;..\..\docs\configuration.md;..\..\docs\tool-reference.md;..\..\docs\workflow-reference.md" />
+    <AgentGuides Include="..\..\docs\agents\*.md" />
+    <Presets Include="..\..\samples\presets.yaml;..\..\samples\kanban.workflow.yaml;..\..\samples\default.workflow.yaml;..\..\samples\starter.commands.yaml" />
+    <PresetSchemas Include="..\..\samples\schemas\*.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="@(AgentDocs)" LogicalName="assets/docs/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="@(AgentGuides)" LogicalName="assets/docs/agents/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\samples\claude-code\plugin\skills\**\SKILL.md" Exclude="..\..\samples\claude-code\plugin\skills\setup-agentworkflow\**" LogicalName="assets/skills/%(RecursiveDir)SKILL.md" />
+    <EmbeddedResource Include="@(Presets)" LogicalName="assets/presets/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="@(PresetSchemas)" LogicalName="assets/presets/schemas/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="clients.json" LogicalName="assets/clients.json" />
+    <EmbeddedResource Include="Dashboard\dashboard.html" LogicalName="assets/dashboard.html" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentWorkflow.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+    <ProjectReference Include="..\AgentWorkflow.Application\AgentWorkflow.Application.csproj" />
+    <ProjectReference Include="..\AgentWorkflow.Composition\AgentWorkflow.Composition.csproj" />
+  </ItemGroup>
+
+  <!--
+    The Claude Code plugin (samples/claude-code/plugin) ships its own copy of
+    the user-facing docs so its "plugin dir" launch mode works standalone,
+    without cloning the rest of the repo. Copied here, not referenced live,
+    so the plugin dir stays a plain static folder; dotnet pack keeps the
+    copy current instead of relying on someone remembering to re-sync by hand.
+  -->
+  <Target Name="CopyDocsToPlugin" AfterTargets="Build;Pack">
+    <Copy SourceFiles="@(AgentDocs)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\samples\claude-code\plugin\docs" SkipUnchangedFiles="true" />
+    <!-- The workflow metaschema, for editor completion of workflow YAML. -->
+    <Copy SourceFiles="$(MSBuildProjectDirectory)\..\..\schemas\agentworkflow-workflow.schema.json" DestinationFolder="$(MSBuildProjectDirectory)\..\..\samples\claude-code\plugin\schemas" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AgentGuides)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\samples\claude-code\plugin\docs\agents" SkipUnchangedFiles="true" />
+
+    <!-- Templates setup copies into a project. The plugin ships no .mcp.json of its own: a plugin server is global,
+         but workflow path, notes folder and key paths are per project. -->
+    <ItemGroup>
+      <PluginTemplates Include="$(MSBuildProjectDirectory)\..\..\samples\claude-code\mcp.json" />
+      <PluginTemplates Include="$(MSBuildProjectDirectory)\..\..\samples\claude-code\settings.json" />
+      <PluginTemplates Include="$(MSBuildProjectDirectory)\..\..\samples\claude-code\vscode.settings.json" />
+      <PluginTemplates Include="$(MSBuildProjectDirectory)\..\..\samples\claude-code\.env.example" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginTemplates)" DestinationFolder="$(MSBuildProjectDirectory)\..\..\samples\claude-code\plugin\templates" SkipUnchangedFiles="true" />
+  </Target>
+
+  <ItemGroup>
+    <Using Include="AgentWorkflow.Core.Contracts" />
+  </ItemGroup>
+
+</Project>

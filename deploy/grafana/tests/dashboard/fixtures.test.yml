@@ -1,0 +1,554 @@
+# Promtool fixtures for the dashboard's PromQL. Markers @panel:<title>[#<target>][;var=value...]@ are replaced
+# by the panel expression from agentworkflow.json (variables default to ".*", $__range to 10m,
+# $__interval to 5m) before promtool runs; see PromtoolDashboardTests.
+evaluation_interval: 1m
+
+tests:
+  # D form: alive at t-W gives the in-window delta, born in W gives its full value, died in W still
+  # counts, dead before W is dropped, instances sum. A 8-5=3, B born 4, C 3-2=1, D dropped => 8.
+  - interval: 1m
+    input_series:
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", to="done", rework="false"}'
+        values: '5x10 6 7 8 8x9'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="B", workflow="w", role="dev", to="done", rework="false"}'
+        values: '_x15 4x10'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="C", workflow="w", role="dev", to="done", rework="false"}'
+        values: '2x10 3x2 stale'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="D", workflow="w", role="dev", to="done", rework="false"}'
+        values: '9x4 stale'
+    promql_expr_test:
+      - expr: |
+          @panel:Transitions by target state, selected range@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{to="done"}'
+            value: 8
+
+  # D form on histograms: _bucket keeps le. A born in window (le=60:2, 300:10, +Inf:10),
+  # B alive before (le=60:+2, 300:+6, +Inf:+6) => cumulative 4/16/16 per le (heatmap input).
+  - interval: 1m
+    input_series:
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", le="60"}'
+        values: '_x15 2x10'
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", le="300"}'
+        values: '_x15 10x10'
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", le="+Inf"}'
+        values: '_x15 10x10'
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="B", workflow="w", le="60"}'
+        values: '0x10 2x13'
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="B", workflow="w", le="300"}'
+        values: '0x10 6x13'
+      - series: 'aw_cycle_time_seconds_bucket{aw_workspace="ws1", service_instance_id="B", workflow="w", le="+Inf"}'
+        values: '0x10 6x13'
+    promql_expr_test:
+      - expr: |
+          @panel:Cycle time distribution;interval=10m@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{le="60"}'
+            value: 4
+          - labels: '{le="300"}'
+            value: 16
+          - labels: '{le="+Inf"}'
+            value: 16
+
+  # Stage duration histogram: cumulative le buckets become one row per bucket (dev 3 within 1m, 5 total; qa 1 and 1).
+  - interval: 1m
+    input_series:
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="60.0"}'
+        values: '_x15 3x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="300.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="900.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="1800.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="3600.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="7200.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="14400.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="28800.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="86400.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="259200.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="604800.0"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", state="review", le="+Inf"}'
+        values: '_x15 5x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="60.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="300.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="900.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="1800.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="3600.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="7200.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="14400.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="28800.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="86400.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="259200.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="604800.0"}'
+        values: '_x15 1x10'
+      - series: 'aw_stage_duration_seconds_bucket{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", state="review", le="+Inf"}'
+        values: '_x15 1x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Stage duration distribution, selected range;range=10m@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{bucket="01 up to 1m"}'
+            value: 4
+          - labels: '{bucket="02 to 5m"}'
+            value: 2
+          - labels: '{bucket="03 to 15m"}'
+            value: 0
+          - labels: '{bucket="04 to 30m"}'
+            value: 0
+          - labels: '{bucket="05 to 1h"}'
+            value: 0
+          - labels: '{bucket="06 to 2h"}'
+            value: 0
+          - labels: '{bucket="07 to 4h"}'
+            value: 0
+          - labels: '{bucket="08 to 8h"}'
+            value: 0
+          - labels: '{bucket="09 to 1d"}'
+            value: 0
+          - labels: '{bucket="10 to 3d"}'
+            value: 0
+          - labels: '{bucket="11 to 7d"}'
+            value: 0
+          - labels: '{bucket="12 over 7d"}'
+            value: 0
+
+  # Transition mix: sum by target state over the range.
+  - interval: 1m
+    input_series:
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", to="done", rework="false"}'
+        values: '_x15 4x10'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", to="review", rework="false"}'
+        values: '_x15 3x10'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="B", workflow="w", role="qa", to="done", rework="true"}'
+        values: '_x15 2x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Transitions by target state, selected range@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{to="done"}'
+            value: 6
+          - labels: '{to="review"}'
+            value: 3
+
+  # WIP: newest instance wins (A 1000 in-progress=5, B 1060 in-progress=3).
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '1000x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '1060x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", state="in-progress"}'
+        values: '5x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", state="in-progress"}'
+        values: '3x30'
+    promql_expr_test:
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 3
+
+  # WIP drop to 0: B review 2 then 0; older A still holds 2. Panel shows 0, not the stale 2.
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '1000x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '1060x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", state="review"}'
+        values: '2x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", state="review"}'
+        values: '2x5 0x25'
+    promql_expr_test:
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="review"}'
+            value: 0
+
+  # Two workspaces: each keeps its own newest instance; the panel sums them (3 + 7).
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '1000x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '1060x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws2", service_instance_id="C"}'
+        values: '900x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", state="in-progress"}'
+        values: '5x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", state="in-progress"}'
+        values: '3x30'
+      - series: 'aw_items_wip{aw_workspace="ws2", service_instance_id="C", workflow="w", type="story", state="in-progress"}'
+        values: '7x30'
+    promql_expr_test:
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 10
+      - expr: |
+          @panel:Work in progress by state (newest snapshot);workspace=ws2@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 7
+
+  # Tie: two instances with exactly equal snapshot time are both kept; max by dedupes (value once).
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '1060x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '1060x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", state="in-progress"}'
+        values: '3x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", state="in-progress"}'
+        values: '3x30'
+    promql_expr_test:
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 3
+
+  # Restart overlap: new instance B has WIP but has not snapshotted yet, so A stays newest (5);
+  # once B snapshots (from 10m) B wins (3).
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '1000x30'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '_x10 1060x20'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", state="in-progress"}'
+        values: '5x30'
+      - series: 'aw_items_wip{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", state="in-progress"}'
+        values: '3x30'
+    promql_expr_test:
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 5m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 5
+      - expr: |
+          @panel:Work in progress by state (newest snapshot)@
+        eval_time: 15m
+        exp_samples:
+          - labels: '{workflow="w", type="story", state="in-progress"}'
+            value: 3
+
+  # Per-item panels: a per-item series with a single sample (born in window) returns its full value.
+  - interval: 1m
+    input_series:
+      - series: 'aw_item_stage_time_seconds_total{aw_workspace="ws1", service_instance_id="A", workflow="w", item="I1", state="review"}'
+        values: '_x15 120x10'
+      - series: 'aw_item_cycles_total{aw_workspace="ws1", service_instance_id="A", workflow="w", item="I1", state="review"}'
+        values: '_x15 2x10'
+      - series: 'aw_item_cycle_time_seconds_total{aw_workspace="ws1", service_instance_id="A", workflow="w", item="I1"}'
+        values: '_x15 3600x10'
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", item="I1", outcome="completed"}'
+        values: '_x15 500x10'
+    promql_expr_test:
+      - expr: |
+          @panel:End-to-end duration per item@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{item="I1"}'
+            value: 3600
+      - expr: |
+          @panel:Tokens per work item and role: workflow vs Claude#0@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{key="I1/dev"}'
+            value: 500
+
+  # Rework cycles: only rework transitions, by role and entered state.
+  - interval: 1m
+    input_series:
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", to="in-progress", rework="true"}'
+        values: '_x15 2x10'
+      - series: 'aw_transitions_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="qa", to="done", rework="false"}'
+        values: '_x15 9x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Rework cycles by role and state@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{role="qa", to="in-progress"}'
+            value: 2
+
+  # Variables: All keeps Claude series without aw_item (interactive); item=X excludes them.
+  - interval: 1m
+    input_series:
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="input"}'
+        values: '_x15 5x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="input", aw_item="X", aw_role="dev"}'
+        values: '_x15 3x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tokens, selected range@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 8
+      - expr: |
+          @panel:Tokens, selected range;item=X@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 3
+      - expr: |
+          @panel:Tokens, selected range;model=m2@
+        eval_time: 20m
+        exp_samples: []
+
+  # Reset-safe D: counter reset mid-window (1000 -> 50) gives 50, not -950; normal growth (100 -> 130)
+  # gives 30; a series born in the window (prior absent) gives its full 7. Fallback is per series.
+  - interval: 1m
+    input_series:
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="reset", type="input"}'
+        values: '1000x10 50x15'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="normal", type="input"}'
+        values: '100x10 130x15'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="born", type="input"}'
+        values: '_x15 7x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tokens over time, grouped by selector;interval=10m@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{model="reset"}'
+            value: 50
+          - labels: '{model="normal"}'
+            value: 30
+          - labels: '{model="born"}'
+            value: 7
+      - expr: |
+          @panel:Tokens, selected range@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 87
+
+  # Tool error rate by tool: Read 1 error of 4 calls, Edit 0 errors of 2 (shows 0, not absent), Bash no calls.
+  - interval: 1m
+    input_series:
+      - series: 'aw_tool_calls_total{aw_workspace="ws1", service_instance_id="S", workflow="w", tool="Read", role="dev", outcome="ok"}'
+        values: '_x15 3x10'
+      - series: 'aw_tool_calls_total{aw_workspace="ws1", service_instance_id="S", workflow="w", tool="Read", role="dev", outcome="refused"}'
+        values: '_x15 1x10'
+      - series: 'aw_tool_calls_total{aw_workspace="ws1", service_instance_id="S", workflow="w", tool="Edit", role="dev", outcome="ok"}'
+        values: '_x15 2x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tool error rate by tool@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{tool="Read"}'
+            value: 0.25
+          - labels: '{tool="Edit"}'
+            value: 0
+
+  # Weights: input 100, output 50, cacheRead 1000, cacheCreation 20. Default weights 1 => raw 1170.
+  # w_cacheRead=0.1 => 100+50+100+20 = 270; w_cacheRead=0 => 170. A type absent from the store drops out
+  # (output weight 1, only cacheRead present => cacheRead*weight), and no data at all stays empty.
+  - interval: 1m
+    input_series:
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="input"}'
+        values: '_x15 100x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="output"}'
+        values: '_x15 50x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="cacheRead"}'
+        values: '_x15 1000x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="cacheCreation"}'
+        values: '_x15 20x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m2", type="cacheRead"}'
+        values: '_x15 40x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tokens, selected range;model=m1@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 1170
+      - expr: |
+          @panel:Tokens, selected range;model=m1;w_cacheRead=0.1@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 270
+      - expr: |
+          @panel:Tokens, selected range;model=m1;w_cacheRead=0@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 170
+      - expr: |
+          @panel:Tokens, selected range;model=m2;w_cacheRead=0.1@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{}'
+            value: 4
+      - expr: |
+          @panel:Tokens over time, grouped by selector;interval=10m;w_cacheRead=0.1@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{model="m1"}'
+            value: 270
+          - labels: '{model="m2"}'
+            value: 4
+
+  # Drift: run side vs Claude side (input+output+cacheCreation, no cacheRead, only series with aw_item).
+  # I1 both sides (1000 vs 1300), I2 run only, I3 Claude only, I4 equal. Interactive series ignored.
+  # I1 has two instances on the run side: sums once, no duplicate row. Run item="none" (no item) is
+  # absent from drift but counted in the run totals.
+  - interval: 1m
+    input_series:
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", item="I1", outcome="completed"}'
+        values: '_x15 400x10'
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="B", workflow="w", role="dev", item="I1", outcome="completed"}'
+        values: '_x15 600x10'
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", item="I2", outcome="completed"}'
+        values: '_x15 200x10'
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", item="I4", outcome="completed"}'
+        values: '_x15 100x10'
+      - series: 'aw_run_tokens_total{aw_workspace="ws1", service_instance_id="A", workflow="w", role="dev", item="none", outcome="completed"}'
+        values: '_x15 77x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I1", aw_role="dev", model="m1", type="input"}'
+        values: '_x15 300x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I1", aw_role="dev", model="m1", type="output"}'
+        values: '_x15 400x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I1", aw_role="dev", model="m1", type="cacheCreation"}'
+        values: '_x15 600x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I1", aw_role="dev", model="m1", type="cacheRead"}'
+        values: '_x15 9999x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I3", aw_role="dev", model="m1", type="input"}'
+        values: '_x15 50x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", aw_item="I4", aw_role="dev", model="m1", type="input"}'
+        values: '_x15 100x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="m1", type="input"}'
+        values: '_x15 777x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tokens per work item and role: workflow vs Claude#0@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{key="I1/dev"}'
+            value: 1000
+          - labels: '{key="I2/dev"}'
+            value: 200
+          - labels: '{key="I4/dev"}'
+            value: 100
+      - expr: |
+          @panel:Tokens per work item and role: workflow vs Claude#1@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{key="I1/dev"}'
+            value: 1300
+          - labels: '{key="I3/dev"}'
+            value: 50
+          - labels: '{key="I4/dev"}'
+            value: 100
+      - expr: |
+          @panel:Tokens per work item and role: workflow vs Claude#2@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{key="I1/dev"}'
+            value: -300
+          - labels: '{key="I2/dev"}'
+            value: 200
+          - labels: '{key="I3/dev"}'
+            value: -50
+          - labels: '{key="I4/dev"}'
+            value: 0
+
+  # Tokens: two models, main vs subagent, two items; ranking by item and grouping by model.
+  - interval: 1m
+    input_series:
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="opus", query_source="repl_main_thread", aw_item="A", aw_role="dev", type="input"}'
+        values: '_x15 5x10'
+      - series: 'claude_code_token_usage_tokens_total{aw_workspace="ws1", service_instance_id="S", model="haiku", query_source="subagent", agent_name="Explore", aw_item="B", aw_role="dev", type="output"}'
+        values: '_x15 9x10'
+    promql_expr_test:
+      - expr: |
+          @panel:Tokens per work item and role: workflow vs Claude#3@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{key="A/dev"}'
+            value: 5
+          - labels: '{key="B/dev"}'
+            value: 9
+      - expr: |
+          @panel:Tokens in range, grouped by selector;groupby=agent_name@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{agent_name="Explore"}'
+            value: 9
+          - labels: '{}'
+            value: 5
+      - expr: |
+          @panel:Tokens over time, grouped by selector;interval=10m;groupby=query_source,agent_name@
+        eval_time: 20m
+        exp_samples:
+          - labels: '{query_source="repl_main_thread"}'
+            value: 5
+          - labels: '{query_source="subagent", agent_name="Explore"}'
+            value: 9
+
+  # aw_item_last_transition keeps the state label and old-state series linger: per item only the series
+  # with the highest value (newest transition) counts, and only when it is active.
+  # I1 moved in-progress(1000) -> review(2000): one row, state review, age 8800.
+  # I2 moved to done: newest series is active=false, old active=true series dropped: no row.
+  # I3: older instance A still says active=true (higher value than B's, so only N drops it); newest instance B says active=false: no row.
+  - interval: 1m
+    input_series:
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="B"}'
+        values: '5000x300'
+      - series: 'aw_snapshot_time_seconds{aw_workspace="ws1", service_instance_id="A"}'
+        values: '4000x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", item="I1", state="in-progress", active="true"}'
+        values: '1000x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", item="I1", state="review", active="true"}'
+        values: '2000x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", item="I2", state="in-progress", active="true"}'
+        values: '1500x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", item="I2", state="done", active="false"}'
+        values: '3000x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="A", workflow="w", type="story", item="I3", state="review", active="true"}'
+        values: '3500x300'
+      - series: 'aw_item_last_transition_seconds{aw_workspace="ws1", service_instance_id="B", workflow="w", type="story", item="I3", state="done", active="false"}'
+        values: '2500x300'
+    promql_expr_test:
+      - expr: |
+          @panel:Stuck items: age since last transition (active only)@
+        eval_time: 10800s
+        exp_samples:
+          - labels: '{aw_workspace="ws1", workflow="w", type="story", item="I1", state="review", active="true"}'
+            value: 8800

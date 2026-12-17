@@ -1,0 +1,37 @@
+# Feature: assignment is a hand-off pin. Nothing clears it by itself: an action that should end the pin says so with `do: [unassign]`.
+# Keys shown: do (unassign, lease-release), uses (a template's `do` runs first, the action's `do` follows).
+# Human: assign an item to a role to pin it; the role's claim_next takes it first and other roles skip it.
+# The pin survives claims and any move whose action has no `unassign`: hand-off clears it, park keeps it.
+id: Assignment
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          hand-off: {uses: leave, roles: dev, to: review, do: [unassign]}   # releases the lease, then clears the pin: the reviewer starts unassigned
+          park: {roles: dev, to: parked, if: {lease-claimed-by: true}}   # a pause is not a hand-off: no `unassign`, so the pin and the lease stay
+      parked:
+        actions:
+          resume: {roles: human, to: backlog, do: [unassign]}   # the human ends the pin
+      review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {uses: leave, roles: reviewer, to: done}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

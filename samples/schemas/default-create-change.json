@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "default change create: a trivial change that skips analysis and design",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "spec"],
+  "properties": {
+    "title": { "$ref": "#/$defs/line", "description": "One-line title of the change." },
+    "spec": { "$ref": "#/$defs/spec", "description": "What to change, in which files, and the check that shows it works. At most 60 words." }
+  },
+  "$defs": {
+    "line": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+    "spec": { "type": "string", "pattern": "\\S", "maxLength": 420 }
+  }
+}

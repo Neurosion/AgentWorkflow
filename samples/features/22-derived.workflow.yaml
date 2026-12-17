@@ -1,0 +1,44 @@
+# Feature: derived views. A label computed from the item, its lease and its children; the stored state does not change.
+# Keys shown: derived (name, state, when), when: lease, when: children, first matching rule wins.
+# A derived label is read-only: queries and get_workflow show it next to the state, no action can move to it.
+id: Derived
+
+roles: [architect, dev, human]
+
+actions:
+  claim: {lease: true}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: architect}
+          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}}
+      in-progress:
+        actions:
+          claim: {roles: architect}
+          finished: {uses: leave, roles: architect, to: done}
+      done: {satisfies-dependencies: true}
+    derived:
+      # Rules are tried in order; the first whose `when` holds names the item.
+      - {name: blocked, when: [{children: flag, any-in: open}]}
+      - {name: being-worked, state: in-progress, when: [{lease: held}]}
+      - {name: waiting-on-tasks, state: in-progress, when: [{children: task, any-in: backlog}]}
+  task:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish: {uses: leave, roles: dev, to: done}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

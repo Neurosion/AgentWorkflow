@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "default story test-planned: architect output, design and tasks",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["design", "files-touched", "refactor", "items"],
+  "properties": {
+    "design": {
+      "$ref": "#/$defs/design",
+      "description": "One cohesive design: components, responsibilities, contracts, risks. Cite use cases and test cases by ID."
+    },
+    "files-touched": {
+      "$ref": "#/$defs/files",
+      "description": "Markdown bullets: each file created or changed, and why."
+    },
+    "refactor": {
+      "$ref": "#/$defs/refactor",
+      "description": "Result of checking whether existing code must change first so the feature fits without piling on debt: the refactor and why, or `none` plus what you checked. A needed refactor is the first task; the others depend on it."
+    },
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/task" },
+      "description": "Tasks to implement the design, narrowly scoped, each independently testable."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "design": { "type": "string", "pattern": "\\S", "maxLength": 3000 },
+    "files": { "type": "string", "pattern": "\\S", "maxLength": 1500 },
+    "refactor": { "type": "string", "pattern": "\\S", "maxLength": 600 },
+    "spec": { "type": "string", "pattern": "\\S", "maxLength": 420 },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title", "scope", "spec"],
+      "properties": {
+        "type": { "const": "task", "description": "Item type: task." },
+        "key": { "$ref": "#/$defs/text", "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit." },
+        "title": { "$ref": "#/$defs/text", "description": "One-line title of the task." },
+        "scope": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/text" },
+          "description": "Repo paths (globs) the task may edit: the files it names."
+        },
+        "depends-on": { "$ref": "#/$defs/ids", "description": "Tasks this one waits on: <submitting item id>.<key> of an entry in this submit." },
+        "spec": {
+          "$ref": "#/$defs/spec",
+          "description": "What to build and the test case IDs (AC<n>) that must pass. At most 60 words."
+        }
+      }
+    }
+  }
+}

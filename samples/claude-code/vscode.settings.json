@@ -1,0 +1,20 @@
+{
+  "terminal.integrated.env.windows": {
+    "STORE_KIND": "file",
+    "STORE_ROOT": "/abs/project/.agentworkflow/items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/default.workflow.yaml",
+    "SESSION_PUBLIC_KEY_PATH": "/home/you/.agentworkflow/keys/my-project.public.pem"
+  },
+  "terminal.integrated.env.linux": {
+    "STORE_KIND": "file",
+    "STORE_ROOT": "/abs/project/.agentworkflow/items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/default.workflow.yaml",
+    "SESSION_PUBLIC_KEY_PATH": "/home/you/.agentworkflow/keys/my-project.public.pem"
+  },
+  "terminal.integrated.env.osx": {
+    "STORE_KIND": "file",
+    "STORE_ROOT": "/abs/project/.agentworkflow/items",
+    "WORKFLOW_PATH": "/abs/AgentWorkflow/samples/default.workflow.yaml",
+    "SESSION_PUBLIC_KEY_PATH": "/home/you/.agentworkflow/keys/my-project.public.pem"
+  }
+}

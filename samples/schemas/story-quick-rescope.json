@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "quick fix rescope: new files (and tests) for the fit review to judge again",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["scope"],
+  "properties": {
+    "scope": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "pattern": "^(?![/\\\\]|[A-Za-z]:)(?!(.*[/\\\\])?\\.\\.([/\\\\]|$))(?=.*\\S).+$" },
+      "description": "Replaces the scope: repo-relative paths or globs. The old list is not kept."
+    },
+    "test-filter": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.=&|!~()]{1,200}(?!\\n)$",
+      "description": "Replaces the test filter; omitted, the old one stays."
+    }
+  }
+}

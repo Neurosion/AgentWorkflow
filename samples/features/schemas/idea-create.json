@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "idea create: the title and summary of a new idea",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "summary"],
+  "properties": {
+    "title": { "$ref": "#/$defs/text", "description": "One-line title of the idea." },
+    "summary": { "$ref": "#/$defs/text", "description": "What the idea is and why it matters." },
+    "criteria": { "type": "array", "items": { "$ref": "#/$defs/text" }, "description": "Acceptance criteria; each is stored with an AC<n> id." }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

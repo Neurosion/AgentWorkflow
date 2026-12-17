@@ -1,0 +1,30 @@
+# Feature: the smallest workflow. One work type, a claim, a terminal state.
+# Keys shown: id, roles, actions (template), types, initial, states, if, do, satisfies-dependencies, children.
+# A state with no way out is terminal; nothing declares it.
+id: Minimal
+
+roles: [dev, human]
+
+# Template: a state action named `claim` inherits this. `lease: true` makes it a claim (default lease duration).
+actions:
+  claim: {lease: true}
+
+types:
+  story:
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev}                 # no `to`: the dev takes the lease in place
+          # A move never touches the lease: the dev must hold it (`if`) and the finishing step gives it up (`do`).
+          finish: {roles: dev, to: done, if: {lease-claimed-by: true}, do: [lease-release]}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}
+
+# Which child types a parent type may have. "*" = any parent.

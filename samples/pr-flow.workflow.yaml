@@ -1,0 +1,54 @@
+# Prebuilt: dev and reviewer, landing through a pull request. Needs the catalog (Commands:Path = samples/commands.yaml),
+# Worktree:RepoRoot and a server variable AW_GH_TOKEN holding a narrowly scoped GitHub token.
+# The dev claims (worktree opens) and submits with a PR title: lint, tests, push and PR creation all run before the commit,
+# so a failure leaves the task where it was. The reviewer reviews on GitHub and approves here; the worktree goes.
+# A title is a single token (letters, digits, . _ : , ( ) / -; no spaces), e.g. Add-login-page.
+id: PR flow
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state checks it and releases it.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+
+types:
+  task:
+    root: {id-prefix: TASK-, id-width: 3}
+    create:
+      roles: [human]
+      output:
+        schema: schemas/kanban-card.json
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, to: in-progress, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+      in-progress:
+        actions:
+          expire:
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+            if: {fields-present: title}
+            output: {schema: schemas/pr-submit.json, bind: {title: null}}
+            before:
+              - lint
+              - run-tests
+              - push-branch
+              - {command: open-pr, with: {head: "{branch}", title: "{output.title}"}}
+          released: {uses: leave, roles: dev, to: backlog}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          # The merge happens on GitHub before this is called.
+          approved: {uses: leave, roles: reviewer, to: done, after: [remove-worktree]}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog}
+      done: {}

@@ -1,0 +1,6 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story plan resubmit: send the kept test plan to plan review",
+  "type": "object",
+  "additionalProperties": false
+}

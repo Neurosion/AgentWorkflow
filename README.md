@@ -1,0 +1,609 @@
+# AgentWorkflow
+
+AgentWorkflow keeps a team of AI agents on your process. You write the process once as a workflow file. AgentWorkflow then checks every work-item move an agent makes against it: who may claim a work item, which moves are allowed, and what must pass before work counts as done.
+
+[![CI](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
+[![Latest release](https://img.shields.io/github/v/release/Neurosion/AgentWorkflow?include_prereleases)](https://github.com/Neurosion/AgentWorkflow/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+- [The problem](#the-problem)
+- [How it works](#how-it-works)
+- [End-to-end work item walkthrough](#end-to-end-work-item-walkthrough)
+- [Other checks](#other-checks)
+- [Quick start](#quick-start)
+- [Example requests](#example-requests)
+- [Key terms](#key-terms)
+- [Documentation](#documentation)
+- [Status](#status)
+- [Contributing](#contributing)
+
+## The problem
+
+When several AI agents work on one project:
+
+- Two agents start the same task.
+- An agent says work is done when it is half finished.
+- An agent reports that tests pass without running them.
+- An agent invents facts, or writes poor code, and nobody checks before it merges.
+- An agent skips a rule written in its prompt.
+- Afterward, nobody can tell who did what, or when.
+
+AgentWorkflow enforces your rules outside the agent, so every work-item move follows the same process.
+
+## How it works
+
+Agents work through AgentWorkflow's tools. Each claim and each submit passes through your workflow's checks.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant S as AgentWorkflow
+    A->>S: claim a work item
+    Note over S: checks the workflow: may this role claim it?
+    S-->>A: lease (one owner, set time) and context (only the parts this step needs)
+    Note over A: does the work
+    A->>S: submit a move and its output
+    Note over S: checks the workflow: role allowed, output matches the schema, tests and other commands pass
+    alt every check passes
+        S-->>A: move saved and recorded in history
+    else a check fails
+        S-->>A: refused with the reasons, nothing saved
+    end
+```
+
+### Interfaces: MCP, CLI
+
+- **Agents** use AgentWorkflow's [MCP](https://modelcontextprotocol.io) tools. Any MCP client can connect. `aw setup` configures Claude Code, Cursor and VS Code for you.
+- **People and scripts** use the `aw` command line: setup, tokens, running agents, the dashboard and the same work-item actions the agents have.
+
+## End-to-end work item walkthrough
+
+The examples below use one work item, `STORY-1`, and the workflow in [samples/readme.workflow.yaml](samples/readme.workflow.yaml). An analyst defines the story, a dev builds it and a reviewer checks it. Replies are abridged.
+
+| State | Claimed by | Moves out |
+|---|---|---|
+| `backlog` | analyst | `defined` to `ready` |
+| `ready` | dev | `submitted` to `in-review` |
+| `in-review` | reviewer | `approved` to `done`, `changes-requested` to `ready` |
+| `done` | | |
+
+Each section below covers one problem, in the order the story meets it.
+
+| Problem | What stops it |
+|---|---|
+| Work comes back incomplete | [Output must match a schema](#1-output-must-match-a-schema) |
+| An agent works from the wrong information | [Context limited to the current step](#2-context-limited-to-the-current-step) |
+| Two agents start the same task | [Claims and leases](#3-claims-and-leases) |
+| An agent reports tests that never ran | [Pre-move checks](#4-pre-move-checks) |
+| An agent skips a rule in its prompt | [Role permissions](#5-role-permissions) |
+| A reviewer skips an acceptance criterion | [Reviews cover every acceptance criterion](#6-reviews-cover-every-acceptance-criterion) |
+| Nobody can tell who did what | [Move history](#7-move-history) |
+
+---
+
+### 1. Output must match a schema
+
+The rule: defining a story needs a description and at least one acceptance criterion.
+
+The analyst creates the story and claims it.
+
+The analyst calls `create_item`:
+
+```json
+{ "type": "story", "output": { "title": "Lock accounts after failed logins" } }
+```
+
+The server replies:
+
+```json
+{ "id": "STORY-1", "type": "story", "state": "backlog" }
+```
+
+The analyst calls `claim_next`:
+
+```json
+{}
+```
+
+The server replies:
+
+```json
+{ "item": "STORY-1", "state": "backlog" }
+```
+
+The workflow limits the `defined` move to the analyst and names an output schema:
+
+```yaml
+backlog:
+  actions:
+    # ...
+    defined:
+      uses: leave
+      roles: [analyst]
+      to: ready
+      output:
+        schema: schemas/readme.story-defined.json
+```
+
+<details>
+<summary>The schema, <code>schemas/readme.story-defined.json</code></summary>
+
+```json
+{
+  "type": "object",
+  "required": ["description", "criteria"],
+  "properties": {
+    "description": { "type": "string" },
+    "criteria": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+  },
+  "additionalProperties": false
+}
+```
+
+</details>
+
+The analyst forgets the criteria.
+
+The analyst calls `submit`:
+
+```json
+{
+  "item": "STORY-1",
+  "trigger": "defined",
+  "output": { "description": "Lock an account for 15 minutes after 5 failed logins." }
+}
+```
+
+The server refuses:
+
+```json
+{
+  "violations": [
+    { "code": "schema-invalid" }
+  ]
+}
+```
+
+Nothing is saved. The analyst adds the criteria and submits again. The server stores them as `AC1` and `AC2`.
+
+The analyst calls `submit`:
+
+```json
+{
+  "item": "STORY-1",
+  "trigger": "defined",
+  "output": {
+    "description": "Lock an account for 15 minutes after 5 failed logins.",
+    "criteria": [
+      "The 5th failed login locks the account.",
+      "A locked account unlocks after 15 minutes."
+    ]
+  }
+}
+```
+
+The server replies:
+
+```json
+{ "item": "STORY-1", "state": "ready" }
+```
+
+A field the schema does not list is refused too.
+
+---
+
+### 2. Context limited to the current step
+
+The rule: the dev who claims a `ready` story reads its description and criteria.
+
+```yaml
+ready:
+  context:
+    parts: [description, criteria]
+```
+
+The dev calls `claim_next`:
+
+```json
+{}
+```
+
+<details>
+<summary>The server replies</summary>
+
+```json
+{
+  "item": "STORY-1",
+  "state": "ready",
+  "context": {
+    "parts": {
+      "description": "Lock an account for 15 minutes after 5 failed logins.",
+      "criteria": "AC1: The 5th failed login locks the account.\nAC2: A locked account unlocks after 15 minutes."
+    }
+  }
+}
+```
+
+</details>
+
+The claim reply carries what the step needs. Open review findings are added when the story comes back from review.
+
+---
+
+### 3. Claims and leases
+
+The rule: a claim takes a lease for 2 hours.
+
+```yaml
+actions:
+  claim:
+    lease: PT2H   # 2 hours, as an ISO 8601 duration
+```
+
+This dev is `dev-1`. It holds `STORY-1`. A second dev asks for work.
+
+The dev-2 calls `claim_next`:
+
+```json
+{}
+```
+
+The server refuses:
+
+```json
+{
+  "violations": [
+    { "code": "no-ready-task" }
+  ]
+}
+```
+
+---
+
+### 4. Pre-move checks
+
+The rule: sending a story to review runs lint, build and tests first.
+
+```yaml
+ready:
+  # ...
+  actions:
+    # ...
+    submitted:
+      uses: leave
+      roles: [dev]
+      to: in-review
+      before: [lint, build, run-tests]
+```
+
+The dev says the work is done. `run-tests` fails.
+
+The dev calls `submit`:
+
+```json
+{ "item": "STORY-1", "trigger": "submitted", "output": {} }
+```
+
+The server refuses:
+
+```json
+{
+  "violations": [
+    { "code": "command-failed" }
+  ]
+}
+```
+
+Nothing is saved. The commands come from a catalog you control: [command examples](docs/command-examples.md). The dev fixes the tests and submits again.
+
+The dev calls `submit`:
+
+```json
+{ "item": "STORY-1", "trigger": "submitted", "output": {} }
+```
+
+The server replies:
+
+```json
+{ "item": "STORY-1", "state": "in-review" }
+```
+
+---
+
+### 5. Role permissions
+
+The rule: only a reviewer can approve.
+
+```yaml
+in-review:
+  # ...
+  actions:
+    # ...
+    approved:
+      uses: leave       # only the lease holder can move it; the move frees the lease
+      roles: [reviewer]
+      to: done
+```
+
+The dev calls `submit`:
+
+```json
+{
+  "item": "STORY-1",
+  "trigger": "approved",
+  "output": { "outcome": "clean", "met": ["AC1", "AC2"], "unmet": [], "findings": [] }
+}
+```
+
+The server refuses:
+
+```json
+{
+  "violations": [
+    { "code": "no-action", "message": "No action for 'submit' in state 'in-review'." }
+  ]
+}
+```
+
+Only the `reviewer` role has `approved`, so the dev has no such move here. Retrying gets the same refusal.
+
+---
+
+### 6. Reviews cover every acceptance criterion
+
+The rule: the reviewer marks each acceptance criterion met or unmet. Only a clean review reaches `done`.
+
+```yaml
+in-review:
+  # ...
+  output:
+    schema: schemas/review-pending.json
+    review:
+      covers: criteria
+      # ...
+  actions:
+    # ...
+    approved:
+      uses: leave
+      roles: [reviewer]
+      to: done
+      when:
+        outcome: clean
+    changes-requested:
+      uses: leave
+      roles: [reviewer]
+      to: ready
+      when:
+        outcome: findings
+```
+
+The reviewer claims the story.
+
+The reviewer calls `claim_next`:
+
+```json
+{}
+```
+
+The server replies:
+
+```json
+{ "item": "STORY-1", "state": "in-review" }
+```
+
+The reviewer skips `AC2`.
+
+The reviewer calls `submit`:
+
+```json
+{
+  "item": "STORY-1",
+  "trigger": "approved",
+  "output": { "outcome": "clean", "met": ["AC1"], "unmet": [], "findings": [] }
+}
+```
+
+The server refuses:
+
+```json
+{
+  "violations": [
+    { "code": "criteria-uncovered" }
+  ]
+}
+```
+
+The reviewer finds `AC2` unmet and sends the story back.
+
+The reviewer calls `submit`:
+
+```json
+{
+  "item": "STORY-1",
+  "trigger": "changes-requested",
+  "output": {
+    "outcome": "findings",
+    "met": ["AC1"],
+    "unmet": ["AC2"],
+    "unmet-reasons": { "AC2": "The lock never expires." },
+    "findings": []
+  }
+}
+```
+
+The server replies:
+
+```json
+{ "item": "STORY-1", "state": "ready" }
+```
+
+The next dev's claim includes the finding.
+
+The dev-2 calls `claim_next`:
+
+```json
+{}
+```
+
+<details>
+<summary>The server replies</summary>
+
+```json
+{
+  "item": "STORY-1",
+  "state": "ready",
+  "context": {
+    "feedback": [
+      {
+        "outcome": "findings",
+        "by": "reviewer",
+        "findings": [
+          { "title": "AC2", "text": "The lock never expires." }
+        ]
+      }
+    ]
+  }
+}
+```
+
+</details>
+
+The server checks that every criterion is accounted for; whether a `met` mark is true is the reviewer's call, so use a reviewer role separate from the builder.
+
+---
+
+### 7. Move history
+
+Anyone calls `get_item`:
+
+```json
+{ "item": "STORY-1", "include": ["history"] }
+```
+
+<details>
+<summary>The server replies</summary>
+
+```json
+{
+  "id": "STORY-1",
+  "history": [
+    { "from": "backlog", "to": "backlog", "role": "analyst", "actor": "analyst-1", "at": "...", "trigger": "story:backlog/claim" },
+    { "from": "backlog", "to": "ready", "role": "analyst", "actor": "analyst-1", "at": "...", "trigger": "story:backlog/defined" }
+  ]
+}
+```
+
+</details>
+
+The reply lists all seven moves; the first two are shown. Each lists who made it and when.
+
+## Other checks
+
+| Check | What it does | Sample |
+|---|---|---|
+| Leases | A claim expires, and the work item goes back to the queue. | [03-leases](samples/features/03-leases.workflow.yaml) |
+| File scope | While an agent holds a task, a hook blocks its edits outside the files the task names. Without the hook, the submit still refuses committed changes outside them. | [19-path-sets](samples/features/19-path-sets.workflow.yaml) |
+| Ask a human | A workflow can offer an `ask` move. The agent files a question, and its work item waits for a human answer. | [13-ask-and-answer](samples/features/13-ask-and-answer.workflow.yaml) |
+| Review limits | After too many send-backs, the work item goes to a human. | [14-bounce-cap](samples/features/14-bounce-cap.workflow.yaml) |
+| Sub-tasks | A story can finish only when its tasks are settled and no flag is open. | [10-children-and-rollups](samples/features/10-children-and-rollups.workflow.yaml) |
+| Dependencies | With a `depends-on` link that checks `deps-satisfied`, a work item cannot be claimed until the items it depends on are finished. | [11-links](samples/features/11-links.workflow.yaml) |
+
+## Quick start
+
+You need an AI tool that supports MCP, the [.NET 10 SDK](https://dotnet.microsoft.com/download) and git.
+
+1. Install `aw` from a clone. These commands work in PowerShell, bash and zsh:
+
+   ```sh
+   git clone https://github.com/Neurosion/AgentWorkflow.git
+   dotnet pack AgentWorkflow/src/AgentWorkflow.Cli -c Release -o aw-feed
+   dotnet pack AgentWorkflow/src/AgentWorkflow.Mcp -c Release -o aw-feed
+   dotnet tool install --global AgentWorkflow.Cli --prerelease --add-source aw-feed
+   ```
+
+   `aw` not found? Add the .NET tools folder to your PATH: [install `aw`](docs/getting-started.md#install-aw).
+
+2. In your project folder, run setup. `<feed>` is the full path of the aw-feed folder.
+
+   ```sh
+   aw setup --source <feed>
+   ```
+
+   Setup connects your AI tool and sets up agent tokens. It asks for a passphrase to protect the private key. With no workflow file, it writes the `kanban` starter workflow, with roles `agent` and `human`. To use the dev and reviewer workflow instead, save it first: [getting started, step 1](docs/getting-started.md#1-save-the-workflow).
+
+3. Make a token for each agent and give it to that agent. It asks for the setup passphrase.
+
+   ```sh
+   aw mint-token --env-file .agentworkflow/local.env --workflow default --role agent --actor agent-1
+   ```
+
+4. Restart your AI tool and ask the agent: **"Show me what's available."**
+
+[Getting started](docs/getting-started.md) walks through this with a sample workflow and two agents, in about 20 minutes. Other ways to install, including downloads that need no .NET SDK: [user guide](docs/user-guide.md#setup).
+
+## Example requests
+
+Ask the agent in plain words. It picks the tool.
+
+| You say | Tool | What happens |
+|---|---|---|
+| "Show me what's available" | `query_work_items` (`ready=true`) | Lists work items this role can take |
+| "Claim the next work item" | `claim_next` | Takes the next ready work item |
+| "What can I do with this work item?" | `get_item` (`include: ["moves"]`) | Lists the allowed moves and what blocks the others |
+| "Move it to review" | `submit` | Makes the move, or refuses with reasons |
+| "Show the workflow" | `get_workflow(view=diagram)` | Draws the workflow |
+| "Show me the board" | `workflow_summary` (operator profile) | Counts per state, who holds what, recent moves |
+
+A workflow can also let an agent ask a human a question or report an issue: [feature samples](samples/features/FEATURES.md). Every tool: [tool reference](docs/tool-reference.md).
+
+## Key terms
+
+| Word | Meaning |
+|---|---|
+| Work item | One piece of work, stored as one file. |
+| Workflow | The YAML file that lists the allowed moves. |
+| State | Where a work item is now, such as `in-review`. |
+| Role | A job, such as `dev` or `reviewer`. Each agent acts as one role. |
+| Claim, lease | A time-limited hold on a work item. Only the holder can move it. |
+| Token | A signed pass that gives an agent its role. |
+
+More: [glossary](docs/glossary.md).
+
+## Documentation
+
+| To… | Read |
+|---|---|
+| Install and watch two agents finish a work item | [Getting started](docs/getting-started.md) |
+| Look up a word | [Glossary](docs/glossary.md) |
+| Copy a recipe for one feature | [Feature samples](samples/features/FEATURES.md) |
+| Build a workflow, step by step | [Build a workflow](docs/build-a-workflow.md) |
+| Run tests, merges or pull requests on a move | [Command examples](docs/command-examples.md) |
+| Set up, run and look after it | [User guide](docs/user-guide.md) |
+| Look up a workflow key | [Workflow reference](docs/workflow-reference.md) |
+| Look up a tool or violation code | [Tool reference](docs/tool-reference.md) |
+| Look up a command's options | [CLI reference](docs/cli-reference.md) |
+| Look up a setting | [Configuration](docs/configuration.md) |
+| Brief an agent | [Agent instructions](docs/agent-instructions.md) |
+| Contribute | [Contributing](CONTRIBUTING.md) |
+| Understand the code | [Architecture](docs/architecture.md) |
+| Add a tool, guard or store | [Extending](docs/extending.md) |
+| Cut a release | [Releasing](docs/releasing.md) |
+
+## Status
+
+Early prerelease.
+
+- Try it on a scratch project first.
+- Run one agent session per role. Several roles in one session is untested.
+
+## Contributing
+
+AgentWorkflow is a C# MCP server on .NET 10. Build with `dotnet build`, test with `dotnet test`.
+
+- Rules for commits and pull requests: [CONTRIBUTING.md](CONTRIBUTING.md)
+- First build: [development setup](docs/dev-setup.md)
+- Run this repo's own work through AgentWorkflow: [dogfood build workflow](docs/dogfood-build.md)
+
+## License
+
+[MIT](LICENSE)

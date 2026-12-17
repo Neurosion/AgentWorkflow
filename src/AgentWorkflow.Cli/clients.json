@@ -1,0 +1,62 @@
+[
+  {
+    "name": "claude",
+    "detect": [".claude", "CLAUDE.md", ".mcp.json"],
+    "mcpConfig": ".mcp.json",
+    "serversKey": "mcpServers",
+    "type": "stdio",
+    "env": "file",
+    "instructions": "CLAUDE.md",
+    "importBlock": ".claude/agentworkflow.md",
+    "skills": ".claude/skills",
+    "docs": ".claude/agentworkflow",
+    "permissionsConfig": ".claude/settings.json",
+    "deny": [
+      "Read({keys}/**)",
+      "Edit({keys}/**)",
+      "Bash(*.agentworkflow*keys*)",
+      "Bash(*mint-token*)",
+      "Bash(aw mint*)",
+      "Bash(*AgentWorkflow.Cli*mint*)"
+    ],
+    "scopeHookMatcher": "Write|Edit|MultiEdit|NotebookEdit",
+    "next": "Restart Claude Code in this project."
+  },
+  {
+    "name": "cursor",
+    "detect": [".cursor"],
+    "mcpConfig": ".cursor/mcp.json",
+    "serversKey": "mcpServers",
+    "env": "file",
+    "envFileArg": "${workspaceFolder}/.agentworkflow/local.env",
+    "instructions": "AGENTS.md",
+    "skills": ".agents/skills",
+    "docs": ".agents/agentworkflow",
+    "next": "Restart Cursor in this project."
+  },
+  {
+    "name": "vscode",
+    "detect": [".vscode"],
+    "mcpConfig": ".vscode/mcp.json",
+    "serversKey": "servers",
+    "type": "stdio",
+    "env": "file",
+    "envFileArg": "${workspaceFolder}/.agentworkflow/local.env",
+    "instructions": "AGENTS.md",
+    "skills": ".agents/skills",
+    "docs": ".agents/agentworkflow",
+    "tasksConfig": ".vscode/tasks.json",
+    "next": "Reload VS Code in this project and start the `workflow` server (MCP: List Servers). Dashboard: Terminal > Run Task > Workflow dashboard."
+  },
+  {
+    "name": "generic",
+    "detect": [],
+    "mcpConfig": ".agentworkflow/mcp.json",
+    "serversKey": "mcpServers",
+    "env": "file",
+    "instructions": "AGENTS.md",
+    "skills": ".agents/skills",
+    "docs": ".agents/agentworkflow",
+    "next": "Copy the `workflow` entry from .agentworkflow/mcp.json into your AI tool's MCP config, then restart the tool."
+  }
+]

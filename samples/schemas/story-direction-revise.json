@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story direction revise: change the technical direction in place",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["technical-direction"],
+  "properties": {
+    "technical-direction": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Replaces the technical direction: premises, decisions, components, contracts and risks."
+    }
+  }
+}

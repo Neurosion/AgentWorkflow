@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Use cases and contracts every interface shares. References Core only; never a store (LayerDependencyTests). -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
+    <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.Abstractions" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Options.ConfigurationExtensions" Version="10.0.12" />
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
+    <PackageReference Include="Polly.Core" Version="8.8.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="AgentWorkflow.Composition" />
+    <InternalsVisibleTo Include="AgentWorkflow.Mcp" />
+    <InternalsVisibleTo Include="AgentWorkflow.Cli" />
+    <InternalsVisibleTo Include="AgentWorkflow.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="AgentWorkflow.Core.Contracts" />
+  </ItemGroup>
+
+</Project>

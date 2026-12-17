@@ -1,0 +1,21 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "title"],
+        "properties": {
+          "type": {"const": "task"},
+          "key": {"type": "string", "pattern": "[^ ]"},
+          "title": {"type": "string", "pattern": "[^ ]"}
+        }
+      }
+    }
+  }
+}

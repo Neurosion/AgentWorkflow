@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story revise: change a story's definition text in place",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "title": {
+      "$ref": "#/$defs/text",
+      "description": "New one-line title."
+    },
+    "brief": {
+      "$ref": "#/$defs/text",
+      "description": "Replaces the brief."
+    },
+    "description": {
+      "$ref": "#/$defs/text",
+      "description": "Replaces the description."
+    },
+    "use-cases": {
+      "$ref": "#/$defs/text",
+      "description": "Replaces the use cases."
+    },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^AC[1-9][0-9]*$"
+          },
+          "text": {
+            "$ref": "#/$defs/text"
+          }
+        }
+      },
+      "description": "Existing criteria to reword, each by its AC<n> id. An unknown id is refused. New criteria: the criteria-added action."
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S"
+    }
+  }
+}

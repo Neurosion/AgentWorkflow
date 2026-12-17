@@ -1,0 +1,120 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-10-17/server.schema.json",
+  "description": "Enforces a YAML-defined process on AI agents working through shared work items; stores items as markdown files or in an Obsidian vault",
+  "name": "io.github.neurosion/agentworkflow",
+  "version": "0.1.0-beta",
+  "packages": [
+    {
+      "registryType": "nuget",
+      "identifier": "AgentWorkflow.Mcp",
+      "version": "0.1.0-beta",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "Workflows__default__Path",
+          "description": "Absolute path to the workflow definition YAML",
+          "isRequired": true,
+          "format": "string"
+        },
+        {
+          "name": "Store__Kind",
+          "description": "Work-item store: 'file' (default, markdown files) or 'obsidian'",
+          "isRequired": false,
+          "format": "string",
+          "default": "file"
+        },
+        {
+          "name": "Store__File__Root",
+          "description": "Folder holding file-store items; default .agentworkflow/items in the working directory",
+          "isRequired": false,
+          "format": "filepath"
+        },
+        {
+          "name": "Store__File__NotesFolder",
+          "description": "Folder under Store__File__Root for the items; empty keeps them directly in the root",
+          "isRequired": false,
+          "format": "string",
+          "default": ""
+        },
+        {
+          "name": "Store__File__TempFolder",
+          "description": "Folder under Store__File__Root for the plan log",
+          "isRequired": false,
+          "format": "string",
+          "default": ".agentworkflow"
+        },
+        {
+          "name": "Session__PublicKeyPath",
+          "description": "PEM public key (P-256) that verifies identity tokens; the server never holds the private key.",
+          "isRequired": false,
+          "format": "filepath"
+        },
+        {
+          "name": "Identity__Credential",
+          "description": "Connection identity: one token for this server process; tools then take no token argument. Set per agent by its launcher",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        },
+        {
+          "name": "Store__Obsidian__Command",
+          "description": "Obsidian CLI executable used when Store__Kind is obsidian",
+          "isRequired": false,
+          "format": "string",
+          "default": "obsidian"
+        },
+        {
+          "name": "Store__Obsidian__Vault",
+          "description": "Vault name passed as vault=<name> on every Obsidian CLI call when Store__Kind is obsidian; unset uses the CLI's active vault",
+          "isRequired": false,
+          "format": "string"
+        },
+        {
+          "name": "Store__Obsidian__Folder",
+          "description": "Vault-relative folder holding item notes when Store__Kind is obsidian",
+          "isRequired": false,
+          "format": "string",
+          "default": "work-items"
+        },
+        {
+          "name": "Store__Obsidian__ListBatchSize",
+          "description": "Notes read per page when listing when Store__Kind is obsidian",
+          "isRequired": false,
+          "format": "string",
+          "default": "100"
+        },
+        {
+          "name": "Store__Obsidian__TimeoutSeconds",
+          "description": "Seconds one CLI process may run when Store__Kind is obsidian",
+          "isRequired": false,
+          "format": "string",
+          "default": "30"
+        },
+        {
+          "name": "Store__Obsidian__TraceEvalDir",
+          "description": "Folder that receives each eval script for debugging when Store__Kind is obsidian; unset writes none",
+          "isRequired": false,
+          "format": "filepath"
+        },
+        {
+          "name": "Store__Obsidian__ScriptDir",
+          "description": "Absolute folder for the loader file of a long eval script when Store__Kind is obsidian; unset uses ~/.agentworkflow/obsidian-eval",
+          "isRequired": false,
+          "format": "filepath"
+        },
+        {
+          "name": "Engine__PlanLogPath",
+          "description": "Folder for the plan log; required when Store__Kind is obsidian (the file store keeps it beside its items)",
+          "isRequired": false,
+          "format": "filepath"
+        }
+      ]
+    }
+  ],
+  "repository": {
+    "url": "https://github.com/Neurosion/AgentWorkflow",
+    "source": "github"
+  }
+}

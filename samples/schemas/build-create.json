@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "build story create: a story a builder agent can take straight to code",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "title",
+    "description",
+    "criteria"
+  ],
+  "properties": {
+    "title": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 200,
+      "description": "One-line title of the story."
+    },
+    "description": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "What the story delivers and why, with any design notes the builder needs; written to the Description section."
+    },
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "pattern": "\\S",
+        "maxLength": 500
+      },
+      "description": "Testable acceptance criteria, one per entry, without ids; stored as AC1, AC2, ..."
+    },
+    "depends-on": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[A-Z][A-Z0-9-]*[0-9]$"
+      },
+      "description": "Ids of stories that must be done before a builder may claim this one."
+    }
+  }
+}

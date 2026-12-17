@@ -1,0 +1,31 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ask or escalate: one or more decisions for a human; the item parks until they are answered",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/item" },
+      "description": "Questions for a human, one decision each; the item waits until they are answered."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "ids": { "type": "array", "items": { "$ref": "#/$defs/text" } },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "title"],
+      "properties": {
+        "type": { "const": "decision", "description": "Item type: decision." },
+        "key": { "$ref": "#/$defs/text", "description": "Id suffix for this entry: it becomes <submitting item id>.<key>. Unique in this submit." },
+        "title": { "$ref": "#/$defs/text", "description": "One-line title of the decision." },
+        "depends-on": { "$ref": "#/$defs/ids", "description": "Items this one waits on: <submitting item id>.<key> of an entry in this submit, or an existing id." },
+        "description": { "$ref": "#/$defs/text", "description": "What the decision is about, as markdown." }
+      }
+    }
+  }
+}

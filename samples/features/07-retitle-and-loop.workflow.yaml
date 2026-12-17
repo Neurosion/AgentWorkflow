@@ -1,0 +1,56 @@
+# Feature: retitle an item, and loop in a state, without moving it.
+# Keys shown: an output schema whose `title` property replaces the item title, a self-loop (`to` names the current state),
+# one schema writing the title and two section parts, report-issue with no `to`.
+# A self-loop is an ordinary move to the same state: it is recorded in history but changes nothing else. No move touches
+# the lease, so the claim stays and the holder can loop again. A schema property named after a declared part writes that part,
+# checked against the part's schema (here the title part: non-blank).
+# A flag filed by report-issue never blocks a move.
+id: Retitle and loop
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  report-issue:
+    roles: everyone
+    output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  summary: {type: string, contentMediaType: text/plain, title: Summary}
+  details: {type: string, contentMediaType: text/plain, title: Details}
+
+types:
+  ticket:
+    initial: working
+    shared:
+      - {in: non-terminal, actions: {report-issue: }}
+    states:
+      working:
+        actions:
+          claim: {roles: dev}
+          # Retitle only; stays in working and keeps the lease.
+          rename: {roles: dev, to: working, output: {schema: schemas/ticket-rename.json}}
+          # Loop with no output: nothing changes but the history.
+          again: {roles: dev, to: working}
+          # One submit: validate against the schema, retitle, and write the sections.
+          amend:
+            roles: dev
+            to: working
+            output:
+              schema: schemas/ticket-amend.json
+          finish: {uses: leave, roles: dev, to: done}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

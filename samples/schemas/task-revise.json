@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "task revise: change a filed task's title, description or dependencies in place",
+  "type": "object",
+  "additionalProperties": false,
+  "minProperties": 1,
+  "properties": {
+    "title": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Replaces the task's one-line title."
+    },
+    "description": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Replaces the task's description, as markdown."
+    },
+    "depends-on": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "description": "Replaces the items this one waits on: existing ids only. An empty list clears them."
+    }
+  }
+}

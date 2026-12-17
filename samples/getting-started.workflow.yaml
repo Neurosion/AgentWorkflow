@@ -1,0 +1,34 @@
+id: Reviewed
+roles: [dev, reviewer]
+
+actions:
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+
+types:
+  task:
+    root: {id-prefix: DEMO-}                                 # ids DEMO-1, DEMO-2, ...
+    create:
+      roles: [dev]                                           # who may create a task with create_item
+      output: {schema: schemas/getting-started.task-create.json}         # the call carries a title and a description
+    initial: open
+    states:
+      open:
+        actions:
+          start: {roles: dev, to: in-progress, lease: PT2H}   # the dev claims it for 2 hours
+      in-progress:
+        context: {parts: [description]}                  # what the dev reads after claiming
+        actions:
+          ready-for-review: {uses: leave, roles: dev, to: in-review}
+          expire: {roles: system, on: lease-expired, to: open, do: [lease-release]}   # abandoned? back to open
+      in-review:
+        context: {parts: [description]}                  # what the reviewer reads after claiming
+        actions:
+          review: {roles: reviewer, lease: PT1H}             # no `to`: the reviewer claims it in place
+          approve: {uses: leave, roles: reviewer, to: done}
+          changes-requested: {uses: leave, roles: reviewer, to: open}
+      done: {satisfies-dependencies: true}                  # no way out: finished; work items waiting on it may start

@@ -1,0 +1,8 @@
+# Catalog for workflow-before.yaml: one harmless command whose only job is to take a `path` input through the allowlist.
+commands:
+  check-reuse-path:
+    executable: {name: dotnet, args: [--version]}
+    inputs:
+      path: "[A-Za-z0-9_./-]{1,200}"
+    timeout: 1m
+    env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT]

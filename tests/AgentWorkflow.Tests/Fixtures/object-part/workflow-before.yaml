@@ -1,0 +1,46 @@
+# Object-part workflow plus two `before` steps on drafted, to see what a command can read of the part (AC17): design-amend passes the
+# object as `{output.design}`, design-check passes a scalar `{item.id}`. Needs commands.yaml.
+roles: [dev, reviewer, human]
+
+label: title
+parts:
+  title: {type: string, minLength: 1, title: Title}
+  design: {type: object, title: Design}
+
+types:
+  story:
+    root: {id-prefix: STORY-, id-width: 3}
+    create:
+      roles: [human]
+      output: {schema: schemas/create.json}
+    initial: backlog
+    states:
+      backlog:
+        context: {parts: [title]}
+        actions:
+          claim: {roles: dev, to: drafting, lease: PT1H}
+      drafting:
+        actions:
+          drafted:
+            roles: dev
+            to: drafted
+            if: {lease-claimed-by: true}
+            output: {schema: schemas/design.json}
+            do: [lease-release]
+      drafted:
+        actions:
+          claim: {roles: [dev, reviewer], to: reviewing, lease: PT1H}
+          design-amend:
+            roles: dev
+            to: drafted
+            before: [{command: check-reuse-path, with: {path: "{output.design}"}}]
+            output: {schema: schemas/design.json}
+          design-check:
+            roles: dev
+            to: drafted
+            before: [{command: check-reuse-path, with: {path: "{item.id}"}}]
+            output: {schema: schemas/design.json}
+      reviewing:
+        context: {parts: [design]}
+        actions:
+          reviewed: {roles: [dev, reviewer], to: drafted, if: {lease-claimed-by: true}, do: [lease-release]}

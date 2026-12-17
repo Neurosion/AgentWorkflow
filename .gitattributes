@@ -1,0 +1,10 @@
+# Tests compare against LF literals (yaml, notes, scripts); a Windows runner with autocrlf=true would check out CRLF.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.ps1 text eol=lf

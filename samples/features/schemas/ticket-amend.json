@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ticket amend: retitle plus summary and details",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "summary", "details"],
+  "properties": {
+    "title": { "$ref": "#/$defs/text", "description": "New ticket title; replaces the current one." },
+    "summary": { "$ref": "#/$defs/text", "description": "Text written to the Summary section." },
+    "details": { "$ref": "#/$defs/text", "description": "Text written to the Details section." }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

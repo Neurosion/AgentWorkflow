@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "default story backlog: business-analyst output, the problem and its use cases",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["problem", "use-cases"],
+  "properties": {
+    "problem": {
+      "$ref": "#/$defs/problem",
+      "description": "Who has the problem, what hurts, the outcome wanted, what is out of scope. Settled with the requester by short questions first. At most 150 words."
+    },
+    "use-cases": {
+      "$ref": "#/$defs/useCases",
+      "description": "Markdown bullets, one line each, numbered UC1, UC2, ... Cover the happy path and the unhappy paths (bad input, missing data, failure, no permission)."
+    }
+  },
+  "$defs": {
+    "problem": { "type": "string", "pattern": "\\S", "maxLength": 1100 },
+    "useCases": { "type": "string", "pattern": "\\S", "maxLength": 1800 }
+  }
+}

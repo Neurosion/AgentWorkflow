@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Maintainer benchmark, outside src/ so the layer fitness tests do not scan it. Never packed or shipped. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <!-- Cli: the in-process tool runner is the only public door to ToolCalls. Stores: the store mode times the file store directly. -->
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AgentWorkflow.Cli\AgentWorkflow.Cli.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Stores\AgentWorkflow.Stores.csproj" />
+    <ProjectReference Include="..\..\src\AgentWorkflow.Core\AgentWorkflow.Core.csproj" />
+  </ItemGroup>
+
+</Project>

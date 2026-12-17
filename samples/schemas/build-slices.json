@@ -1,0 +1,47 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "build slices: a story split into small tier-tagged slices, each with only the context its builder needs",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/slice" },
+      "description": "One entry per slice, filed under the story. The type picks the model tier."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S", "maxLength": 600 },
+    "slice": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "key", "title", "criteria", "target", "check"],
+      "properties": {
+        "type": {
+          "enum": ["slice-low", "slice-mid", "slice-high"],
+          "description": "Tier. slice-low: mechanical (known file, pattern to copy, pass check). slice-mid: small design call. slice-high: hard design call."
+        },
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$", "description": "Short entry name; siblings in this submit link to <story id>.<key>." },
+        "title": { "type": "string", "pattern": "\\S", "maxLength": 120, "description": "One outcome, one line." },
+        "criteria": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/text" },
+          "description": "Pass conditions of this slice only, compressed; stored as AC1, AC2, ..."
+        },
+        "target": { "$ref": "#/$defs/text", "description": "Files or symbols to change, repo-relative. With pattern, check and notes, the slice's own context; the builder reads nothing else." },
+        "pattern": { "$ref": "#/$defs/text", "description": "Existing code to copy or follow, as path:symbol." },
+        "check": { "$ref": "#/$defs/text", "description": "Command that proves it, e.g. a dotnet test filter." },
+        "notes": { "$ref": "#/$defs/text", "description": "Design hints a mid or high slice needs; omit for low." },
+        "depends-on": {
+          "type": "array",
+          "items": { "type": "string", "pattern": "\\S" },
+          "description": "Sibling slices this one needs: <story id>.<key> of an entry in this submit, or an existing slice id. Written as a depends-on link: the slice cannot be claimed until each one is done."
+        }
+      }
+    }
+  }
+}

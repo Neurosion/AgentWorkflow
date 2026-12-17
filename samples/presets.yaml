@@ -1,0 +1,11 @@
+# The workflows `aw setup` can write (`aw setup --preset <name>`, `aw setup --list-presets`). Each entry: a one-line description and the workflow file
+# (relative to this file); the schema files the workflow references are shipped with it. The first entry is what setup writes when you name none.
+# `commands` is the command catalog (relative to this file) setup writes beside the workflow when the project names none.
+kanban:
+  description: "Basic kanban board: cards move todo, doing, done."
+  workflow: kanban.workflow.yaml
+  commands: starter.commands.yaml
+default:
+  description: "Software-design process: stories, design review, test plan, tasks and code review."
+  workflow: default.workflow.yaml
+  commands: starter.commands.yaml

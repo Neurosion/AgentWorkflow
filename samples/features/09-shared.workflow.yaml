@@ -1,0 +1,33 @@
+# Feature: shared rules. State one rule once; the loader expands it onto many actions or states.
+# Keys shown: shared, for (moves, leaving), in (a state, a list, non-terminal), roles, except, if, do, actions.
+# Two forms. `{for, ...}` adds guards and steps to every action it matches. `{in, actions}` adds the named actions
+# to every state it selects. Nothing is applied at run time.
+id: Shared rules
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  obsoleted: {roles: human, to: obsolete}
+
+types:
+  story:
+    initial: backlog
+    shared:
+      # Every dev action that leaves a state checks the lease and releases it. No action repeats these two lines.
+      - {for: leaving, roles: [dev], except: [claim], if: {lease-claimed-by: true}, do: [lease-release]}
+      # Every non-terminal state gains the `obsoleted` action, so a human can end the item from anywhere.
+      - {in: non-terminal, actions: {obsoleted: }}
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, to: building}
+      building:
+        actions:
+          built: {roles: dev, to: verifying}
+          release: {roles: dev, to: backlog}
+      verifying:
+        actions:
+          verified: {roles: dev, to: done}
+      done: {satisfies-dependencies: true}
+      obsolete: {}

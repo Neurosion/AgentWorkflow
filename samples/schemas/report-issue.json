@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "report-issue: one or more flags raised on an item",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["type", "title", "category", "description"],
+        "properties": {
+          "type": { "const": "flag", "description": "Item type: flag." },
+          "title": { "$ref": "#/$defs/text", "description": "One-line summary of the problem." },
+          "category": {
+            "$ref": "#/$defs/text",
+            "description": "Issue category, e.g. scope-question, design-gap, build-failure or tooling."
+          },
+          "description": { "$ref": "#/$defs/text", "description": "What is wrong, where, and what it blocks." },
+          "signature": {
+            "$ref": "#/$defs/text",
+            "description": "Optional. Names the failure as category|role|rule so the same problem raised again is recognised; `aw improve intake` groups open flags by it."
+          }
+        }
+      },
+      "description": "Flags to raise, one per problem."
+    }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

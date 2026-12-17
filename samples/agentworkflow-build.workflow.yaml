@@ -1,0 +1,253 @@
+# Build work for this repo, run unattended by `run`, sliced for low token use.
+# A human files a story (brief, criteria, order) and splits it into small slices; each slice's type is its model tier,
+# and each carries only its own context. Builder agents take slices one at a time; an agent reviewer checks the story;
+# only a human lands it.
+#
+#   story:  backlog --sliced (human; files slices, opens the story worktree)--> building
+#           building --slices-done (system, every slice done)--> in-review
+#           in-review --claim (reviewer, in place)--> in-review
+#           in-review --approved (reviewer, outcome clean)--> ready-to-land
+#           in-review --changes-requested (reviewer; files fix slices)--> building
+#           in-review --ask (reviewer)--> awaiting-decision --resume (system)--> in-review
+#           ready-to-land --landed (human; merges the story branch)--> done
+#           ready-to-land --changes-requested (human; files fix slices)--> building
+#   slice-low | slice-mid | slice-high:
+#           backlog --claim (tier role, in place; story building, story and sibling dependencies done)--> backlog
+#           backlog --submitted (builder; run-story-tests passes in the story worktree)--> done
+#           backlog --ask (builder)--> awaiting-decision --resume (system)--> backlog
+#
+# Tier = type = role: slice-low is claimed by `mechanical`, slice-mid by `designer`, slice-high by `architect`;
+# Run:Roles:<role>:Agent maps each role to a model. The three slice types are identical except the role (no YAML aliases).
+# Order between stories: a story created with `relations: {depends-on: [<id>]}` keeps its slices unclaimable until each
+# target story is done (deps-satisfied with ancestors). Order inside a story: a slice entry's `depends-on` names siblings
+# (`<story id>.<key>` of an entry in the same submit, or an existing slice id); it is written as a link, so the dependent
+# slice is unclaimable (link-unsatisfied) until each sibling is done. link-targets refuses a target that is not a sibling.
+# A slice's commands run in its story's worktree and branch. Needs Commands:Path = samples/commands.yaml and
+# Worktree:RepoRoot.
+# Output-schema paths are relative to this file. DogfoodWorkflowTests checks it loads and keeps the PROJ- prefix.
+id: AgentWorkflow Build
+
+roles: [mechanical, designer, architect, reviewer, human]
+
+actions:
+  claim: {lease: PT1H}
+  release: {if: {lease-claimed-by: true}, do: [lease-release]}
+  force-release: {roles: human, do: [lease-release]}
+  ask:
+    to: awaiting-decision
+    if: {lease-claimed-by: true}
+    output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
+  resume:
+    roles: system
+    on: child-settled
+    to: return
+    if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
+  submitted:
+    to: done
+    if: {lease-claimed-by: true}
+    do: [lease-release]
+    before: [run-story-tests]
+    output:
+      schema: schemas/build-submit.json
+  obsoleted:
+    roles: [human, system]
+    to: obsolete
+    do: [lease-release]
+    effects: [{target: children, types: [decision], states: {class: non-terminal}, fire: obsoleted}]
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  summary: {type: string, contentMediaType: text/plain, title: Build Notes}
+  commit: {type: string, contentMediaType: text/plain, title: Commit}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+  answer: {type: string, contentMediaType: text/plain, title: Answer}
+  target: {type: string, contentMediaType: text/plain, title: Target}
+  pattern: {type: string, contentMediaType: text/plain, title: Pattern}
+  check: {type: string, contentMediaType: text/plain, title: Check}
+  notes: {type: string, contentMediaType: text/plain, title: Notes}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  criteria:
+    title: Acceptance Criteria
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties: {id: {type: string, pattern: "^AC[1-9][0-9]*$"}, text: {type: string, pattern: "\\S"}}
+    aw-key: id
+    aw-mint: {key: id, prefix: AC, shorthand: text}
+    aw-edit: {replace: set, append: concat, patch: {upsert-by: id, existing: true}}
+
+types:
+  story:
+    root: {id-prefix: PROJ-, id-width: 3}
+    create:
+      roles: human
+      output:
+        schema: schemas/build-create.json
+    initial: backlog
+    holds:
+      - schema: {required: [criteria], properties: {criteria: {minItems: 1}}}
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+            roles: human
+            to: cancelled
+            effects:
+              - {target: children, types: [slice-low, slice-mid, slice-high], states: {class: non-terminal}, fire: obsoleted}
+    states:
+      backlog:
+        actions:
+          sliced:
+            roles: human
+            to: building
+            before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]
+            output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
+      building:
+        actions:
+          # min: 0 per tier: a story may use any mix. Every way into building files at least one slice.
+          slices-done:
+            roles: system
+            on: child-settled
+            to: in-review
+            if:
+              - {children: {type: slice-low, all-in: [done, obsolete], min: 0}}
+              - {children: {type: slice-mid, all-in: [done, obsolete], min: 0}}
+              - {children: {type: slice-high, all-in: [done, obsolete], min: 0}}
+          # More slices while building; the story stays put.
+          slice-added:
+            roles: human
+            output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
+      # An agent reviewer checks the story branch against the story's criteria.
+      in-review:
+        context: {parts: [description, criteria]}
+        actions:
+          claim: {roles: reviewer}
+          release: {roles: reviewer}
+          force-release:
+          ask: {roles: reviewer}
+          approved:
+            roles: reviewer
+            to: ready-to-land
+            if: {lease-claimed-by: true}
+            do: [lease-release]
+            output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
+            when: {outcome: clean}
+          # The fix is new slices, filed in the same submit so the story does not settle straight back to review.
+          changes-requested:
+            roles: reviewer
+            to: building
+            if: {lease-claimed-by: true}
+            do: [lease-release]
+            output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
+      awaiting-decision:
+        actions:
+          resume:
+      # Only a human lands.
+      ready-to-land:
+        actions:
+          landed:
+            roles: human
+            to: done
+            before: [{command: merge-branch, with: {ref: "{branch}"}}]
+            # After the merge: a failure is reported as unfired; the story stays done. pack-local refreshes the local feed
+            # with the merged build; its failure never undoes the merge.
+            after:
+              - remove-worktree
+              - {command: delete-branch, with: {ref: "{branch}"}}
+              - pack-local
+          changes-requested:
+            roles: human
+            to: building
+            output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
+      done: {satisfies-dependencies: true}
+      cancelled: {}
+
+  slice-low:
+    id-format: "{parent}-T{n}"
+    initial: backlog
+    holds:
+      - schema: {required: [criteria], properties: {criteria: {minItems: 1}}}
+    shared:
+      - {in: non-terminal, actions: {obsoleted: }}
+    states:
+      backlog:
+        context: {parts: [target, pattern, check, notes, criteria]}
+        actions:
+          claim: {roles: mechanical, if: {parent-in: building}}
+          release: {roles: mechanical}
+          force-release:
+          ask: {roles: mechanical}
+          submitted: {roles: mechanical}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {satisfies-dependencies: true}
+      obsolete: {}
+
+  slice-mid:
+    id-format: "{parent}-T{n}"
+    initial: backlog
+    holds:
+      - schema: {required: [criteria], properties: {criteria: {minItems: 1}}}
+    shared:
+      - {in: non-terminal, actions: {obsoleted: }}
+    states:
+      backlog:
+        context: {parts: [target, pattern, check, notes, criteria]}
+        actions:
+          claim: {roles: designer, if: {parent-in: building}}
+          release: {roles: designer}
+          force-release:
+          ask: {roles: designer}
+          submitted: {roles: designer}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {satisfies-dependencies: true}
+      obsolete: {}
+
+  slice-high:
+    id-format: "{parent}-T{n}"
+    initial: backlog
+    holds:
+      - schema: {required: [criteria], properties: {criteria: {minItems: 1}}}
+    shared:
+      - {in: non-terminal, actions: {obsoleted: }}
+    states:
+      backlog:
+        context: {parts: [target, pattern, check, notes, criteria]}
+        actions:
+          claim: {roles: architect, if: {parent-in: building}}
+          release: {roles: architect}
+          force-release:
+          ask: {roles: architect}
+          submitted: {roles: architect}
+      awaiting-decision:
+        actions:
+          resume:
+      done: {satisfies-dependencies: true}
+      obsolete: {}
+
+  decision:
+    initial: open
+    states:
+      open:
+        actions:
+          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
+          obsoleted: {roles: [human, system], to: obsolete}
+      answered: {satisfies-dependencies: true}
+      obsolete: {}
+
+links:
+  # Story to story, and slice to sibling slice. On a slice claim, ancestors: true also checks its story's links.
+  - name: depends-on
+    sources: [story, slice-low, slice-mid, slice-high]
+    targets: [story, slice-low, slice-mid, slice-high]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if: [{command: deps-satisfied, inputs: {link: depends-on, ancestors: true}}]

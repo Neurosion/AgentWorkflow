@@ -1,0 +1,47 @@
+# Feature: land work through a pull request instead of a local merge. Needs the catalog (samples/commands.yaml),
+# Worktree:RepoRoot and a server variable AW_GH_TOKEN holding a narrowly scoped GitHub token (the child sees it as GH_TOKEN).
+# Flow: dev claims (worktree opens), submits with a PR title (lint, tests, branch pushed, PR opened, all before the
+# commit, so any failure leaves the item where it was), a human reviews the PR on GitHub and approves here, the worktree goes.
+# Keys shown: before, after, command, with, if (fields-present declares the `title` output key), output.schema (the title is checked against a pattern before it reaches `gh`).
+# A title is a single token (letters, digits, . _ : , ( ) / -; no spaces), e.g. Add-login-page.
+# open-pr fails if a PR already exists for the branch: a retry after a later failure needs a different step order.
+id: Pull request
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  task:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+            if: {fields-present: title}
+            output: {schema: schemas/pr-submit.json}
+            before:
+              - lint
+              - run-tests
+              - push-branch
+              - {command: open-pr, with: {head: "{branch}", title: "{output.title}"}}
+      in-review:
+        actions:
+          # The human merges the PR on GitHub, then approves here.
+          approved: {roles: human, to: done, after: [remove-worktree]}
+          changes-requested: {roles: human, to: backlog}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

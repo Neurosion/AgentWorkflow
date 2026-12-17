@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story pruned: the dev names the stale tasks to obsolete",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["stale"],
+  "properties": {
+    "stale": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "Ids of this story's tasks to obsolete; tasks not named stay live."
+    }
+  }
+}

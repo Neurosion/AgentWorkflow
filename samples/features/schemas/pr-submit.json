@@ -1,0 +1,10 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "pull request submit: the PR title the dev supplies",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title"],
+  "properties": {
+    "title": { "type": "string", "pattern": "^(?!-)[A-Za-z0-9._:,()/-]{1,120}$", "description": "Pull request title." }
+  }
+}

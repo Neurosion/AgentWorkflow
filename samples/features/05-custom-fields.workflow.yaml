@@ -1,0 +1,63 @@
+# Feature: custom item fields. The workflow declares each field it writes as a part; items store them as field values.
+# Keys shown: parts (a JSON Schema per field), and `set` on a declared part.
+# A part can be set by an effect, read in an effect's JsonLogic (`{var: item.<name>}`), and used as a
+# query_work_items field filter. An engine field (id, state, type, parent, status, priority, assignee, ...) is never a part.
+# A written value must fit its part's schema (`invalid-part`, nothing is written); writing an undeclared name is
+# `undeclared-part`.
+id: Custom fields
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+parts:
+  estimate: {type: number}
+  team: {type: string}
+  urgent: {type: boolean}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          started:
+            uses: leave
+            roles: dev
+            to: in-progress
+            effects:
+              # Give every waiting task a default estimate and the story's team.
+              - target: children
+                types: [task]
+                states: backlog
+                set:
+                  estimate: {if: [{"==": [{var: target.estimate}, null]}, 1, {var: target.estimate}]}
+                  team: platform
+      in-progress:
+        actions:
+          finished: {roles: dev, to: done}
+      done: {}
+  task:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish:
+            uses: leave
+            roles: dev
+            to: done
+            # Clear the flag on the item itself as it finishes.
+            effects: [{target: self, set: {urgent: false}}]
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

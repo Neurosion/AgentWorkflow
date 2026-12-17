@@ -1,0 +1,70 @@
+# Feature: route work by the files it touches.
+# Keys shown: path-sets (named glob lists) and if with scope-within / scope-outside, each [<path-set>].
+# A task whose declared file scope lies wholly inside `docs` may skip review (submitted-light); any other scope
+# takes the full review route (submitted). An empty scope is never inside a set.
+# The scope is set when the task is created: `create.do` runs part-set on the `scope` part with the `scope` list the creator submitted (`$output.scope`).
+# A client with no edit hook is held to the scope at submit: `changed-files` (catalog) lists what the branch changed against `base`, `as: changed`
+# stores it, and `scope-offenders` refuses the submit naming every changed file outside the scope. Needs the catalog and Worktree:RepoRoot.
+# `base: main` is the branch the task branch was cut from: the diff is `main...HEAD`, the commits since the fork, whatever the claim history.
+# Tasks that share one worktree and have not landed earlier tasks on `main` see those tasks' files too: give each task its own branch.
+# A `with` value is a plain scalar, so a fixed default is one glob, for example `with: {globs: "docs/**/*.md"}`.
+id: Path sets
+
+roles: [dev, reviewer, human]
+
+path-sets:
+  docs: ["docs/**/*.md", "*.md"]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  scope: {type: array, items: {type: string, pattern: "^(?![/\\\\]|[A-Za-z]:)(?!(.*[/\\\\])?\\.\\.([/\\\\]|$)).+$"}}
+
+types:
+  task:
+    root: {id-prefix: TASK-, id-width: 3}
+    file-scope: scope
+    initial: backlog
+    create:
+      roles: human
+      output: {schema: schemas/19-path-sets.task-create.json}
+      do:
+        - {command: part-set, with: {part: scope, value: "$output.scope"}}
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+            if: {scope-outside: [docs]}
+            before:
+              - {command: changed-files, with: {base: main}, as: changed}
+              - {command: scope-offenders, with: {paths: "$changed"}}
+          submitted-light:
+            uses: leave
+            roles: dev
+            to: done
+            if: {scope-within: [docs]}
+            before:
+              - {command: changed-files, with: {base: main}, as: changed}
+              - {command: scope-offenders, with: {paths: "$changed"}}
+      in-review:
+        actions:
+          claim: {roles: reviewer}
+          approved: {uses: leave, roles: reviewer, to: done}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: reviewer, to: closed}
+      closed: {}

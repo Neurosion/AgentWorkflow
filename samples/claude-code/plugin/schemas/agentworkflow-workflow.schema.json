@@ -1,0 +1,278 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/Neurosion/AgentWorkflow/main/schemas/agentworkflow-workflow.schema.json",
+    "title": "AgentWorkflow workflow definition",
+    "description": "The YAML a workflow is written in. Reference: docs/workflow-reference.md. The server's load checks are the authority; this schema is for editors.",
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+        "id": {
+            "description": "Workflow id."
+        },
+        "version": {
+            "description": "Workflow version."
+        },
+        "roles": {
+            "description": "Role names, or a role graph."
+        },
+        "role-sets": {
+            "description": "Named role lists."
+        },
+        "parts": {
+            "description": "The parts an item may hold: name to JSON Schema 2020-12 plus the aw- vocabulary. Every field the workflow writes is a declared part. System field names are refused.",
+            "type": "object",
+            "propertyNames": {
+                "not": {
+                    "enum": [
+                        "id",
+                        "state",
+                        "status",
+                        "token",
+                        "type",
+                        "parent",
+                        "blocked-by",
+                        "priority",
+                        "claimed-by",
+                        "lease-expires",
+                        "assignee",
+                        "return-to",
+                        "log",
+                        "activities",
+                        "origin-op",
+                        "minted",
+                        "created-by",
+                        "created-at"
+                    ]
+                }
+            },
+            "additionalProperties": {
+                "$ref": "#/$defs/part"
+            }
+        },
+        "label": {
+            "description": "The part that names an item (a declared part with type: string).",
+            "type": "string"
+        },
+        "links": {
+            "description": "Link kinds between items."
+        },
+        "path-sets": {
+            "description": "Named glob lists."
+        },
+        "actions": {
+            "description": "Shared action templates."
+        },
+        "operators": {
+            "description": "Custom JsonLogic operators."
+        },
+        "definition-readers": {
+            "description": "Roles that may read the definition."
+        },
+        "cascade": {
+            "description": "Cascade limits."
+        },
+        "types": {
+            "description": "Item types.",
+            "type": "object",
+            "additionalProperties": {
+                "$ref": "#/$defs/type"
+            }
+        }
+    },
+    "$defs": {
+        "part": {
+            "description": "A part schema: draft 2020-12 plus the aw- keywords at its root. Any other aw- keyword is refused.",
+            "$ref": "https://json-schema.org/draft/2020-12/schema",
+            "properties": {
+                "aw-key": {
+                    "description": "The entries of this array of objects are identified by this property.",
+                    "type": "string",
+                    "minLength": 1
+                },
+                "aw-mint": {
+                    "description": "The engine gives an entry without a key the id <prefix><n>; n is never reused. With shorthand, an input string s becomes {<shorthand>: s}.",
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                        "key",
+                        "prefix"
+                    ],
+                    "properties": {
+                        "key": {
+                            "type": "string",
+                            "minLength": 1
+                        },
+                        "prefix": {
+                            "type": "string",
+                            "pattern": "^[A-Za-z][A-Za-z0-9-]*$"
+                        },
+                        "shorthand": {
+                            "type": "string",
+                            "minLength": 1
+                        }
+                    }
+                },
+                "aw-edit": {
+                    "description": "Edit modes the part offers: mode name to operator. Absent: {replace: set}.",
+                    "type": "object",
+                    "minProperties": 1,
+                    "propertyNames": {
+                        "pattern": "^[a-z][a-z0-9-]*$"
+                    },
+                    "additionalProperties": {
+                        "oneOf": [
+                            {
+                                "enum": [
+                                    "set",
+                                    "concat",
+                                    "union",
+                                    "except"
+                                ]
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "upsert-by"
+                                ],
+                                "properties": {
+                                    "upsert-by": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "existing": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            },
+                            {
+                                "type": "object",
+                                "additionalProperties": false,
+                                "required": [
+                                    "replace-by"
+                                ],
+                                "properties": {
+                                    "replace-by": {
+                                        "type": "string",
+                                        "minLength": 1
+                                    },
+                                    "existing": {
+                                        "type": "boolean"
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                },
+                "aw-link": {
+                    "description": "The values are ids of items this item links to by this link kind.",
+                    "type": "string",
+                    "minLength": 1
+                },
+                "aw-history": {
+                    "description": "The log entry of a move that changes this part records what it changed: added and removed entries for a list, the new value otherwise.",
+                    "type": "boolean"
+                },
+                "aw-unique": {
+                    "description": "Within one item, no two entries of this array of objects share a value of any of these properties.",
+                    "type": "array",
+                    "minItems": 1,
+                    "uniqueItems": true,
+                    "items": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                },
+                "aw-unique-across": {
+                    "description": "No two items of the same type hold the same value of this part.",
+                    "enum": [
+                        "type"
+                    ]
+                },
+                "aw-message": {
+                    "description": "Violation message per JSON Schema keyword (minItems, pattern, required...) when a check on this part fails. Absent: the engine words it from the keyword and the part title.",
+                    "type": "object",
+                    "minProperties": 1,
+                    "additionalProperties": {
+                        "type": "string",
+                        "minLength": 1
+                    }
+                }
+            },
+            "propertyNames": {
+                "anyOf": [
+                    {
+                        "not": {
+                            "pattern": "^aw-"
+                        }
+                    },
+                    {
+                        "enum": [
+                            "aw-key",
+                            "aw-mint",
+                            "aw-edit",
+                            "aw-link",
+                            "aw-history",
+                            "aw-unique",
+                            "aw-unique-across",
+                            "aw-message"
+                        ]
+                    }
+                ]
+            }
+        },
+        "type": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "id-format": {
+                    "description": "Child id format, e.g. \"{parent}-T{n}\"."
+                },
+                "root": {
+                    "description": "Root item id of this type."
+                },
+                "file-scope": {
+                    "description": "Name of the part holding the type's file globs: an array of strings.",
+                    "type": "string"
+                },
+                "initial": {
+                    "description": "Initial state."
+                },
+                "states": {
+                    "description": "States and their actions."
+                },
+                "shared": {
+                    "description": "Actions shared across states."
+                },
+                "create": {
+                    "description": "How items of this type are created."
+                },
+                "derived": {
+                    "description": "Derived values."
+                },
+                "holds": {
+                    "description": "Constraints over the item's parts: each entry is a JSON Schema over the parts by name, optionally limited to states.",
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["schema"],
+                        "properties": {
+                            "schema": {"$ref": "https://json-schema.org/draft/2020-12/schema"},
+                            "in": {"description": "States or state sets the entry applies in."},
+                            "code": {"type": "string"},
+                            "message": {"type": "string"}
+                        }
+                    }
+                },
+                "parts": {
+                    "description": "Refinements of declared root parts for this type, combined with the root schema by allOf. Draft keywords only: a type refines, never redefines.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "https://json-schema.org/draft/2020-12/schema"
+                    }
+                }
+            }
+        }
+    }
+}

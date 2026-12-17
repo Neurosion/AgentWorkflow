@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "spike create: top-level backlog spike",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["title", "description"],
+  "properties": {
+    "title": { "$ref": "#/$defs/text", "description": "One-line title of the spike." },
+    "description": { "$ref": "#/$defs/text", "description": "The question, its time-box and the decision the answer feeds." },
+    "criteria": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/text" },
+      "description": "What the answer must settle, one per entry; each is stored with an AC<n> id."
+    }
+  },
+  "$defs": { "text": { "type": "string", "pattern": "\\S" } }
+}

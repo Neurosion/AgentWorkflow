@@ -1,0 +1,33 @@
+# The basic kanban board `aw setup` writes when you name no workflow: cards move todo -> doing -> done.
+# One agent or human takes a card (todo -> doing) and holds it with a lease; finishing it frees the lease and the card is done,
+# returning it frees the lease and the card goes back to todo, and an abandoned card returns to todo when the lease runs out.
+# `root` ships the prefix CARD-; setup (US-147) puts the project prefix in front of it.
+id: Kanban
+roles: [human, agent]
+
+actions:
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+
+types:
+  card:
+    root: {id-prefix: CARD-, id-width: 3}
+    create:
+      roles: [human, agent]
+      output: {schema: schemas/kanban-create.json}
+    initial: todo
+    states:
+      todo:
+        actions:
+          start: {roles: [agent, human], to: doing, lease: PT2H}   # the holder has 2 hours
+      doing:
+        context: {parts: [description]}
+        actions:
+          finish: {uses: leave, roles: [agent, human], to: done}
+          return: {uses: leave, roles: [agent, human], to: todo}
+          expire: {roles: system, on: lease-expired, to: todo, do: [lease-release]}   # abandoned: back to todo
+      done: {satisfies-dependencies: true}

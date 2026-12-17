@@ -1,0 +1,39 @@
+# Scratch workflow for the object-part investigation: one capped object part, `design`, written by two moves.
+roles: [dev, reviewer, human]
+
+label: title
+parts:
+  title: {type: string, minLength: 1, title: Title}
+  design: {type: object, title: Design}
+
+types:
+  story:
+    root: {id-prefix: STORY-, id-width: 3}
+    create:
+      roles: [human]
+      output: {schema: schemas/create.json}
+    initial: backlog
+    states:
+      backlog:
+        context: {parts: [title]}
+        actions:
+          claim: {roles: dev, to: drafting, lease: PT1H}
+      drafting:
+        actions:
+          drafted:
+            roles: dev
+            to: drafted
+            if: {lease-claimed-by: true}
+            output: {schema: schemas/design.json}
+            do: [lease-release]
+      drafted:
+        actions:
+          claim: {roles: [dev, reviewer], to: reviewing, lease: PT1H}
+          design-amend:
+            roles: dev
+            to: drafted
+            output: {schema: schemas/design.json}
+      reviewing:
+        context: {parts: [design]}
+        actions:
+          reviewed: {roles: [dev, reviewer], to: drafted, if: {lease-claimed-by: true}, do: [lease-release]}

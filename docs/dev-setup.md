@@ -1,0 +1,125 @@
+# Dev setup
+
+Build, test and run AgentWorkflow from source. Code layout: [architecture.md](architecture.md). Contributor workflow: [CONTRIBUTING.md](../CONTRIBUTING.md). CI and releases: [releasing.md](releasing.md).
+
+## Development setup
+
+Needs the .NET 10 SDK (`global.json` pins 10.0.100 with `rollForward: latestFeature`). Cloud sessions: `apt-get install dotnet-sdk-10.0`.
+
+```sh
+dotnet build
+dotnet test
+dotnet build src/AgentWorkflow.Mcp -c Release
+dotnet build src/AgentWorkflow.Cli -c Release
+```
+
+### Run from source
+
+For local iteration. The release path is in the [README](../README.md).
+
+```sh
+export Workflows__default__Path=$PWD/samples/default.workflow.yaml
+export Store__Kind=file Store__File__Root=$PWD/.agentworkflow/items
+export Session__PublicKeyPath=$HOME/.agentworkflow/keys/<project>.public.pem  # from setup
+dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll
+```
+
+- Instead of env vars, put the settings in a `KEY=VALUE` file and pass `--env-file <path>`. `setup` writes `.agentworkflow/local.env` for this.
+- A key in the env file overrides the real env var of the same name. Without `--env-file`, env vars apply.
+
+### Mint a token
+
+One server process serves every agent. The token carries role and actor.
+
+```sh
+dotnet src/AgentWorkflow.Cli/bin/Release/net10.0/AgentWorkflow.Cli.dll mint-token --workflow default --role dev --actor dev-1
+```
+
+- Key lookup: the private key next to the public key named in `--env-file .agentworkflow/local.env`. Override with `--private-key <file>` or `--keys-dir <dir>`.
+- Connection identity: pass the output to the server as `Identity__Credential`. The tools then list no `token`.
+- To test the packaged tool instead, use [Local pack](#local-pack). It builds into a local feed, so a running server never locks the build.
+
+## Testing
+
+`dotnet build`, `dotnet test`. xUnit v3 on Microsoft.Testing.Platform. Libraries: Shouldly, NSubstitute, AutoFixture (+ `AutoFixture.Xunit3`), `FakeTimeProvider`.
+
+| Test | Covers |
+|---|---|
+| `AgentWorkflow.Core.Tests` | Engine, loader, commands, in-memory stores. `StoreContract`, `IndexContract`, `ItemLeaserContract`, `IdCounterContract`, `StoreCapabilityContract` are abstract suites the in-memory store and each real store derive from |
+| `AgentWorkflow.Stores.Tests` | File and Obsidian stores. Obsidian tests run over a stub of the `obsidian` command; the live test runs only with `OBSIDIAN_CLI_LIVE_FOLDER` set and Obsidian running |
+| `AgentWorkflow.Tests` | Application use cases, Composition wiring, Mcp host, tools, architecture rules, docs |
+| `Integration/RealServer.cs`, `Mcp/Reading/StdioSmokeTests` | Production composition behind a real MCP client; a real process over stdio |
+| `RunEndToEndTests` | `aw run` end to end |
+| `Samples/`, `DogfoodWorkflowTests` | Sample workflows load and their docs stay consistent; `samples/agentworkflow.dogfood.workflow.yaml` is pinned |
+
+Skipped on purpose: the path-casing test on a case-sensitive file system; the named-lock `SharedAppend` tests on Windows.
+
+### No background processes
+
+- `Directory.Build.props` turns off the shared compiler server. `Directory.Build.rsp` turns off MSBuild node reuse.
+- The sample command catalog sets `MSBUILDDISABLENODEREUSE`, `DOTNET_CLI_USE_MSBUILD_SERVER` and `UseSharedCompilation` in the `env` of its `dotnet` commands. Copy those three into the `env` of your own `dotnet` commands.
+- Cost: a few seconds per build.
+
+### Scratch writes
+
+The repo's `.claude/settings.json` hook runs `scripts/hooks/Block-TmpWrites.ps1` through `pwsh` (on PATH) from `$env:CLAUDE_PROJECT_DIR`.
+
+- It refuses agent writes to system temp. Scratch goes in `<worktree>/.scratch/`.
+- With `CLAUDE_PROJECT_DIR` unset the script is not found and the hook does not block.
+
+### Checkout stays untouched
+
+Test runs must not change the checkout's branches or worktree registrations. CI records them before `dotnet test` and compares after (`scripts/check-checkout-untouched.ps1`). The script also keeps a deliberately stale worktree entry, which a prune would show as a change.
+
+Locally, from the repo root in pwsh:
+
+```powershell
+./scripts/check-checkout-untouched.ps1 -Repo . -State .scratch/checkout.state -Mode Record
+dotnet test
+./scripts/check-checkout-untouched.ps1 -Repo . -State .scratch/checkout.state -Mode Compare
+```
+
+`Compare` exits 1 and prints the diff when something changed.
+
+### Dogfood workflow sample
+
+`samples/agentworkflow.dogfood.workflow.yaml` is the copy of `agentworkflow.workflow.yaml` this repo serves for its own items (prefixes `AGENTWF-US-`, `AGENTWF-SPIKE-`, `AGENTWF-IMPR-`). After editing the sample, run `scripts/new-dogfood-workflow.ps1`.
+
+## Local pack
+
+`scripts/pack-local.ps1` packs both tools (`AgentWorkflow.Cli` and `AgentWorkflow.Mcp`) into a local folder feed.
+
+| Setting | Value |
+|---|---|
+| Feed | `$env:AW_LOCAL_FEED`, else `~/.nuget-local` |
+| Version | `<next>-local.<timestamp>`. `<next>` comes from GitVersion, so it sorts above released versions |
+| Build location | A temp artifacts path, so a running server never blocks it |
+| Pruning | Each pack deletes all but the newest two local versions (`-Keep`) from the feed and the global package cache |
+
+### Use the packed server
+
+Point a project `.mcp.json` at:
+
+```text
+dotnet dnx AgentWorkflow.Mcp --prerelease --add-source <feed> --yes
+```
+
+Reconnect after each pack.
+
+`aw run` and the agent launches from `aw setup` start the server through `dnx` too. The tool verbs run in process and need no server launch. `dnx` finds a local feed only if a `NuGet.config` lists it. Otherwise set `Run:Server:Command` and `Run:Server:Args` ([configuration](configuration.md#run-aw-run)), or pass `--source <feed>` to `aw setup` for the default launch.
+
+### Install `aw` from the feed
+
+```sh
+dotnet tool install --global AgentWorkflow.Cli --prerelease --add-source <feed>
+dotnet tool update  --global AgentWorkflow.Cli --prerelease --add-source <feed>   # after a newer pack
+aw <command>
+```
+
+A private NuGet feed works the same way: upload the `.nupkg` there and swap `--add-source` for that feed.
+
+## Role agents and models
+
+- `.claude/agents/<role>.md`: one Claude Code subagent per role of `samples/agentworkflow.workflow.yaml` (architect, spec-reviewer, business-analyst, qa, dev, code-reviewer, security-reviewer). Each points at `.agents/<role>.md` and the `docs/agents/` guides. Only `dev` has Edit and Write.
+- Models: Opus for architect, spec-reviewer, business-analyst, qa, code-reviewer and security-reviewer, because their decisions (designs, definitions, test plans, reviews) compound downstream. Sonnet for dev: mechanical work against fine-grained tasks.
+- `aw run`: `samples/run/default.env.example` maps the same roles to `.agents/<role>.md` prompts and to `opus`/`sonnet` agents. Append it to `.agentworkflow/local.env`. The model names appear only in each agent's `Args`.

@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "review pending: the reviewer's output, findings as finding children of the review",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["outcome", "findings", "met", "unmet"],
+  "properties": {
+    "outcome": {
+      "enum": ["clean", "findings"],
+      "description": "clean: no blocking findings, the item advances. findings: at least one blocking finding or unmet criterion, the item goes back."
+    },
+    "met": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "IDs of the reviewed criteria that hold. Every criterion goes in exactly one of met or unmet."
+    },
+    "unmet": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "IDs of the reviewed criteria that do not hold."
+    },
+    "unmet-reasons": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "\\S" },
+      "description": "Why each unmet criterion fails: criterion ID to reason, one entry per unmet ID."
+    },
+    "findings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/finding" },
+      "description": "Blocking problems, one entry each; empty when outcome is clean."
+    }
+  },
+  "$defs": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "$ref": "#/$defs/text", "description": "One-line summary of the finding." },
+        "depends-on": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/text" },
+          "description": "Ids of existing items this one waits on."
+        },
+        "description": { "$ref": "#/$defs/text", "description": "What the finding is about, as markdown." }
+      }
+    }
+  }
+}

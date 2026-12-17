@@ -1,0 +1,16 @@
+# Text the leak scan accepts (SecretLeakFitnessTests). One entry per line, each with a kind prefix.
+# profile: user profile path segment that is a placeholder; matched exactly against the segment.
+# token: fragment of example token text; matched as a substring, so keep entries distinctive.
+profile: user
+profile: User
+profile: username
+profile: YourName
+profile: name
+profile: me
+profile: you
+profile: runner
+profile: vsts
+profile: Public
+profile: Default
+profile: USERNAME
+token: eyJPLACEHOLDER

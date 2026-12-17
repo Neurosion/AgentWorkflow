@@ -1,0 +1,45 @@
+# Feature: report on an item without moving it. An action with no `to` files children and leaves the item, its state and its lease alone,
+# so it needs no holder check and stays open whatever the item's state or lease. Roles need not hold a claim.
+# Keys shown: no `to`, roles: everyone, shared, output.children, output.schema, output.link-targets (same-parent, satisfiable).
+# Agent: submit trigger `report-issue` with output {items: [{type: flag, title: "<problem>", description: "<details>"}]}.
+id: Side actions
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  report-issue:
+    roles: everyone
+    output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}   # no `to`: the item is never written
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+
+types:
+  story:
+    initial: open
+    shared:
+      - {in: non-terminal, actions: {report-issue: }}
+    states:
+      open:
+        actions:
+          claim: {roles: dev}
+          finish: {uses: leave, roles: dev, to: done}
+          add-flag:
+            roles: human
+            # Dependencies the new children declare must be children of this item (same-parent) and not dead (satisfiable).
+            output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}, link-targets: {same-parent: true, satisfiable: true}}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

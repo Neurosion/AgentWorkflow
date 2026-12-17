@@ -1,0 +1,33 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["design"],
+  "properties": {
+    "design": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approach", "flow"],
+      "properties": {
+        "approach": {"type": "string", "minLength": 1, "maxLength": 40},
+        "flow": {"type": "string", "minLength": 1, "maxLength": 60},
+        "contracts": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1}},
+        "risks": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1}},
+        "reuses": {
+          "type": "array",
+          "maxItems": 3,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path", "symbol", "how"],
+            "properties": {
+              "path": {"type": "string", "minLength": 1},
+              "symbol": {"type": "string", "minLength": 1},
+              "how": {"type": "string", "minLength": 1}
+            }
+          }
+        },
+        "rejected": {"type": "array", "maxItems": 3, "items": {"type": "string", "minLength": 1}}
+      }
+    }
+  }
+}

@@ -1,0 +1,44 @@
+# Feature: roles, role sets and per-role variants.
+# Keys shown: roles, definition-readers, operators, role-sets, shared, claimers, system, as (state context and action lease), uses.
+# A lease holder is a claimer; `human` here holds no lease, so it can end an item that someone else has claimed.
+id: Roles
+
+roles: [dev, architect, human]
+definition-readers: [human, architect]   # who may read the definition (get_workflow); omitted = every role without a claim; [] = nobody
+operators: [human]   # who gets the operator tool profile; omitted = every role without a claim; [] = nobody
+role-sets:
+  builders: [dev, architect]      # a name usable wherever `roles` is
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  obsoleted: {roles: human, to: obsolete}
+
+parts:
+  description: {type: string, contentMediaType: text/plain, title: Description}
+
+types:
+  story:
+    initial: open
+    # Added to every non-terminal state of this type; a bare name is the template as is.
+    shared:
+      - {in: non-terminal, actions: {obsoleted: }}
+    states:
+      open:
+        # Per-role variant: the architect sees only Description when claiming here.
+        as: {architect: {context: {parts: [description]}}}
+        actions:
+          claim:
+            roles: builders          # a role set
+            as: {dev: {lease: PT30M}}   # the dev's lease is shorter
+          finish: {uses: leave, roles: [dev, architect], to: done}
+      done: {satisfies-dependencies: true}
+      obsolete: {}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

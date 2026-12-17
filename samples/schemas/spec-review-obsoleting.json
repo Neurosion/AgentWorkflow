@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "spec review that also names stale children to obsolete",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["outcome", "findings", "met", "unmet"],
+  "properties": {
+    "outcome": {
+      "enum": ["clean", "findings"],
+      "description": "clean: no blocking findings, the item advances. findings: at least one blocking finding or unmet criterion, the item goes back."
+    },
+    "note": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "Non-blocking remarks ([warning], [nit]) kept on the review record."
+    },
+    "met": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "IDs of the reviewed criteria that hold. Every criterion goes in exactly one of met or unmet."
+    },
+    "unmet": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "IDs of the reviewed criteria that do not hold."
+    },
+    "unmet-reasons": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "\\S" },
+      "description": "Why each unmet criterion fails: criterion ID to reason, one entry per unmet ID."
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["title", "text"],
+        "properties": {
+          "title": { "type": "string", "pattern": "\\S", "description": "One-line summary of the finding." },
+          "text": { "type": "string", "pattern": "\\S", "description": "What is wrong, where, and what fixes it." }
+        }
+      },
+      "description": "Blocking problems, one entry each; empty when outcome is clean."
+    },
+    "obsolete": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "ids of this item's children the architect must not patch; omitted children stay live"
+    }
+  }
+}

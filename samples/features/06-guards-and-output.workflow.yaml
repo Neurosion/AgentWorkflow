@@ -1,0 +1,95 @@
+# Feature: what a submit must carry, and what it writes.
+# Keys shown: context, if (sections-present, fields-present, no-unresolved), output (a schema whose properties
+# write section and link parts, activities), when (route on an output field).
+# Output schema paths are relative to this file, inside the definitions folder.
+id: Guards and output
+
+roles: [analyst, dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+parts:
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  criteria:
+    title: Acceptance Criteria
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties: {id: {type: string, pattern: "^AC[1-9][0-9]*$"}, text: {type: string, pattern: "\\S"}}
+    aw-key: id
+    aw-mint: {key: id, prefix: AC, shorthand: text}
+    aw-edit: {replace: set, append: concat, patch: {upsert-by: id, existing: true}}
+  description: {type: string, contentMediaType: text/plain, title: Description}
+  use-cases: {type: string, contentMediaType: text/plain, title: Use Cases}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  relates-to: {type: array, items: {type: string}, aw-link: relates-to}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: analyst}
+          defined:
+            uses: leave
+            roles: analyst
+            to: defined
+            output:
+              # The submit's `output` object is checked against this JSON Schema first.
+              schema: schemas/story-backlog.json
+              # Each schema property named after a part writes that part: description and use-cases as text, criteria as a list
+              # of `AC<n>: text` lines, and depends-on and relates-to link the story to other items.
+      defined:
+        # What a claimer reads: these parts of the item, by part name.
+        context: {parts: [description, criteria]}
+        actions:
+          claim: {roles: dev}
+          # Refuse the submit unless the note already has a Description section.
+          built: {uses: leave, roles: dev, to: in-review, if: {sections-present: Description}}
+      in-review:
+        output: {schema: schemas/review-pending.json}
+        actions:
+          claim: {roles: reviewer}
+          # `when` picks the action from one output field, so the submit needs no trigger name.
+          approved: {uses: leave, roles: reviewer, to: merging, when: {outcome: clean}}
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: defined
+            when: {outcome: findings}
+            # Refuse while review records are still open.
+            if: {no-unresolved: [review-pass]}
+      merging:
+        # `activities` lists the activity kinds a submit from this state may record.
+        output: {schema: schemas/story-merging.json, activities: [merge]}
+        actions:
+          claim: {roles: dev}
+          # The submit must carry a non-empty `activities` field before the story can be done.
+          landed: {uses: leave, roles: dev, to: done, if: {fields-present: activities}}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}
+
+# Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
+links:
+  # `if` is a claim guard on the source: it waits until the target satisfies dependencies. A link with no `if` enforces nothing.
+  - name: depends-on
+    sources: [story]
+    targets: [story]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if: [{command: deps-satisfied, inputs: {link: depends-on}}]
+  # Informational and symmetric (no inverse): recorded and queryable, never checked.
+  - {name: relates-to, sources: [story], targets: [story], cardinality: many, cycles: false}

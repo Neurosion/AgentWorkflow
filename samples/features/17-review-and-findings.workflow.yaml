@@ -1,0 +1,96 @@
+# Feature: review with findings, as child items or as activity records.
+# Keys shown: criteria (section), output.review (covers, of, findings: child-items / activity-records), output.resolves (kind, cite: each),
+# derived (activity, outcome, unresolved), file-scope (names the globs part), if: children as a gate.
+# A reviewer submits {outcome: clean|findings, findings: [{title, ...}]}. With `child-items` each finding is
+# filed as a finding item under the item reviewed; with `activity-records` it is a record on the item itself.
+id: Review and findings
+# Section whose bullets are identified criteria (AC<n>); a review lists them in met and unmet.
+
+roles: [dev, reviewer, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+label: title
+parts:
+  title: {type: string, pattern: "\\S", title: Title}
+  scope: {type: array, items: {type: string, pattern: "^(?![/\\\\]|[A-Za-z]:)(?!(.*[/\\\\])?\\.\\.([/\\\\]|$)).+$"}}
+  depends-on: {type: array, items: {type: string}, aw-link: depends-on}
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+  criteria:
+    title: Acceptance Criteria
+    type: array
+    items:
+      type: object
+      additionalProperties: false
+      required: [id, text]
+      properties: {id: {type: string, pattern: "^AC[1-9][0-9]*$"}, text: {type: string, pattern: "\\S"}}
+    aw-key: id
+    aw-mint: {key: id, prefix: AC, shorthand: text}
+    aw-edit: {replace: set, append: concat, patch: {upsert-by: id, existing: true}}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+            # Closes every open review-pass record; `cite: each` makes the submit name each open dev-note by ref.
+            output: {schema: schemas/story-submitted.json, resolves: [review-pass, {kind: dev-note, cite: each}]}
+      in-review:
+        # Findings land as records on this item (shown to the dev in get_context.feedback).
+        output: {schema: schemas/review-pending.json, review: {covers: criteria, of: item, findings: activity-records}}
+        actions:
+          claim: {roles: reviewer}
+          approved: {uses: leave, roles: reviewer, to: done, when: {outcome: clean}}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, when: {outcome: findings}}
+      done: {satisfies-dependencies: true}
+    derived:
+      # An unresolved review-pass with outcome findings means the story is awaiting rework.
+      - {name: needs-revision, when: [{activity: review-pass, outcome: findings, unresolved: true}]}
+  task:
+    file-scope: scope         # carries globs; the PreToolUse hook blocks edits outside the claimer's scope
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          submitted: {uses: leave, roles: dev, to: in-review}
+      in-review:
+        # Findings are filed as child items of the named type.
+        output: {schema: schemas/review-pending.json, review: {covers: criteria, findings: {child-items: finding}}}
+        actions:
+          claim: {roles: reviewer}
+          # Gated: the task cannot be approved while any finding is not terminal.
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+            when: {outcome: clean}
+            if: {children: {type: finding, all-in: {class: terminal}, min: 0}}
+          changes-requested: {roles: reviewer, to: in-review, when: {outcome: findings}}
+      done: {satisfies-dependencies: true}
+  finding:
+    initial: open
+    states:
+      open:
+        actions:
+          claim: {roles: dev}
+          fixed: {uses: leave, roles: dev, to: fixed}
+          wont-fix: {roles: human, to: wont-fix}
+      fixed: {satisfies-dependencies: true}
+      wont-fix: {}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

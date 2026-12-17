@@ -1,0 +1,13 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "story submitted: the dev cites every open dev-note record it resolves",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "resolved": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "Ref of every open dev-note record on the story; each one must be named."
+    }
+  }
+}

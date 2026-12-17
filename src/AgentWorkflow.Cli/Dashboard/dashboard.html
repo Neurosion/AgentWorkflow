@@ -1,0 +1,776 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Workflow Dashboard</title>
+<style>
+  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#667085; --card:#fff; --line:#e1e4ea; --accent:#2457d6; --warn:#b54708; --bad:#b42318; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171c; --fg:#e6e8ec; --muted:#9aa3b2; --card:#1c2027; --line:#2c323c; --accent:#7aa2ff; --warn:#f0a35e; --bad:#f08080; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; padding:10px 20px; border-bottom:1px solid var(--line); }
+  h1 { font-size:18px; margin:0; }
+  h3 { font-size:14px; font-weight:650; margin:20px 0 4px; }
+  .muted { color:var(--muted); font-size:13px; }
+  .banner { background:var(--card); border-bottom:2px solid var(--bad); color:var(--bad); padding:8px 20px; }
+  .layout { display:grid; grid-template-columns:300px minmax(0,1fr); align-items:start; }
+  nav { position:sticky; top:0; max-height:100vh; overflow:auto; padding:12px 8px 24px 12px; border-right:1px solid var(--line); font-size:14px; }
+  nav .grp { font-size:12px; font-weight:600; color:var(--muted); margin:16px 6px 4px; }
+  nav a { display:grid; grid-template-columns:22px minmax(0,1fr) repeat(3,34px) 28px; gap:4px; align-items:center; padding:3px 6px; border-radius:6px; color:var(--fg); text-decoration:none; }
+  nav a:hover, nav a.active { background:var(--card); } nav a.active { box-shadow:inset 2px 0 0 var(--accent); }
+  nav .lbl { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } nav .cnt { font-variant-numeric:tabular-nums; color:var(--muted); font-size:12px; }
+  nav .flag { font-size:12px; font-variant-numeric:tabular-nums; text-align:left; white-space:nowrap; } nav .flag.attn { color:var(--accent); } nav .flag.warn { color:var(--warn); } nav .flag.bad { color:var(--bad); font-weight:700; }
+  .dot { width:8px; height:8px; border-radius:50%; background:transparent; } .dot.attn { background:var(--accent); } .dot.warn { background:var(--warn); } .dot.bad { background:var(--bad); }
+  .ico { text-align:center; }
+  main { padding:12px 24px 48px; min-width:0; max-width:1180px; }
+  details.sec { margin:10px 0; background:var(--card); border:1px solid var(--line); border-radius:8px; scroll-margin-top:8px; }
+  details.sec > summary { display:flex; gap:8px; align-items:baseline; padding:8px 12px; font-weight:600; font-size:15px; }
+  details.sec > .body { padding:0 12px 12px; }
+  .pill { font-size:11px; font-weight:600; padding:0 7px; border-radius:99px; border:1px solid var(--line); color:var(--muted); }
+  .pill.attn { color:var(--accent); border-color:var(--accent); } .pill.warn { color:var(--warn); border-color:var(--warn); } .pill.bad { color:var(--bad); border-color:var(--bad); }
+  details.grp > summary { font-weight:600; padding:4px 0; }
+  details.item { margin:4px 0; border:1px solid var(--line); border-radius:6px; background:var(--bg); }
+  details.item:not(.seqcard) > summary { display:grid; grid-template-columns:10px 22px 150px 80px 120px minmax(0,1fr) auto; gap:6px; align-items:center; padding:5px 8px; }
+  details.item:not(.seqcard) > summary > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  details.seqcard > summary { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:5px 8px; } details.seqcard > summary > span { overflow:visible; white-space:normal; }
+  details.item > .body { padding:4px 12px 10px 38px; }
+  details.sub > summary { font-size:13px; color:var(--muted); } .secbody { white-space:pre-wrap; padding:2px 0 6px 14px; }
+  .id { font-weight:600; }
+  .tag { font-size:12px; padding:1px 8px; border-radius:99px; border:1px solid var(--line); color:var(--muted); text-align:center; }
+  .move { margin-top:6px; font-size:14px; }
+  .move code, .cmd { background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:1px 6px; font:13px ui-monospace, monospace; }
+  .blocked, .warn { color:var(--warn); }
+  .error { color:var(--bad); }
+  table { border-collapse:collapse; width:100%; background:var(--card); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  th, td { text-align:left; padding:6px 10px; border-bottom:1px solid var(--line); font-size:14px; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  tr:last-child td { border-bottom:0; }
+  details { margin:4px 0; } details details:not(.item) { margin-left:14px; } summary { cursor:pointer; } .tree { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:6px 10px; }
+  tr.error td { color:var(--bad); } .errs-only tbody tr:not(.error) { display:none; }
+  .flow .life { stroke:var(--muted); opacity:.45; stroke-dasharray:3 4; } .flow .edge.quiet path { stroke:var(--fg); opacity:.7; } .ah.quiet { fill:var(--fg); opacity:.7; } .flow .edge.quiet .elabel { fill:var(--fg); }
+  .ok { color:var(--ok, #2e7d32); } textarea.out { width:100%; box-sizing:border-box; font:13px ui-monospace, monospace; }
+  button { font:inherit; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:3px 10px; cursor:pointer; }
+  @media (max-width:800px) { .layout { grid-template-columns:1fr; } nav { position:static; max-height:none; border-right:0; border-bottom:1px solid var(--line); } details.item > summary { grid-template-columns:10px 22px 1fr; } details.item > summary > :nth-child(n+4):not(:nth-child(6)) { display:none; } }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes slide { from { background-position:0 0; } to { background-position:40px 0; } }
+  @keyframes pulse { 50% { opacity:.35; } }
+  .conn { font-size:12px; font-weight:600; color:var(--muted); cursor:default; } .conn i { display:inline-block; width:9px; height:9px; margin-right:5px; border-radius:50%; background:var(--accent); vertical-align:0; } .conn.bad i { background:var(--bad); } .conn.off i { background:var(--muted); }
+  @keyframes beat { 0% { box-shadow:0 0 0 0 var(--accent); } 100% { box-shadow:0 0 0 8px transparent; } } .conn.beat i { animation:beat .8s ease-out; }
+  .upd { display:none; margin-left:auto; color:var(--accent); font-size:12px; font-weight:600; }
+  details.sec.loading { border-color:var(--accent); } details.sec.loading > summary .upd { display:inline; }
+  details.sec.loading > summary::after { content:''; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:spin .7s linear infinite; align-self:center; }
+  #projects.loading > .skeleton { color:var(--accent); font-weight:600; }
+  .skeleton { padding:24px; text-align:center; color:var(--muted); border:1px dashed var(--line); border-radius:8px; }
+  .livedot { font-size:12px; font-weight:600; color:var(--accent); } .livedot.off { color:var(--muted); animation:none; } .livedot.bad { color:var(--bad); animation:none; }
+  .totals { display:flex; gap:18px; flex-wrap:wrap; margin:6px 0 8px; } .stat b { font-size:17px; font-variant-numeric:tabular-nums; }
+  .num { font-variant-numeric:tabular-nums; text-align:right; } table.feed th:nth-child(n+6):nth-child(-n+9) { text-align:right; }
+  .barwrap { display:block; width:90px; height:8px; background:var(--bg); border-radius:4px; overflow:hidden; } .bar { display:block; height:100%; background:var(--accent); opacity:.7; }
+  tr.heavy .bar { opacity:1; } tr.heavy td:nth-child(7) { font-weight:700; }
+  td.slow { color:var(--warn); font-weight:600; }
+  table.feed td { padding:4px 10px; white-space:nowrap; } table.feed { font-size:13px; }
+  .trow { display:grid; grid-template-columns:minmax(160px,1fr) 60px 50px 80px 80px 110px 150px 100px; gap:8px; align-items:center; padding:3px 4px; }
+  .trow .num { text-align:right; } .trow.head { color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); }
+  .tkey { display:flex; align-items:center; gap:4px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .share { display:flex; align-items:center; justify-content:flex-end; gap:6px; } .share .barwrap { width:70px; }
+  .caret { display:inline-block; width:12px; color:var(--muted); } details.tn > summary .caret::before { content:'▸'; } details.tn[open] > summary .caret::before { content:'▾'; }
+  details details.tn, details.tn { margin:0; } details.tn > summary { list-style:none; } details.tn > summary::-webkit-details-marker { display:none; } .tn.leaf { margin:0; }
+  details.sec > summary { list-style-position:inside; }
+  .flowwrap { overflow-x:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:4px; margin:6px 0; } svg.flow { display:block; font:13px system-ui, sans-serif; }
+  .flow .node { cursor:pointer; outline:none; } .flow .node rect { fill:var(--card); stroke:var(--muted); stroke-width:1.5; } .flow .node.end rect { stroke-dasharray:5 3; fill:var(--bg); }
+  .flow .node.warn rect { stroke:var(--warn); stroke-width:2.5; } .flow .node.bad rect { stroke:var(--bad); stroke-width:2.5; }
+  .flow .node:hover rect, .flow .node:focus-visible rect { stroke:var(--accent); } .flow .node.sel rect { stroke:var(--accent); stroke-width:3.5; }
+  .flow text { fill:var(--fg); } .flow .nname { font-weight:700; } .flow .ncount { font-size:17px; font-weight:700; font-variant-numeric:tabular-nums; } .flow .nunit, .flow .nstart { font-size:11px; font-weight:400; fill:var(--muted); }
+  .flow .nbadge { font-size:11.5px; fill:var(--muted); } .flow .node.warn .nbadge { fill:var(--warn); } .flow .node.bad .nbadge { fill:var(--bad); }
+  .flow .edge path { stroke-linecap:round; } .flow .edge.accent path { stroke:var(--accent); opacity:.75; } .flow .edge.warn path { stroke:var(--warn); } .flow .edge.muted path { stroke:var(--muted); opacity:.55; } .flow .edge.hot path { stroke:var(--bad); } .flow .edge.hot .elabel { fill:var(--bad); }
+  .flow .elabel { font-size:11px; font-weight:700; fill:var(--fg); paint-order:stroke; stroke:var(--card); stroke-width:4px; } .flow .edge.warn .elabel { fill:var(--warn); }
+  .ah.muted { fill:var(--muted); opacity:.7; } .ah.hot { fill:var(--bad); } .ah.accent { fill:var(--accent); } .ah.warn { fill:var(--warn); }
+  .kind { font-size:12px; font-weight:600; padding:0 7px; border-radius:99px; border:1px solid var(--line); white-space:nowrap; }
+  .kind.loop, .kind.sendback { color:var(--warn); border-color:var(--warn); } .kind.errors { color:var(--bad); border-color:var(--bad); } .kind.tokens { color:var(--accent); border-color:var(--accent); }
+  button.chip { font-size:12px; padding:1px 10px; border-radius:99px; } button.chip.on { background:var(--accent); color:var(--bg); border-color:var(--accent); } button.chip:disabled { opacity:.45; }
+  .pathbar { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin:6px 0; } .pathbar select { margin-left:auto; }
+  .legend { display:flex; gap:4px 14px; flex-wrap:wrap; align-items:center; font-size:12px; color:var(--muted); border:1px solid var(--line); border-radius:6px; padding:3px 10px; margin:4px 0; }
+  .legend b { color:var(--fg); } .lg i { font-style:normal; font-weight:700; margin-right:4px; color:var(--fg); } .lg.warn i { color:var(--warn); } .lg.bad i { color:var(--bad); }
+  .purpose { margin:-2px 0 6px; } details.pgroup { margin:8px 0; } details.pgroup > summary { cursor:pointer; padding:2px 0; }
+  .chg { margin:8px 0; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); } .chghead { margin-bottom:6px; }
+  .chgopts { display:flex; gap:6px; flex-wrap:wrap; } button.opt { display:flex; flex-direction:column; align-items:flex-start; gap:0; padding:4px 12px; border-radius:8px; } button.opt small { color:var(--muted); font-size:11px; }
+  button.opt:hover:not(:disabled) { border-color:var(--accent); } button.opt.on { outline:2px solid var(--accent); outline-offset:-1px; } button.opt:disabled { opacity:.5; cursor:not-allowed; }
+  .chgwhy { font-size:12.5px; margin-top:4px; } .chgconfirm { margin-top:8px; padding-top:8px; border-top:1px solid var(--line); display:grid; gap:6px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:8px; margin:8px 0 10px; }
+  .tile { display:flex; flex-direction:column; gap:1px; text-align:left; padding:8px 12px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--line); border-radius:8px; font:inherit; color:var(--fg); }
+  .tile .tl { font-size:12px; color:var(--muted); } .tile .tv { font-size:24px; line-height:1.15; font-weight:700; font-variant-numeric:tabular-nums; } .tile .ts { font-size:11.5px; color:var(--muted); }
+  .tile.warn { border-left-color:var(--warn); } .tile.warn .tv { color:var(--warn); } .tile.bad { border-left-color:var(--bad); } .tile.bad .tv { color:var(--bad); } .tile.attn { border-left-color:var(--accent); } .tile.attn .tv { color:var(--accent); }
+  button.tile { cursor:pointer; } button.tile:hover { border-color:var(--accent); } button.tile.on { outline:2px solid var(--accent); outline-offset:-1px; } button.tile:disabled { opacity:.5; cursor:default; }
+  .probs { display:flex; gap:6px; flex-wrap:wrap; margin:4px 0; } button.prob { font-size:12px; font-weight:600; padding:1px 10px; border-radius:99px; } button.prob.warn { color:var(--warn); border-color:var(--warn); } button.prob.bad { color:var(--bad); border-color:var(--bad); }
+</style>
+</head>
+<body>
+<header>
+  <h1>Workflow Dashboard <span class="muted">read-only</span></h1>
+  <span class="muted"><span id="conn" class="conn" title="connecting"><i></i><span id="connText">connecting</span></span> <select id="wf" title="Workflow" aria-label="Workflow"><option value="">All workflows</option></select> <select id="window"><option value="1">1h</option><option value="24" selected>24h</option><option value="168">7d</option></select> <span id="stamp">loading…</span> <button id="refresh" type="button">Refresh</button></span>
+</header>
+<div id="banner" class="banner" hidden></div>
+<div class="layout"><nav id="nav" aria-label="Sections"></nav><main id="main"></main></div>
+<script>
+const el = (tag, attrs, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v == null) continue; if (k === 'class') n.className = v; else n.setAttribute(k, v); }
+  for (const c of kids.flat()) { if (c != null) n.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return n;
+};
+const tbl = (head, rows) => el('table', {}, el('tr', {}, head.map(h => el('th', {}, h))), rows.map(r => el('tr', {}, r.map(c => el('td', {}, c)))));
+
+function requires(r) {
+  if (!r) return null;
+  const parts = [];
+  if (r.schema) parts.push('schema ' + r.schema);
+  if (r.fields?.length) parts.push('fields ' + r.fields.join(', '));
+  if (r.keys?.length) parts.push('output ' + r.keys.join(', '));
+  return parts.length ? el('div', { class: 'muted' }, 'needs: ' + parts.join(' · ')) : null;
+}
+
+// The one write path: submit as the dashboard's human. The server applies the same rules as for an agent and answers with every violation.
+async function act(workflow, item, trigger, output) {
+  const res = await fetch('/api/act', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Dashboard': '1' }, body: JSON.stringify({ workflow, item, trigger, output }) });
+  if (!res.ok) throw new Error(await res.text());
+  return res.json();
+}
+
+// A button that confirms, runs `go`, and reports the outcome beside itself; refusals show the engine's reasons, success reloads the page data.
+function actButton(label, confirmText, go) {
+  const msg = el('span', {});
+  const btn = el('button', { type: 'button', class: 'act' }, label);
+  btn.addEventListener('click', async () => {
+    if (!confirm(confirmText)) return;
+    btn.disabled = true;
+    msg.className = 'muted'; msg.textContent = ' working…';
+    try {
+      const r = await go();
+      if (r.ok) { msg.className = 'ok'; msg.textContent = ' done → ' + r.state; reload(); }
+      else { msg.className = 'blocked'; msg.textContent = ' refused: ' + r.violations.map(v => v.message).join('; '); btn.disabled = false; }
+    } catch (e) { msg.className = 'blocked'; msg.textContent = ' failed: ' + e.message; btn.disabled = false; }
+  });
+  return el('span', {}, ' ', btn, msg);
+}
+
+// Changing an item's state: say so plainly, offer each reachable state as a button, then confirm in place. The trigger name stays as small print.
+function changeState(i, workflow) {
+  const moves = i.moves.filter(m => !m.side), host = el('div', { class: 'chg' });
+  let picked = null;
+  const fill = () => {
+    const choose = m => { picked = picked === m ? null : m; fill(); };
+    host.replaceChildren(
+      el('div', { class: 'chghead' }, el('b', {}, 'Change state'), el('span', { class: 'muted' }, ' now ' + i.state + ' · recorded in the item history, applies the workflow rules, no undo from here')),
+      el('div', { class: 'chgopts' }, moves.map(m => {
+        const b = el('button', { type: 'button', class: 'opt' + (m === picked ? ' on' : ''), 'aria-pressed': String(m === picked), disabled: m.permitted ? null : '',
+          title: m.permitted ? 'Trigger ' + m.trigger : 'Blocked: ' + m.blockers.map(x => x.message).join('; ') }, el('b', {}, m.to ?? m.trigger), el('small', {}, m.to ? m.trigger : 'stays in ' + i.state));
+        b.addEventListener('click', () => choose(m));
+        return b;
+      })),
+      moves.filter(m => !m.permitted).map(m => el('div', { class: 'blocked chgwhy' }, (m.to ?? m.trigger) + ' blocked: ' + m.blockers.map(x => x.message).join('; '))),
+      picked ? confirmMove(i, workflow, picked, () => { picked = null; fill(); }) : null);
+  };
+  fill();
+  return host;
+}
+
+function confirmMove(i, workflow, m, cancel) {
+  const text = m.requires ? el('textarea', { class: 'out', rows: 3, placeholder: '{}' }, '{}') : null, msg = el('span', {});
+  const go = el('button', { type: 'button', class: 'act' }, m.to ? 'Move to ' + m.to : 'Run ' + m.trigger), no = el('button', { type: 'button' }, 'Cancel');
+  no.addEventListener('click', cancel);
+  go.addEventListener('click', async () => {
+    let out = {};
+    try { out = text ? JSON.parse(text.value || '{}') : {}; } catch { msg.className = 'blocked'; msg.textContent = ' output is not valid JSON'; return; }
+    go.disabled = true; msg.className = 'muted'; msg.textContent = ' working…';
+    try {
+      const r = await act(workflow, i.id, m.trigger, out);
+      if (r.ok) { msg.className = 'ok'; msg.textContent = ' now ' + r.state; reload(); }
+      else { msg.className = 'blocked'; msg.textContent = ' refused: ' + r.violations.map(v => v.message).join('; '); go.disabled = false; }
+    } catch (e) { msg.className = 'blocked'; msg.textContent = ' failed: ' + e.message; go.disabled = false; }
+  });
+  return el('div', { class: 'chgconfirm' },
+    el('div', {}, m.to ? el('span', {}, 'Move ', el('b', {}, i.id), ' from ', el('b', {}, i.state), ' to ', el('b', {}, m.to), '?') : el('span', {}, 'Run ', el('code', {}, m.trigger), ' on ', el('b', {}, i.id), '?')),
+    requires(m.requires), text, el('div', {}, go, ' ', no, msg));
+}
+
+const openState = (() => { try { return JSON.parse(localStorage.getItem('open') || '{}'); } catch { return {}; } })();
+const isOpen = (k, dflt) => k in openState ? openState[k] : dflt;
+const setOpen = (k, v) => { openState[k] = v; try { localStorage.setItem('open', JSON.stringify(openState)); } catch { /* optional */ } };
+const toggler = (d, k) => { d.open = isOpen(k, d.open); d.addEventListener('toggle', () => setOpen(k, d.open)); return d; };
+
+const pill = (text, tone) => el('span', { class: 'pill ' + (tone || '') }, text);
+const sec = (id, icon, title, badge, body, open) =>
+  toggler(el('details', { class: 'sec', id, open: open ? '' : null }, el('summary', {}, el('span', { class: 'ico' }, icon), title, badge, el('span', { class: 'upd' }, 'updating…')), el('div', { class: 'body' }, body)), id);
+
+// Sticky nav: fixed columns (status dot | type icon | label | count) so like things line up.
+const navState = { fixed: [], projects: [] };
+function drawNav() {
+  const rows = [];
+  // Fixed slots so each kind lines up down the nav: bad | warn | attn, each an icon and a count, empty at zero.
+  const flag = (kind, f) => el('span', { class: 'flag ' + (f?.n ? kind : ''), title: f?.n ? f.title : '' }, f?.n ? f.icon + ' ' + f.n : '');
+  const add = e => rows.push(el('a', { href: '#' + e.id, 'data-id': e.id }, el('span', { class: 'ico' }, e.icon), el('span', { class: 'lbl' }, e.label),
+    flag('bad', e.flags?.bad), flag('warn', e.flags?.warn), flag('attn', e.flags?.attn), el('span', { class: 'cnt', title: 'total' }, e.count ?? '')));
+  rows.push(el('div', { class: 'grp' }, 'Activity'));
+  navState.fixed.forEach(add);
+  for (const p of navState.projects) { rows.push(el('div', { class: 'grp' }, p.name)); p.entries.forEach(add); }
+  nav.replaceChildren(...rows);
+  markActive();
+}
+function markActive() {
+  let current = null;
+  for (const a of nav.querySelectorAll('a')) {
+    const t = document.getElementById(a.dataset.id);
+    if (t && t.getBoundingClientRect().top <= 120) current = a;
+    a.classList.remove('active');
+  }
+  (current || nav.querySelector('a'))?.classList.add('active');
+}
+let ticking = false;
+addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(() => { ticking = false; markActive(); }); } });
+
+function itemView(i, workflow) {
+  const movable = i.moves.filter(m => !m.side);
+  const ready = movable.some(m => m.permitted);
+  const key = 'item:' + i.id;
+  return toggler(el('details', { class: 'item' },
+    el('summary', {}, el('span', { class: 'dot ' + (ready ? 'attn' : 'warn'), title: ready ? 'You can act now' : 'Every move is blocked' }),
+      el('span', { class: 'ico' }, ready ? '▶' : '⛔'), el('span', { class: 'id' }, i.id), el('span', { class: 'tag' }, i.type), el('span', { class: 'tag' }, i.state),
+      el('span', {}, i.title), el('span', { class: 'muted' }, movable.length + (movable.length === 1 ? ' move' : ' moves'))),
+    el('div', { class: 'body' },
+      i.parent ? el('div', { class: 'muted' }, 'under ' + i.parent) : null,
+      movable.length ? changeState(i, workflow) : null,
+      Object.entries(i.sections || {}).map(([k, v]) => toggler(el('details', { class: 'sub' }, el('summary', {}, k + ' · ' + v.length + ' chars'), el('div', { class: 'secbody' }, v)), key + ':' + k)))), key);
+}
+
+function inboxBody(p, idx) {
+  const out = [];
+  if (p.inbox.truncated) out.push(el('div', { class: 'warn' }, 'Truncated: only the first items scanned are shown.'));
+  if (!p.inbox.items.length) out.push(el('div', { class: 'muted' }, 'Nothing is waiting on ' + p.inbox.role + '.'));
+  const byType = new Map();
+  for (const i of p.inbox.items) byType.set(i.type, [...(byType.get(i.type) || []), i]);
+  for (const [type, items] of byType) {
+    out.push(toggler(el('details', { class: 'grp', open: '' }, el('summary', {}, type + ' (' + items.length + ')'), items.map(i => itemView(i, p.workflow))), 'p' + idx + ':grp:' + type));
+  }
+  return out;
+}
+
+const when = l => new Date(l.expires).toLocaleString();
+
+// Workflow diagram: each state is a node with its metrics; edges carry traffic. Columns follow distance from the initial state; loops back to an earlier state run beneath.
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svg = (tag, attrs, ...kids) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs || {})) { if (v != null) n.setAttribute(k, v); }
+  for (const c of kids.flat()) { if (c != null) n.append(c.nodeType ? c : document.createTextNode(String(c))); }
+  return n;
+};
+const STUCK_MIN = 24 * 60;
+const NW = 156, NH = 66, GX = 78, GY = 26, PAD = 18;
+const plural = (n, w) => n + ' ' + w + (n === 1 ? '' : 's');
+const age = m => m >= 2880 ? Math.round(m / 1440) + ' d' : m >= 120 ? Math.round(m / 60) + ' h' : m + ' min';
+const clip = (t, n) => t.length > n ? t.slice(0, n - 1) + '…' : t;
+
+// A state is a problem when a lease lapsed (bad), work bounced back from it, or its oldest item has waited a day (warn). Start and end states never count as stuck.
+function stateTone(flow, s) {
+  if (s.expiredLeases) return 'bad';
+  const waiting = s.name !== flow.initial && s.kind !== 'terminal' && (s.oldestMinutes ?? 0) >= STUCK_MIN;
+  return s.sendBacks || waiting ? 'warn' : '';
+}
+function flowProblems(flow) {
+  const out = [];
+  for (const s of flow.states) {
+    if (s.expiredLeases) out.push({ tone: 'bad', state: s.name, text: plural(s.expiredLeases, 'expired lease') + ' in ' + s.name });
+    if (s.sendBacks) out.push({ tone: 'warn', state: s.name, text: plural(s.sendBacks, 'send-back') + ' from ' + s.name });
+    if (stateTone(flow, s) === 'warn' && !s.sendBacks) out.push({ tone: 'warn', state: s.name, text: 'oldest in ' + s.name + ': ' + age(s.oldestMinutes) });
+  }
+  return out;
+}
+
+// Back edges found by DFS from the initial state; ranks are the longest path over the rest, so the layout is stable for a given definition.
+function layout(flow) {
+  const out = new Map(flow.states.map(s => [s.name, []]));
+  for (const e of flow.edges) out.get(e.from)?.push(e);
+  const back = new Set(), seen = new Set(), stack = new Set();
+  const dfs = n => {
+    seen.add(n); stack.add(n);
+    for (const e of out.get(n) || []) { if (stack.has(e.to)) back.add(e); else if (!seen.has(e.to)) dfs(e.to); }
+    stack.delete(n);
+  };
+  dfs(flow.initial);
+  for (const s of flow.states) { if (!seen.has(s.name)) dfs(s.name); }
+  const rank = new Map(flow.states.map(s => [s.name, 0]));
+  for (let i = 0; i < flow.states.length; i++) {
+    for (const e of flow.edges) { if (!back.has(e) && rank.get(e.to) < rank.get(e.from) + 1) rank.set(e.to, rank.get(e.from) + 1); }
+  }
+  return { rank, back };
+}
+
+function edgeTip(e) {
+  const how = e.triggers.length ? e.triggers.join(', ') + (e.roles.length ? ' (' + e.roles.join(', ') + ')' : '') : 'return to origin';
+  return e.from + ' → ' + e.to + ': ' + how + ' · ' + plural(e.count, 'move');
+}
+
+// Chains longer than MAX_COLS stages run top to bottom so the diagram never outgrows the page. An edge is hot when it is taken more than HOT_RATIO times per item of the type: work going round in circles.
+const LANE0 = 24, LANEGAP = 26, LANELABEL = 96, MAX_COLS = 4, HOT_RATIO = 1, GXV = 40, GYV = 46;
+function flowSvg(flow, selected, pick) {
+  const { rank, back } = layout(flow);
+  const cols = [];
+  for (const s of flow.states) { (cols[rank.get(s.name)] ||= []).push(s); }
+  const rows = cols.filter(Boolean), tall = Math.max(...rows.map(c => c.length));
+  const vertical = rows.length > MAX_COLS;
+  const backs = flow.edges.filter(e => back.has(e));
+  const pos = new Map();
+  let W, H, bottom;
+  if (vertical) {
+    rows.forEach((c, y) => c.forEach((s, x) => pos.set(s.name, { x: PAD + x * (NW + GXV) + ((tall - c.length) * (NW + GXV)) / 2, y: PAD + y * (NH + GYV) })));
+    bottom = PAD + rows.length * (NH + GYV) - GYV;
+    W = PAD * 2 + tall * (NW + GXV) - GXV + (backs.length ? LANE0 + backs.length * LANEGAP + LANELABEL : 0); H = bottom + PAD;
+  } else {
+    rows.forEach((c, x) => c.forEach((s, y) => pos.set(s.name, { x: PAD + x * (NW + GX), y: PAD + y * (NH + GY) + ((tall - c.length) * (NH + GY)) / 2 })));
+    bottom = PAD + tall * (NH + GY) - GY;
+    W = PAD * 2 + rows.length * (NW + GX) - GX; H = bottom + PAD + (backs.length ? 24 + backs.length * 12 : 0);
+  }
+  const total = Math.max(1, flow.states.reduce((n, s) => n + s.items, 0));
+  const root = svg('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Workflow state diagram for ' + flow.type, class: 'flow' },
+    svg('defs', {}, ['muted', 'accent', 'warn', 'hot'].map(t => svg('marker', { id: 'ah-' + t + '-' + flow.type, viewBox: '0 0 10 10', refX: 9, refY: 5, markerUnits: 'userSpaceOnUse', markerWidth: 9, markerHeight: 9, orient: 'auto-start-reverse' },
+      svg('path', { d: 'M0,0 L10,5 L0,10 z', class: 'ah ' + t })))));
+  const draw = (e, i) => {
+    const a = pos.get(e.from), b = pos.get(e.to);
+    if (!a || !b) return;
+    const isBack = back.has(e), live = e.count > 0, ratio = e.count / total;
+    const tone = !live ? 'muted' : ratio > HOT_RATIO ? 'hot' : isBack ? 'warn' : 'accent';
+    const w = live ? 1.8 + 3.2 * Math.min(ratio, 2) / 2 : 1.2;
+    let d, lx, ly;
+    if (vertical && isBack) {
+      const lane = PAD + tall * (NW + GXV) - GXV + LANE0 + backs.indexOf(e) * LANEGAP, ax = a.x + NW, ay = a.y + NH / 2, by = b.y + NH / 2;
+      d = 'M' + ax + ',' + ay + ' C' + lane + ',' + ay + ' ' + lane + ',' + by + ' ' + (b.x + NW) + ',' + by;
+      lx = lane + 6; ly = (ay + by) / 2 + 4;
+    } else if (vertical) {
+      const x1 = a.x + NW / 2, y1 = a.y + NH, x2 = b.x + NW / 2, y2 = b.y, m = (y1 + y2) / 2;
+      d = 'M' + x1 + ',' + y1 + ' C' + x1 + ',' + m + ' ' + x2 + ',' + m + ' ' + x2 + ',' + y2;
+      lx = (x1 + x2) / 2 + 6; ly = m + 4;
+    } else if (isBack) {
+      const lane = bottom + 18 + backs.indexOf(e) * 12, ax = a.x + NW / 2, bx = b.x + NW / 2;
+      d = 'M' + ax + ',' + (a.y + NH) + ' C' + ax + ',' + lane + ' ' + bx + ',' + lane + ' ' + bx + ',' + (b.y + NH);
+      lx = (ax + bx) / 2; ly = lane - 2;
+    } else {
+      const x1 = a.x + NW, y1 = a.y + NH / 2, x2 = b.x, y2 = b.y + NH / 2, m = (x1 + x2) / 2;
+      d = 'M' + x1 + ',' + y1 + ' C' + m + ',' + y1 + ' ' + m + ',' + y2 + ' ' + x2 + ',' + y2;
+      lx = m; ly = (y1 + y2) / 2 - 4;
+    }
+    root.append(svg('g', { class: 'edge ' + tone + (isBack ? ' back' : '') },
+      svg('title', {}, edgeTip(e) + ' · ' + ratio.toFixed(2) + ' per item'),
+      svg('path', { d, 'stroke-width': w, 'marker-end': 'url(#ah-' + tone + '-' + flow.type + ')', fill: 'none', 'stroke-dasharray': live ? null : '4 4' }),
+      live ? svg('text', { x: lx, y: ly, 'text-anchor': vertical && isBack ? 'start' : 'middle', class: 'elabel' + (vertical && isBack ? ' lanelabel' : '') }, e.count + ' · ' + (ratio >= 10 ? Math.round(ratio) : ratio.toFixed(1)) + '/item') : null));
+  };
+  flow.edges.forEach(draw);
+  for (const s of flow.states) {
+    const p = pos.get(s.name), tone = stateTone(flow, s);
+    const badges = [s.liveLeases ? '🔒 ' + s.liveLeases : '', s.expiredLeases ? '⏰ ' + s.expiredLeases : '', s.oldestMinutes != null && s.name !== flow.initial ? '⏱ ' + age(s.oldestMinutes) : ''].filter(Boolean).join('   ');
+    const g = svg('g', { class: 'node ' + tone + (s.kind === 'terminal' ? ' end' : '') + (selected === s.name ? ' sel' : ''), tabindex: 0, role: 'button', 'aria-label': s.name + ', ' + plural(s.items, 'item') },
+      svg('title', {}, s.name + ' (' + s.kind + ')' + (s.name === flow.initial ? ' · start' : '')),
+      svg('rect', { x: p.x, y: p.y, width: NW, height: NH, rx: 9 }),
+      svg('text', { x: p.x + 10, y: p.y + 20, class: 'nname' }, clip(s.name, 20)),
+      svg('text', { x: p.x + 10, y: p.y + 42, class: 'ncount' }, s.items, svg('tspan', { class: 'nunit' }, ' ' + (s.items === 1 ? 'item' : 'items'))),
+      badges ? svg('text', { x: p.x + 10, y: p.y + 58, class: 'nbadge' }, badges) : null,
+      s.name === flow.initial ? svg('text', { x: p.x + NW - 8, y: p.y + 16, 'text-anchor': 'end', class: 'nstart' }, 'start') : null);
+    g.addEventListener('click', () => pick(selected === s.name ? null : s.name));
+    g.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(selected === s.name ? null : s.name); } });
+    root.append(g);
+  }
+  return el('div', { class: 'flowwrap' }, root);
+}
+
+const leaseTable = (rows, workflow) => tbl(['Item', 'State', 'Holder', 'Status', 'Expires', ''], rows.map(l => [l.id, l.state, l.holder, pill(l.live ? 'live' : 'expired', l.live ? '' : 'bad'), when(l),
+  actButton('Release', 'Break ' + l.holder + "'s lease on " + l.id + '?', () => act(workflow, l.id, 'release', {}))]));
+const selection = new Map();
+
+// One diagram per item type, with the lease list beneath: all leases, or only the picked state's.
+function typeFlow(workflow, t, leases) {
+  const key = workflow + '/' + t.type, host = el('div', { class: 'typeflow' });
+  const fill = () => {
+    const sel = selection.get(key) ?? null, probs = flowProblems(t);
+    const total = t.states.reduce((n, s) => n + s.items, 0);
+    const done = t.states.filter(s => s.kind === 'terminal').reduce((n, s) => n + s.items, 0);
+    const bounces = t.states.reduce((n, s) => n + s.sendBacks, 0);
+    const mine = leases.filter(l => l.type === t.type && (!sel || l.state === sel));
+    host.replaceChildren(
+      el('h3', {}, t.type),
+      tiles(tile('Items', total), tile('In progress', total - done - (t.states.find(s => s.name === t.initial)?.items ?? 0)), tile('Done', done),
+        tile('Send-backs', bounces, { tone: bounces ? 'warn' : '' }), tile('Expired leases', t.states.reduce((n, s) => n + s.expiredLeases, 0), { tone: t.states.some(s => s.expiredLeases) ? 'bad' : '' }),
+        tile('Live leases', t.states.reduce((n, s) => n + s.liveLeases, 0))),
+      probs.length ? el('div', { class: 'probs' }, probs.map(p => el('button', { class: 'prob ' + p.tone, type: 'button', title: 'Show ' + p.state }, p.text))) : el('div', { class: 'muted' }, 'No problems found.'),
+      flowSvg(t, sel, s => { s ? selection.set(key, s) : selection.delete(key); fill(); }),
+      legend('flow diagram', [['🔒', 'live lease'], ['⏰', 'expired lease', 'bad'], ['⏱', 'longest wait'], ['━', 'busier = thicker'], ['━', 'hot: >1 move per item', 'bad'], ['━', 'loop back', 'warn'], ['┅', 'never used']]),
+      sel ? el('h3', {}, 'Leases in ' + sel) : null,
+      mine.length ? leaseTable(mine, workflow) : (sel ? el('div', { class: 'muted' }, 'No leases in ' + sel + '.') : null));
+    host.querySelectorAll('.prob').forEach((b, i) => b.addEventListener('click', () => { selection.set(key, probs[i].state); fill(); }));
+  };
+  fill();
+  return host;
+}
+
+// Sequence diagram of one item's path: a lane per actor, a row per move. An arrow runs from the lane that made the previous move to the lane making this one; re-entering a state is dashed amber with its visit number, a send-back is solid amber.
+const SWMAX = 150, SWMIN = 96, SWIDTH = 900, SH = 30, SPAD = 14, SHEAD = 26;
+function sequenceSvg(q) {
+  const actors = [...new Set(q.steps.map(x => x.actor))], SW = Math.max(SWMIN, Math.min(SWMAX, SWIDTH / actors.length));
+  const lane = a => SPAD + actors.indexOf(a) * SW + SW / 2;
+  const W = SPAD * 2 + actors.length * SW, H = SHEAD + q.steps.length * SH + SPAD;
+  const root = svg('svg', { width: W, height: H, viewBox: '0 0 ' + W + ' ' + H, role: 'img', 'aria-label': 'Sequence of moves for ' + q.id, class: 'flow seq' },
+    svg('defs', {}, ['quiet', 'warn', 'hot'].map(t => svg('marker', { id: 'sq-' + t + '-' + q.id, viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, markerUnits: 'userSpaceOnUse', orient: 'auto' },
+      svg('path', { d: 'M0,0 L10,5 L0,10 z', class: 'ah ' + t })))));
+  actors.forEach(a => root.append(
+    svg('text', { x: lane(a), y: 14, 'text-anchor': 'middle', class: 'nname' }, clip(a, 20)),
+    svg('line', { x1: lane(a), y1: 20, x2: lane(a), y2: H - SPAD / 2, class: 'life' })));
+  q.steps.forEach((x, i) => {
+    const y = SHEAD + i * SH + SH / 2, from = lane(i ? q.steps[i - 1].actor : x.actor), to = lane(x.actor);
+    const tone = x.entry > 2 ? 'hot' : x.sendBack || x.entry > 1 ? 'warn' : 'quiet';
+    const label = x.from + ' → ' + x.to + (x.entry > 1 ? '  ' + KINDS.loop.icon + x.entry : '') + (x.sendBack ? '  ' + KINDS.sendback.icon : '');
+    root.append(svg('g', { class: 'edge ' + tone },
+      svg('title', {}, new Date(x.at).toLocaleString() + ' · ' + x.actor + ' (' + x.role + ') · ' + x.from + ' → ' + x.to + (x.entry > 1 ? ' · visit ' + x.entry : '') + (x.sendBack ? ' · sent back' : '')),
+      from === to
+        ? svg('circle', { cx: to, cy: y, r: 4, class: 'ah ' + tone })
+        : svg('path', { d: 'M' + from + ',' + y + ' H' + (to + (to > from ? -2 : 2)), fill: 'none', 'stroke-width': 1.6, 'stroke-dasharray': x.entry > 1 && !x.sendBack ? '5 3' : null, 'marker-end': 'url(#sq-' + tone + '-' + q.id + ')' }),
+      svg('text', { x: from === to ? to + 10 : (from + to) / 2, y: from === to ? y + 4 : y - 4, 'text-anchor': from === to ? 'start' : 'middle', class: 'elabel' }, label)));
+  });
+  return el('div', { class: 'flowwrap' }, root);
+}
+
+// How many moves the item made against the mean for its type: 14 moves where items usually take 5 reads as 2.8×.
+function busy(q) {
+  const ratio = q.typeAvgMoves ? q.moves / q.typeAvgMoves : 1;
+  return el('span', { title: 'Mean for ' + q.type + ': ' + q.typeAvgMoves + ' moves' },
+    pill(q.moves + ' moves · ' + ratio.toFixed(1) + '× typical', ratio >= 2 ? 'bad' : ratio >= 1.3 ? 'warn' : ''));
+}
+
+// One icon and name per kind of problem, used by the badges, the sequence labels and the legends alike.
+const KINDS = {
+  loop: { icon: '↻', name: 'Loop', hint: 'moved back into a state it had already been in' },
+  sendback: { icon: '↩', name: 'Send-back', hint: 'a reviewer returned it with findings' },
+  errors: { icon: '⚠', name: 'Failed calls', hint: 'tool calls on it that errored' },
+  tokens: { icon: '≈', name: 'Token-heavy', hint: 'estimated tokens spent on it, from the last 7 days of calls' },
+};
+const kindBadge = (k, text) => el('span', { class: 'kind ' + k, title: KINDS[k].name + ': ' + KINDS[k].hint }, KINDS[k].icon + (text ? ' ' + text : ''));
+const legend = (what, items) => el('div', { class: 'legend', 'aria-label': 'Legend: ' + what },
+  el('b', {}, 'Legend'), items.map(([mark, text, cls]) => el('span', { class: 'lg ' + (cls || '') }, el('i', {}, mark), text)));
+const purpose = (title, text) => [el('h3', {}, title), el('div', { class: 'muted purpose' }, text)];
+
+// Group-by options for problem paths. A path with several roles or agents appears under each.
+const GROUPS = {
+  '': { label: 'No grouping', keys: () => [''] },
+  kind: { label: 'Problem', keys: q => q.kinds.map(k => KINDS[k].icon + ' ' + KINDS[k].name) },
+  type: { label: 'Type', keys: q => [q.type] },
+  story: { label: 'Story', keys: q => [q.parent ?? '(no parent)'] },
+  state: { label: 'State', keys: q => [q.state] },
+  role: { label: 'Role', keys: q => [...new Set(q.steps.map(x => x.role))] },
+  actor: { label: 'Agent', keys: q => [...new Set(q.steps.map(x => x.actor))] },
+};
+const store = {
+  get: (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* optional */ } }
+};
+const pathView = { group: store.get('pathGroup', 'kind'), kinds: new Set(store.get('pathKinds', '').split(',').filter(Boolean)) };
+
+// Failed calls on the item, newest first. The call log keeps no error text, so only what, who and when can be shown.
+const failureSplit = q => Object.entries(q.errorKinds ?? {}).map(([k, n]) => n + ' ' + k).join(', ');
+const failureTable = q => el('div', {}, el('div', { class: 'muted' }, KINDS.errors.icon + ' ' + plural(q.errors, 'failed call') + (failureSplit(q) ? ' (' + failureSplit(q) + ')' : '') + (q.errors > q.failures.length ? ' (newest ' + q.failures.length + ' shown)' : '') + '. Error text is not logged.'),
+  tbl(['When', 'Tool', 'Agent', 'Role', 'Kind', 'Codes', 'Rules'], q.failures.map(x => [new Date(x.at).toLocaleString(), x.tool, x.actor, x.role, x.kind, (x.codes ?? []).join(', '), (x.rules ?? []).join(', ')])));
+
+function pathCard(q, workflow) {
+  return toggler(el('details', { class: 'item seqcard' },
+    el('summary', {}, el('span', { class: 'id' }, q.id), el('span', { class: 'tag' }, q.type), el('span', { class: 'tag' }, q.state), el('span', {}, q.title),
+      busy(q),
+      q.loops ? kindBadge('loop', q.loops) : null, q.sendBacks ? kindBadge('sendback', q.sendBacks) : null,
+      q.kinds.includes('errors') ? kindBadge('errors', q.errors) : null, q.kinds.includes('tokens') ? kindBadge('tokens', '~' + Math.round(q.tokens / 1000) + 'k') : null),
+    el('div', { class: 'body' }, q.lastFinding ? el('div', { class: 'muted' }, KINDS.sendback.icon + ' ' + q.lastFinding) : null,
+      q.failures.length ? failureTable(q) : null, sequenceSvg(q))), 'seq:' + workflow + ':' + q.id);
+}
+
+// Problem paths: worst first. Filter by problem kind, group by anything; each path is a collapsed card, and opening it draws the sequence.
+function sequenceList(f, workflow) {
+  const all = f.sequences ?? [], host = el('div', {});
+  if (!all.length) return el('div', { class: 'muted' }, 'No looping, bounced, failing or token-heavy paths.');
+  const fill = () => {
+    const shown = all.filter(q => !pathView.kinds.size || q.kinds.some(k => pathView.kinds.has(k)));
+    const groups = new Map();
+    for (const q of shown) for (const k of GROUPS[pathView.group].keys(q)) (groups.get(k) ?? groups.set(k, []).get(k)).push(q);
+    const sel = el('select', { 'aria-label': 'Group problem paths by' }, Object.entries(GROUPS).map(([v, g]) => el('option', { value: v }, v ? 'Group: ' + g.label : g.label)));
+    sel.value = pathView.group;
+    sel.addEventListener('change', () => { pathView.group = sel.value; store.set('pathGroup', sel.value); fill(); });
+    const chips = Object.keys(KINDS).map(k => {
+      const n = all.filter(q => q.kinds.includes(k)).length, on = pathView.kinds.has(k);
+      return tile(KINDS[k].icon + ' ' + KINDS[k].name, n, { tone: n ? (k === 'errors' ? 'bad' : k === 'tokens' ? 'attn' : 'warn') : '', on, disabled: !n, title: 'Show only paths with: ' + KINDS[k].name + ' (' + KINDS[k].hint + ')',
+        sub: on ? 'filtering · click to clear' : 'paths', onClick: () => { on ? pathView.kinds.delete(k) : pathView.kinds.add(k); store.set('pathKinds', [...pathView.kinds].join(',')); fill(); } });
+    });
+    host.replaceChildren(
+      tiles(...chips), el('div', { class: 'pathbar' }, el('span', { class: 'muted' }, shown.length + ' of ' + all.length + ' paths'), sel),
+      ...(shown.length ? [...groups].sort((x, y) => x[0].localeCompare(y[0])).map(([k, qs]) => pathView.group
+        ? el('details', { class: 'pgroup', open: '' }, el('summary', {}, el('b', {}, k), ' ', pill(qs.length)), qs.map(q => pathCard(q, workflow)))
+        : qs.map(q => pathCard(q, workflow))).flat()
+        : [el('div', { class: 'muted' }, 'No paths match the filter.')]));
+  };
+  fill();
+  return el('div', {}, legend('sequence diagram', [
+    ['↻2', 'state entered again (n-th visit)', 'warn'], ['↻3+', 'third visit or more', 'bad'], ['↩', 'sent back with findings', 'warn'],
+    ['●', 'same actor moved it again', ''], ['⚠ ≈', 'failed calls · est. tokens', '']]), host);
+}
+
+function projectSections(p, idx) {
+  const id = n => 'p' + idx + '-' + n, f = p.flow;
+  const probs = f.types.flatMap(flowProblems);
+  const worst = probs.some(x => x.tone === 'bad') ? 'bad' : probs.length ? 'warn' : '';
+  const items = f.types.reduce((n, t) => n + t.states.reduce((m, s) => m + s.items, 0), 0);
+  const ready = p.inbox.items.filter(i => i.moves.some(m => !m.side && m.permitted)).length;
+  const sum = k => f.types.reduce((n, t) => n + t.states.reduce((m, s) => m + s[k], 0), 0);
+  const flags = {
+    inbox: { warn: { icon: '⛔', n: p.inbox.items.length - ready, title: 'Items where every move is blocked' }, attn: { icon: '▶', n: ready, title: 'Items you can act on now' } },
+    flow: { bad: { icon: '⏰', n: sum('expiredLeases'), title: 'Expired leases' }, warn: { icon: '⚠', n: probs.filter(x => x.tone === 'warn').length, title: 'Problems: send-backs or long waits' }, attn: { icon: '🔒', n: sum('liveLeases'), title: 'Live leases' } },
+  };
+  const defs = [
+    ['inbox', '📥', 'Needs you', p.inbox.items.length, p.inbox.items.length ? 'attn' : '', inboxBody(p, idx), true],
+    ['flow', '🗺', 'Workflow', items, worst, [
+      f.truncated ? el('div', { class: 'warn' }, 'Truncated: figures cover the first ' + f.scanned + ' items scanned.') : null,
+      ...purpose('Flow · where work sits and moves', 'One diagram per item type: items per state, how often each transition is used. Click a state to list its leases.'),
+      ...f.types.map(t => typeFlow(p.workflow, t, f.leases)),
+      ...purpose('Problem paths · sequence diagrams', 'Items that looped, were sent back, failed calls or burned tokens. Open one to see who moved it, in order.'), sequenceList(f, p.workflow)], true],
+  ];
+  navState.projects.push({ name: p.workflow, entries: defs.map(d => ({ id: id(d[0]), icon: d[1], label: d[2], count: d[3], flags: flags[d[0]] })) });
+  return defs.map(d => sec(id(d[0]), d[1], d[2], d[0] === 'flow' && probs.length ? pill(plural(probs.length, 'problem'), worst) : pill(d[3], d[4]), d[5], d[6]));
+}
+
+let lastData = null;
+const wfSel = document.getElementById('wf');
+wfSel.addEventListener('change', () => { store.set('wf', wfSel.value); if (lastData) render(lastData); });
+function syncWorkflows(names) {
+  if ([...wfSel.options].slice(1).map(o => o.value).join() !== names.join()) {
+    wfSel.replaceChildren(el('option', { value: '' }, 'All workflows'), names.map(n => el('option', { value: n }, n)));
+  }
+  wfSel.value = names.includes(store.get('wf', '')) ? store.get('wf', '') : '';
+}
+function render(data) {
+  lastData = data;
+  syncWorkflows(data.projects.map(p => p.workflow));
+  data = { ...data, projects: data.projects.filter(p => !wfSel.value || p.workflow === wfSel.value) };
+  document.getElementById('stamp').textContent = 'updated ' + new Date(data.at).toLocaleTimeString();
+  banner.hidden = true;
+  navState.projects = [];
+  projectsHost.replaceChildren(...data.projects.flatMap((p, idx) => p.error
+    ? [el('div', { class: 'error' }, el('b', {}, p.workflow + ': could not load. '), p.error)]
+    : projectSections(p, idx)));
+  for (const p of data.projects.filter(p => p.error)) navState.projects.push({ name: p.workflow + ' (failed)', entries: [] });
+  drawNav();
+}
+
+const kb = n => n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' B';
+const FIELDS = ['tool', 'role', 'actor', 'item', 'workflow', 'outcome', 'hour'];
+
+// Group-by selects: the order of the selects is the nesting order. Blank = no further level.
+const groupBox = el('span', {});
+const chosen = store.get('groupBy', 'tool').split(',');
+const selects = [0, 1, 2].map(i => {
+  const sel = el('select', {}, el('option', { value: '' }, i ? 'then…' : 'group by…'), FIELDS.map(f => el('option', { value: f }, f)));
+  sel.value = chosen[i] || '';
+  sel.addEventListener('change', () => { store.set('groupBy', groupBy().join(',')); loadCalls(); });
+  return sel;
+});
+selects.forEach(sel => groupBox.append(sel, ' '));
+const groupBy = () => selects.map(s => s.value).filter(Boolean);
+const opened = new Set();
+
+// Token cost is an estimate: ~4 bytes per token for JSON. Out counts the text block only (the model reads that; the structured copy is shown apart).
+const BYTES_PER_TOKEN = 4;
+const tok = b => Math.ceil(b / BYTES_PER_TOKEN);
+const ktok = t => t >= 1e6 ? '~' + (t / 1e6).toFixed(1) + 'M' : t >= 1e4 ? '~' + Math.round(t / 1e3) + 'k' : t >= 1e3 ? '~' + (t / 1e3).toFixed(1) + 'k' : '~' + t;
+const dur = ms => ms >= 1000 ? (ms / 1000).toFixed(1) + ' s' : ms + ' ms';
+const SLOW_MS = 2000;
+const bar = (value, max) => el('span', { class: 'barwrap' }, el('span', { class: 'bar', style: 'width:' + (max ? Math.max(2, Math.round(100 * value / max)) : 0) + '%' }));
+
+// Loading state: only the first load of each element shows a spinner. Later refreshes are silent; the header connection dot pulses on success and turns red on failure.
+const pending = new Map(), loaded = new Set();
+function paint() {
+  for (const s of document.querySelectorAll('details.sec')) {
+    s.classList.toggle('loading', pending.has(s.id) || (pending.has('projects') && /^p\d/.test(s.id)));
+  }
+  projectsHost.classList.toggle('loading', pending.has('projects'));
+}
+async function track(ids, fn, min = 600) {
+  const first = ids.filter(i => !loaded.has(i));
+  if (!first.length) { try { return await fn(); } finally { ids.forEach(i => loaded.add(i)); } }
+  const t0 = performance.now();
+  for (const i of first) pending.set(i, 1);
+  paint();
+  try { return await fn(); }
+  finally {
+    ids.forEach(i => loaded.add(i));
+    setTimeout(() => { for (const i of first) pending.delete(i); paint(); }, Math.max(0, min - (performance.now() - t0)));
+  }
+}
+// Connection indicator: ok = pulse once; fail = red until the next success.
+function conn(ok, detail) {
+  connEl.className = 'conn' + (ok ? '' : ' bad');
+  connText.textContent = ok ? 'live' : 'disconnected';
+  connEl.title = ok ? 'Last update ' + new Date().toLocaleTimeString() : 'Last attempt failed: ' + detail;
+  if (ok) { void connEl.offsetWidth; connEl.classList.add('beat'); }
+}
+
+// Call-size tree: one row per group, fixed columns so figures line up at every depth. Totals roll up from the children.
+const TREE_COLS = ['Group', 'Calls', 'Err', 'In ~tok', 'Out ~tok', 'Structured ~tok', 'Share of out', 'Biggest reply'];
+function treeRow(cells, cls) { return el('div', { class: 'trow ' + (cls || '') }, cells.map((c, i) => el('span', { class: i ? 'num' : 'tkey' }, c))); }
+
+function nodeView(n, path, depth, totalOut) {
+  const out = tok(n.textBytes);
+  const cells = [
+    [el('span', { class: 'caret' }), el('span', { style: 'padding-left:' + depth * 16 + 'px' }, el('b', {}, n.key))],
+    n.calls, n.errors ? pill(n.errors, 'bad') : '', ktok(tok(n.requestBytes)), el('b', {}, ktok(out)), ktok(tok(n.structuredBytes)),
+    el('span', { class: 'share' }, bar(n.textBytes, totalOut), Math.round(100 * n.textBytes / (totalOut || 1)) + '%'), ktok(tok(n.maxResponseBytes))];
+  const row = cls => el('div', { class: 'trow ' + cls }, cells.map((c, i) => el('span', { class: i ? 'num' : 'tkey' }, c)));
+  if (!n.children?.length) return el('div', { class: 'tn leaf' }, row(''));
+  const d = el('details', { class: 'tn' }, el('summary', {}, row('')), n.children.map(c => nodeView(c, path + '/' + c.key, depth + 1, totalOut)));
+  d.open = opened.has(path);
+  d.addEventListener('toggle', () => { d.open ? opened.add(path) : opened.delete(path); });
+  return d;
+}
+
+function renderCalls(d) {
+  const s = d.stats;
+  callsTitle.textContent = 'Call size (last ' + d.hours + 'h)';
+  const parts = [];
+  if (!s || !s.calls) { parts.push(el('div', { class: 'muted' }, 'No calls logged in this window.')); callsTok.textContent = ''; }
+  else {
+    const totalOut = (s.groups || []).reduce((n, g) => n + g.textBytes, 0);
+    const totalStruct = (s.groups || []).reduce((n, g) => n + g.structuredBytes, 0);
+    callsTok.textContent = ktok(tok(totalOut)) + ' tok out';
+    parts.push(tiles(
+      tile('Calls', s.calls), tile('Tokens sent', ktok(tok(s.requestBytes)), { sub: 'request size' }), tile('Tokens received', ktok(tok(totalOut)), { sub: 'reply text' }),
+      tile('Structured copy', ktok(tok(totalStruct)), { sub: 'not counted' })));
+    if (s.groups?.length) {
+      parts.push(el('div', { class: 'tree' }, treeRow(TREE_COLS, 'head'), s.groups.map(g => nodeView(g, g.key, 0, totalOut))));
+    } else {
+      parts.push(el('div', { class: 'muted' }, 'Pick a "group by" field to break the totals down.'));
+    }
+    parts.push(el('h3', {}, 'Largest replies'), tbl(['Tool', 'Item', 'Agent', 'Out ~tok', 'At'],
+      s.largest.map(r => [r.tool, r.item || '', r.actor, ktok(tok(r.textBytes)), new Date(r.at).toLocaleTimeString()])));
+  }
+  callsOut.replaceChildren(...parts);
+  callsCount.textContent = s?.calls ?? 0;
+  navState.fixed[1].count = s?.calls ?? 0;
+  drawNav();
+  paint();
+}
+// Metric tile: a figure with a label. With onClick it is a filter toggle (aria-pressed), otherwise plain output.
+const tile = (label, value, o = {}) => {
+  const t = el(o.onClick ? 'button' : 'div', { class: 'tile ' + (o.tone || ''), type: o.onClick ? 'button' : null, title: o.title, 'aria-pressed': o.onClick ? String(!!o.on) : null, disabled: o.disabled ? '' : null },
+    el('span', { class: 'tl' }, label), el('b', { class: 'tv' }, value), o.sub ? el('span', { class: 'ts' }, o.sub) : null);
+  if (o.on) t.classList.add('on');
+  if (o.onClick) t.addEventListener('click', o.onClick);
+  return t;
+};
+const tiles = (...ts) => el('div', { class: 'tiles' }, ts);
+const stat = (value, label) => el('span', { class: 'stat' }, el('b', {}, value), ' ', el('span', { class: 'muted' }, label));
+
+async function loadCalls() {
+  await track(['calls'], async () => {
+    try {
+      const r = await fetch('/api/calls?hours=' + document.getElementById('window').value + '&by=' + groupBy().join(','), { cache: 'no-store' });
+      if (r.ok) renderCalls(await r.json());
+    } catch (e) { /* the main load reports connection problems */ }
+  });
+}
+
+// Live feed: poll with a cursor so only new records cross the wire.
+let cursor = null;
+const feedRows = el('tbody', {});
+const feedPause = el('input', { type: 'checkbox' });
+const feedTotals = el('div', { class: 'totals' });
+const liveDot = el('span', { class: 'livedot' }, '● live');
+
+function summarizeFeed() {
+  const rows = [...feedRows.rows];
+  const outs = rows.map(r => +r.dataset.out), max = Math.max(0, ...outs);
+  rows.forEach((r, i) => {
+    r.querySelector('.barcell').replaceChildren(bar(outs[i], max));
+    r.classList.toggle('heavy', max > 0 && outs[i] >= 0.8 * max);
+  });
+  const errs = rows.filter(r => r.classList.contains('error')).length;
+  feedTotals.replaceChildren(stat(rows.length, 'calls shown'), stat(ktok(rows.reduce((n, r) => n + +r.dataset.in, 0)), 'tok in'),
+    stat(ktok(outs.reduce((a, b) => a + b, 0)), 'tok out'), stat(errs, 'errors'));
+  Object.assign(navState.fixed[0], { count: rows.length, flags: { bad: { icon: '⛔', n: errs, title: 'Failed calls shown' } } });
+  feedErrs.textContent = errs + ' errors';
+  feedErrs.className = 'pill ' + (errs ? 'bad' : '');
+  drawNav();
+}
+
+function liveRow(c) {
+  const slow = c.millis >= SLOW_MS;
+  const tr = el('tr', { class: c.isError ? 'error' : '', 'data-in': tok(c.requestBytes), 'data-out': tok(c.textBytes) },
+    el('td', { class: 'num' }, new Date(c.at).toLocaleTimeString()), el('td', {}, c.actor), el('td', {}, c.role), el('td', {}, el('b', {}, c.tool)),
+    el('td', {}, c.item || ''), el('td', { class: 'num' }, ktok(tok(c.requestBytes))),
+    el('td', { class: 'num', title: 'text ' + c.textBytes + ' B; structured copy ' + c.structuredBytes + ' B' }, ktok(tok(c.textBytes))),
+    el('td', { class: 'barcell' }),
+    el('td', { class: 'num' + (slow ? ' slow' : ''), title: slow ? 'Slow: over ' + SLOW_MS / 1000 + ' s' : '' }, dur(c.millis)),
+    el('td', {}, c.isError ? pill('ERR', 'bad') : pill('OK', '')));
+  return tr;
+}
+
+async function pollFeed() {
+  if (feedPause.checked) { liveDot.textContent = '❚❚ paused'; liveDot.className = 'livedot off'; return; }
+  try {
+    const r = await fetch('/api/feed' + (cursor ? '?since=' + encodeURIComponent(cursor) : ''), { cache: 'no-store' });
+    if (!r.ok) throw new Error(r.status);
+    const { records } = await r.json();
+    for (const c of records) { cursor = c.at; feedRows.prepend(liveRow(c)); }
+    while (feedRows.rows.length > 100) feedRows.lastChild.remove();
+    summarizeFeed();
+    liveDot.textContent = '● live'; liveDot.className = 'livedot';
+  } catch (e) { liveDot.textContent = '⚠ stale, retrying'; liveDot.className = 'livedot bad'; }
+}
+
+async function load() {
+  await track(['projects'], async () => {
+    try {
+      const r = await fetch('/api/data', { cache: 'no-store' });
+      if (!r.ok) throw new Error(await r.text());
+      render(await r.json());
+      conn(true);
+    } catch (e) {
+      banner.textContent = 'Load failed: ' + e.message;
+      banner.hidden = false;
+      conn(false, e.message);
+    }
+  });
+}
+
+const nav = document.getElementById('nav'), banner = document.getElementById('banner'), main = document.getElementById('main'), connEl = document.getElementById('conn'), connText = document.getElementById('connText');
+nav.addEventListener('click', e => {
+  const a = e.target.closest('a'); if (!a) return;
+  e.preventDefault();
+  const t = document.getElementById(a.dataset.id);
+  if (t) { t.open = true; t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+});
+const errsOnly = el('input', { type: 'checkbox' });
+const feedErrs = el('span', { class: 'pill' }, '0 errors');
+const feedTable = el('table', { class: 'feed' }, el('thead', {}, el('tr', {},
+  [['Time', ''], ['Agent', ''], ['Role', ''], ['Tool', ''], ['Item', ''], ['In ~tok', 'Tokens sent to the server (estimate)'], ['Out ~tok', 'Tokens in the reply text (estimate)'], ['', ''],
+   ['Duration', 'Server time to answer'], ['Status', '']].map(([h, t]) => el('th', { title: t }, h)))), feedRows);
+errsOnly.addEventListener('change', () => feedTable.classList.toggle('errs-only', errsOnly.checked));
+const callsTitle = document.createTextNode('Call size'), callsCount = el('span', { class: 'pill' }, '0'), callsTok = el('span', { class: 'muted' }), callsOut = el('div', {});
+const projectsHost = el('div', { id: 'projects' }, el('div', { class: 'skeleton' }, 'Loading projects…'));
+navState.fixed = [{ id: 'live', icon: '⚡', label: 'Live calls', count: 0 }, { id: 'calls', icon: '📈', label: 'Call size', count: 0 }];
+main.append(
+  sec('live', '⚡', 'Live calls', [feedErrs, ' ', liveDot], [
+    feedTotals,
+    el('div', { class: 'muted' }, el('label', {}, feedPause, ' pause'), '  ', el('label', {}, errsOnly, ' errors only'), '  Tokens are estimates (~4 bytes each). Slow = over ' + SLOW_MS / 1000 + ' s.'),
+    feedTable], true),
+  sec('calls', '📈', callsTitle, [callsCount, ' ', callsTok], [el('div', { class: 'muted' }, 'Group by ', groupBox, '  Tokens are estimates (~4 bytes each).'), callsOut], false),
+  projectsHost);
+drawNav();
+const reload = () => { load(); loadCalls(); };
+document.getElementById('refresh').addEventListener('click', reload);
+document.getElementById('window').addEventListener('change', loadCalls);
+reload();
+setInterval(reload, 15000);
+pollFeed();
+setInterval(pollFeed, 2000);
+</script>
+</body>
+</html>

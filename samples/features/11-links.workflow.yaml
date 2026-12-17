@@ -1,0 +1,40 @@
+# Feature: links between items. A link type can carry a guard; `deps-satisfied` holds a claim until the targets are finished.
+# Keys shown: links (name, sources, targets, cardinality, cycles, inverse, if), command deps-satisfied, satisfies-dependencies.
+# Only the declared direction is stored; `inverse` names the other end. A link with no `if` enforces nothing.
+id: Links
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+parts:
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish: {uses: leave, roles: dev, to: done}
+      # A `depends-on` edge to a story in this state counts as met.
+      done: {satisfies-dependencies: true}
+
+links:
+  # Claim guard on the source: a story waits until every story it depends on is done.
+  - name: depends-on
+    sources: [story]
+    targets: [story]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if: [{command: deps-satisfied, inputs: {link: depends-on}}]
+  # Informational: no inverse means symmetric, no guard, nothing enforced. The catalog is open to any name you need.
+  - name: relates-to
+    sources: [story]
+    targets: [story]
+    cardinality: many
+    cycles: false

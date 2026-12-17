@@ -1,0 +1,1292 @@
+{
+  "uid": "agentworkflow",
+  "title": "AgentWorkflow",
+  "tags": [
+    "agentworkflow"
+  ],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": {
+    "from": "now-6h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "workspace",
+        "label": "workspace",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(aw_snapshot_time_seconds, aw_workspace)",
+        "query": {
+          "query": "label_values(aw_snapshot_time_seconds, aw_workspace)",
+          "refId": "vworkspace"
+        }
+      },
+      {
+        "name": "workflow",
+        "label": "workflow",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(aw_transitions_total, workflow)",
+        "query": {
+          "query": "label_values(aw_transitions_total, workflow)",
+          "refId": "vworkflow"
+        }
+      },
+      {
+        "name": "role",
+        "label": "role",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(aw_transitions_total, role)",
+        "query": {
+          "query": "label_values(aw_transitions_total, role)",
+          "refId": "vrole"
+        }
+      },
+      {
+        "name": "model",
+        "label": "model",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(claude_code_token_usage_tokens_total, model)",
+        "query": {
+          "query": "label_values(claude_code_token_usage_tokens_total, model)",
+          "refId": "vmodel"
+        }
+      },
+      {
+        "name": "source",
+        "label": "source",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(claude_code_token_usage_tokens_total, query_source)",
+        "query": {
+          "query": "label_values(claude_code_token_usage_tokens_total, query_source)",
+          "refId": "vsource"
+        }
+      },
+      {
+        "name": "item",
+        "label": "item",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "selected": true,
+          "text": [
+            "All"
+          ],
+          "value": [
+            "$__all"
+          ]
+        },
+        "refresh": 2,
+        "sort": 1,
+        "definition": "label_values(aw_item_cycles_total, item)",
+        "query": {
+          "query": "label_values(aw_item_cycles_total, item)",
+          "refId": "vitem"
+        }
+      },
+      {
+        "name": "groupby",
+        "label": "groupby",
+        "type": "custom",
+        "multi": true,
+        "includeAll": false,
+        "query": "model,query_source,agent_name,type,aw_role",
+        "current": {
+          "selected": true,
+          "text": [
+            "model"
+          ],
+          "value": [
+            "model"
+          ]
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "model",
+            "value": "model"
+          },
+          {
+            "selected": false,
+            "text": "query_source",
+            "value": "query_source"
+          },
+          {
+            "selected": false,
+            "text": "agent_name",
+            "value": "agent_name"
+          },
+          {
+            "selected": false,
+            "text": "type",
+            "value": "type"
+          },
+          {
+            "selected": false,
+            "text": "aw_role",
+            "value": "aw_role"
+          }
+        ]
+      },
+      {
+        "name": "w_input",
+        "label": "w_input",
+        "type": "textbox",
+        "query": "1",
+        "current": {
+          "selected": false,
+          "text": "1",
+          "value": "1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "1",
+            "value": "1"
+          }
+        ],
+        "hide": 0
+      },
+      {
+        "name": "w_output",
+        "label": "w_output",
+        "type": "textbox",
+        "query": "1",
+        "current": {
+          "selected": false,
+          "text": "1",
+          "value": "1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "1",
+            "value": "1"
+          }
+        ],
+        "hide": 0
+      },
+      {
+        "name": "w_cacheRead",
+        "label": "w_cacheRead",
+        "type": "textbox",
+        "query": "1",
+        "current": {
+          "selected": false,
+          "text": "1",
+          "value": "1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "1",
+            "value": "1"
+          }
+        ],
+        "hide": 0
+      },
+      {
+        "name": "w_cacheCreation",
+        "label": "w_cacheCreation",
+        "type": "textbox",
+        "query": "1",
+        "current": {
+          "selected": false,
+          "text": "1",
+          "value": "1"
+        },
+        "options": [
+          {
+            "selected": true,
+            "text": "1",
+            "value": "1"
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "Throughput",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "heatmap",
+      "title": "Cycle time distribution",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "calculate": false,
+        "rowsFrame": {
+          "layout": "le"
+        },
+        "yAxis": {
+          "unit": "s"
+        },
+        "cellGap": 1,
+        "color": {
+          "mode": "scheme",
+          "scheme": "Spectral"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (le) ((((max_over_time(aw_cycle_time_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__interval]) - aw_cycle_time_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"} offset $__interval) >= 0) or max_over_time(aw_cycle_time_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__interval])))",
+          "legendFormat": "{{le}}",
+          "format": "heatmap"
+        }
+      ],
+      "description": "Items reaching a terminal state, bucketed by total cycle time."
+    },
+    {
+      "id": 3,
+      "type": "piechart",
+      "title": "Transitions by target state, selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 1,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "pieType": "pie",
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "values": [
+            "value",
+            "percent"
+          ]
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (to) ((((max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range]) - aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"} offset $__range) >= 0) or max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range])))",
+          "legendFormat": "{{to}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "bargauge",
+      "title": "Work in progress by state (newest snapshot)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 9,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (workflow, type, state) (max by (aw_workspace, workflow, type, state) (aw_items_wip{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"} and on (service_instance_id) (aw_snapshot_time_seconds == on (aw_workspace) group_left () max by (aw_workspace) (aw_snapshot_time_seconds))))",
+          "legendFormat": "{{workflow}} {{type}} {{state}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "row",
+      "title": "Tokens",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 6,
+      "type": "stat",
+      "title": "Tokens, selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 15,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__range]))*$w_input or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__range]))*$w_output or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]))*$w_cacheRead or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__range]))*$w_cacheCreation)"
+        }
+      ],
+      "description": "Each type delta times its w_* weight (default 1 = raw tokens)."
+    },
+    {
+      "id": 7,
+      "type": "stat",
+      "title": "Cache share of input tokens",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 15,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]))) / (sum((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=~\"input|cacheRead|cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=~\"input|cacheRead|cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=~\"input|cacheRead|cacheCreation\"}[$__range]))) > 0)"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Tokens per run turn",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 15,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"}[$__range]) - aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"} offset $__range) >= 0) or max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"}[$__range]))) / (sum((((max_over_time(aw_run_turns_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"}[$__range]) - aw_run_turns_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"} offset $__range) >= 0) or max_over_time(aw_run_turns_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\"}[$__range]))) > 0)"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Tokens over time, grouped by selector",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (${groupby:csv})((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__interval]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"} offset $__interval) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__interval]))*$w_input or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__interval]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"} offset $__interval) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__interval]))*$w_output or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__interval]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"} offset $__interval) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__interval]))*$w_cacheRead or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__interval]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"} offset $__interval) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__interval]))*$w_cacheCreation)",
+          "legendFormat": "{{model}} {{query_source}} {{agent_name}} {{type}} {{aw_role}}"
+        }
+      ],
+      "description": "Grouped by the groupby variable (pick one or more: model, query_source, agent_name, type, aw_role); filter with the model, source, role and item variables. query_source: main, subagent, auxiliary. Each type delta times its w_* weight (default 1 = raw tokens)."
+    },
+    {
+      "id": 10,
+      "type": "bargauge",
+      "title": "Tokens in range, grouped by selector",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 19,
+        "w": 12,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(topk(15, sum by (${groupby:csv})((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"input\"}[$__range]))*$w_input or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"output\"}[$__range]))*$w_output or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheRead\"}[$__range]))*$w_cacheRead or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__range]))*$w_cacheCreation)))",
+          "legendFormat": "{{model}} {{query_source}} {{agent_name}} {{type}} {{aw_role}}",
+          "instant": true
+        }
+      ],
+      "description": "Grouped by the groupby variable (pick one or more: model, query_source, agent_name, type, aw_role); filter with the model, source, role and item variables. query_source: main, subagent, auxiliary. Each type delta times its w_* weight (default 1 = raw tokens)."
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Cache creation tokens",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 24,
+        "h": 6
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__interval]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"} offset $__interval) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",type=\"cacheCreation\"}[$__interval])))",
+          "legendFormat": "cacheCreation"
+        }
+      ],
+      "description": "Cache writes cost more than reads (about 1.25-2x input). A spike means context was rebuilt. Raw tokens, not weighted."
+    },
+    {
+      "id": 12,
+      "type": "table",
+      "title": "Tokens per work item and role: workflow vs Claude",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 34,
+        "w": 24,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (key) (label_join(label_replace(sum by (item, role) ((((max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]) - aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"} offset $__range) >= 0) or max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]))), \"role\", \"unattributed\", \"role\", \"^$\"), \"key\", \"/\", \"item\", \"role\"))",
+          "legendFormat": "workflow",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (key) (label_join(label_replace(sum by (aw_item, aw_role) ((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]))), \"aw_role\", \"unattributed\", \"aw_role\", \"^$\"), \"key\", \"/\", \"aw_item\", \"aw_role\"))",
+          "legendFormat": "claude",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "(sum by (key) (label_join(label_replace(sum by (item, role) ((((max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]) - aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"} offset $__range) >= 0) or max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]))), \"role\", \"unattributed\", \"role\", \"^$\"), \"key\", \"/\", \"item\", \"role\")) or (sum by (key) (label_join(label_replace(sum by (aw_item, aw_role) ((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]))), \"aw_role\", \"unattributed\", \"aw_role\", \"^$\"), \"key\", \"/\", \"aw_item\", \"aw_role\")) * 0)) - (sum by (key) (label_join(label_replace(sum by (aw_item, aw_role) ((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=~\"input|output|cacheCreation\"}[$__range]))), \"aw_role\", \"unattributed\", \"aw_role\", \"^$\"), \"key\", \"/\", \"aw_item\", \"aw_role\")) or (sum by (key) (label_join(label_replace(sum by (item, role) ((((max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]) - aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"} offset $__range) >= 0) or max_over_time(aw_run_tokens_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",item=~\"$item\",item!=\"none\"}[$__range]))), \"role\", \"unattributed\", \"role\", \"^$\"), \"key\", \"/\", \"item\", \"role\")) * 0))",
+          "legendFormat": "difference",
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (key) (label_join(label_replace(sum by (aw_item, aw_role)((((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"input\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"input\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"input\"}[$__range]))*$w_input or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"output\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"output\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"output\"}[$__range]))*$w_output or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheRead\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheRead\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheRead\"}[$__range]))*$w_cacheRead or (((max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheCreation\"}[$__range]) - claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheCreation\"} offset $__range) >= 0) or max_over_time(claude_code_token_usage_tokens_total{aw_workspace=~\"$workspace\",aw_role=~\"$role\",aw_item=~\"$item\",model=~\"$model\",query_source=~\"$source\",aw_item!=\"\",type=\"cacheCreation\"}[$__range]))*$w_cacheCreation), \"aw_role\", \"unattributed\", \"aw_role\", \"^$\"), \"key\", \"/\", \"aw_item\", \"aw_role\"))",
+          "legendFormat": "claude weighted",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "description": "Per item and role. Workflow side: aw_run_tokens_total. Claude side: input + output + cacheCreation (no cacheRead), only series carrying aw_item; blank role shows as unattributed. Last column: all four types times the w_* weights. A missing side shows empty; the difference treats it as 0. State is not on Claude series, so role stands in.",
+      "transformations": [
+        {
+          "id": "joinByField",
+          "options": {
+            "byField": "key",
+            "mode": "outer"
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time 1": true,
+              "Time 2": true,
+              "Time 3": true,
+              "Time 4": true
+            },
+            "renameByName": {
+              "key": "item / role",
+              "Value #A": "workflow tokens (aw.run.tokens)",
+              "Value #B": "Claude tokens (input+output+cacheCreation)",
+              "Value #C": "difference (workflow - Claude)",
+              "Value #D": "Claude tokens, all types, weighted"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "row",
+      "title": "Workflow health",
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 44,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "id": 14,
+      "type": "barchart",
+      "title": "Stage duration distribution, selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "bucket",
+        "legend": {
+          "showLegend": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "label_replace(sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"}[$__range]))), \"bucket\", \"01 up to 1m\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"60.0\"}[$__range])))), \"bucket\", \"02 to 5m\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"300.0\"}[$__range])))), \"bucket\", \"03 to 15m\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"900.0\"}[$__range])))), \"bucket\", \"04 to 30m\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"1800.0\"}[$__range])))), \"bucket\", \"05 to 1h\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"3600.0\"}[$__range])))), \"bucket\", \"06 to 2h\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"7200.0\"}[$__range])))), \"bucket\", \"07 to 4h\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"14400.0\"}[$__range])))), \"bucket\", \"08 to 8h\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"28800.0\"}[$__range])))), \"bucket\", \"09 to 1d\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"86400.0\"}[$__range])))), \"bucket\", \"10 to 3d\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"259200.0\"}[$__range])))), \"bucket\", \"11 to 7d\", \"\", \"\") or label_replace((sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"+Inf\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"+Inf\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"+Inf\"}[$__range]))) - sum((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",le=\"604800.0\"}[$__range])))), \"bucket\", \"12 over 7d\", \"\", \"\")",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "description": "Transitions in the range by how long the item sat in the from-state, per bucket (not cumulative).",
+      "transformations": [
+        {
+          "id": "sortBy",
+          "options": {
+            "sort": [
+              {
+                "field": "bucket"
+              }
+            ]
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "bucket": "time in state",
+              "Value": "transitions"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "bargauge",
+      "title": "Stage duration p95 by state",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 45,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, state) ((((max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range]) - aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"} offset $__range) >= 0) or max_over_time(aw_stage_duration_seconds_bucket{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range]))))",
+          "legendFormat": "{{state}}",
+          "instant": true
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "table",
+      "title": "Rework cycles by role and state",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 53,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (role, to) ((((max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"}[$__range]) - aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"} offset $__range) >= 0) or max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"}[$__range])))",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "description": "Transitions flagged rework in the range, by the role that made them and the state they entered.",
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "to": "state",
+              "Value": "rework cycles"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "table",
+      "title": "End-to-end duration per item",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 53,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (item) ((((max_over_time(aw_item_cycle_time_seconds_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",item=~\"$item\"}[$__range]) - aw_item_cycle_time_seconds_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",item=~\"$item\"} offset $__range) >= 0) or max_over_time(aw_item_cycle_time_seconds_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",item=~\"$item\"}[$__range])))",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "item": "item",
+              "Value": "end-to-end seconds"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Rework share of transitions",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 61,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"}[$__range]) - aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"} offset $__range) >= 0) or max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\",rework=\"true\"}[$__range]))) / (sum((((max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range]) - aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"} offset $__range) >= 0) or max_over_time(aw_transitions_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__range]))) > 0)"
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "stat",
+      "title": "Lease expiries, selected range",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 8,
+        "y": 61,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(aw_lease_expired_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__range]) - aw_lease_expired_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"} offset $__range) >= 0) or max_over_time(aw_lease_expired_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__range])))"
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "stat",
+      "title": "Tool error rate",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 16,
+        "y": 61,
+        "w": 8,
+        "h": 4
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum((((max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"}[$__range]) - aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"} offset $__range) >= 0) or max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"}[$__range]))) / (sum((((max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]) - aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"} offset $__range) >= 0) or max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]))) > 0)"
+        }
+      ]
+    },
+    {
+      "id": 21,
+      "type": "bargauge",
+      "title": "Tool error rate by tool",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 65,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "decimals": 1,
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(topk(20, (sum by (tool) ((((max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"}[$__range]) - aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"} offset $__range) >= 0) or max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",outcome=\"refused\",tool!=\"launch\"}[$__range]))) or (sum by (tool) ((((max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]) - aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"} offset $__range) >= 0) or max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]))) * 0)) / (sum by (tool) ((((max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]) - aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"} offset $__range) >= 0) or max_over_time(aw_tool_calls_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",tool!=\"launch\"}[$__range]))) > 0)))",
+          "legendFormat": "{{tool}}",
+          "instant": true
+        }
+      ],
+      "description": "Error calls over all calls per tool in the range; only tools with calls, top 20."
+    },
+    {
+      "id": 22,
+      "type": "bargauge",
+      "title": "Tool response bytes by tool",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 65,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(topk(15, sum by (tool) ((((max_over_time(aw_mcp_response_bytes_sum{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__range]) - aw_mcp_response_bytes_sum{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"} offset $__range) >= 0) or max_over_time(aw_mcp_response_bytes_sum{aw_workspace=~\"$workspace\",workflow=~\"$workflow\"}[$__range])))))",
+          "legendFormat": "{{tool}}",
+          "instant": true
+        }
+      ],
+      "description": "Response size on the wire per tool in the range: large responses bloat agent context."
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "Violations by code",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 73,
+        "w": 24,
+        "h": 5
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (code) ((((max_over_time(aw_violations_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__interval]) - aw_violations_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"} offset $__interval) >= 0) or max_over_time(aw_violations_total{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",role=~\"$role\"}[$__interval])))",
+          "legendFormat": "{{code}}"
+        }
+      ]
+    },
+    {
+      "id": 24,
+      "type": "table",
+      "title": "Stuck items: age since last transition (active only)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 78,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "noValue": "no data"
+        },
+        "overrides": []
+      },
+      "options": {},
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sort_desc(time() - (max by (aw_workspace, workflow, type, item, state, active) ((aw_item_last_transition_seconds{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",item=~\"$item\"} and on (service_instance_id) (aw_snapshot_time_seconds == on (aw_workspace) group_left () max by (aw_workspace) (aw_snapshot_time_seconds))) == on (aw_workspace, workflow, item) group_left () max by (aw_workspace, workflow, item) ((aw_item_last_transition_seconds{aw_workspace=~\"$workspace\",workflow=~\"$workflow\",item=~\"$item\"} and on (service_instance_id) (aw_snapshot_time_seconds == on (aw_workspace) group_left () max by (aw_workspace) (aw_snapshot_time_seconds))))) and on (active) label_replace(vector(1), \"active\", \"true\", \"\", \"\")))",
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "Value": "age"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

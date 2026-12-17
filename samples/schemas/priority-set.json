@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "priority set: rank a top-level item for claiming",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "priority"
+  ],
+  "properties": {
+    "priority": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "Claim rank: lower is claimed sooner. null clears it, so the item sorts with unranked ones."
+    }
+  }
+}

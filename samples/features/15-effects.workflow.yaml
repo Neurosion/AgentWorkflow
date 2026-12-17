@@ -1,0 +1,86 @@
+# Feature: effects. An action changes other items, or leaves a record on them, in the same operation as its own move.
+# Keys shown: effects, target (children, siblings, related), types, states, set, fire, relation, record (kind, outcome, note), named + output ids.
+# An effect never writes `status`: `fire` names a trigger, and the target moves through its own `system` action for it.
+id: Effects
+
+roles: [dev, human]
+
+actions:
+  claim: {lease: true}
+  # A move never touches the lease, so every way out of a claimed state holds the check and the release.
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+parts:
+  links: {type: object, additionalProperties: {type: array, items: {type: string}}}
+
+types:
+  story:
+    initial: backlog
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          started:
+            uses: leave
+            roles: dev
+            to: in-progress
+            effects:
+              # Set a field on selected children. A value is a literal, or an object = JsonLogic.
+              - target: children
+                types: [task]
+                states: backlog
+                set: {priority: {if: [{"==": [{var: target.priority}, null]}, 2, {var: target.priority}]}}
+      in-progress:
+        actions:
+          # `ids: stale` lets the submit carry `stale: [child ids]` (each must be a child of this story); `named` limits the effect to those children.
+          pruned:
+            roles: dev
+            to: backlog
+            output: {schema: schemas/story-pruned.json, ids: stale}
+            effects: [{target: children, types: [task], states: {class: non-terminal}, named: stale, fire: obsoleted}]
+          cancelled:
+            roles: human
+            to: cancelled
+            # `fire` needs a `system` action with that trigger out of each selected state (see `task`).
+            effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]
+      cancelled: {}
+  task:
+    initial: backlog
+    # Added to every non-terminal state. It ends a claim a dev still holds, so it releases the lease itself.
+    shared:
+      - in: non-terminal
+        actions:
+          obsoleted: {roles: system, to: obsolete, do: [lease-release]}
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev}
+          finish:
+            uses: leave
+            roles: dev
+            to: done
+            effects:
+              # Leave a record on the items that depend on this one. `relation` is required with `related`, and only valid there.
+              - {target: related, relation: required-by, record: {kind: dev-note, outcome: upstream-done, note: the blocker finished}}
+              # Raise priority on sibling tasks that were waiting.
+              - {target: siblings, types: [task], states: backlog, set: {priority: 1}}
+      done: {satisfies-dependencies: true}
+      obsolete: {}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}
+
+# Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
+links:
+  # `if` is a claim guard on the source: it waits until the target satisfies dependencies. A link with no `if` enforces nothing.
+  - name: depends-on
+    sources: [story, task]
+    targets: [story, task]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if: [{command: deps-satisfied, inputs: {link: depends-on}}]
