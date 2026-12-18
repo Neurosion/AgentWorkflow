@@ -123,7 +123,7 @@ public sealed partial class PromtoolDashboardTests : IDisposable
         }
 
         var daemon = await TryAsync("docker", ["info", "--format", "{{.OSType}}"]);
-        if (daemon is null || daemon.Value.Code != 0 || daemon.Value.Output.Trim() != "linux")
+        if (daemon is null || daemon.Value.Code != 0 || daemon.Value.Output.Split('\n')[0].Trim() != "linux")
         {
             Assert.Skip("The docker daemon cannot run Linux containers (Windows container mode); fixtures cannot run here.");
         }
