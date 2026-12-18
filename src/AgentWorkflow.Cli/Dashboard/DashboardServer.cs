@@ -18,6 +18,7 @@ public sealed class DashboardServer : IDisposable
     private readonly ICallLogReader? _calls;
     private readonly string _identity;
     private readonly Func<ActRequest, CancellationToken, Task<ActResult>>? _act;
+    private int _closed;
 
     private DashboardServer(HttpListener listener, int port, Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> data, string page, ICallLogReader? calls, string identity, Func<ActRequest, CancellationToken, Task<ActResult>>? act)
     {
@@ -83,7 +84,7 @@ public sealed class DashboardServer : IDisposable
 
     public async Task RunAsync(CancellationToken ct)
     {
-        await using var _ = ct.Register(_listener.Stop);
+        await using var _ = ct.Register(Shutdown);
         while (!ct.IsCancellationRequested)
         {
             HttpListenerContext context;
@@ -194,5 +195,14 @@ public sealed class DashboardServer : IDisposable
         }
     }
 
-    public void Dispose() => _listener.Close();
+    public void Dispose() => Shutdown();
+
+    // Cancellation and Dispose both end up here; the managed listener on Linux re-binds the port when a stopped listener is closed again and throws "Address already in use".
+    private void Shutdown()
+    {
+        if (Interlocked.Exchange(ref _closed, 1) == 0)
+        {
+            _listener.Close();
+        }
+    }
 }

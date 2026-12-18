@@ -126,7 +126,7 @@ public sealed class ProcessCommandSource(IEnumerable<ProcessCommandDefinition> d
         catch (OperationCanceledException)
         {
             KillTree(process);
-            await WaitQuietly(process);
+            await WaitQuietly(process, stdout, stderr);
             throw;
         }
         return new RunResult(process.ExitCode, await stdout, Encoding.UTF8.GetString((await stderr).Bytes));
@@ -162,10 +162,15 @@ public sealed class ProcessCommandSource(IEnumerable<ProcessCommandDefinition> d
         catch (Exception e) when (e is InvalidOperationException or Win32Exception) { }
     }
 
-    private static async Task WaitQuietly(Process process)
+    // Root exit alone does not mean the tree is gone: a descendant (a check's shell, its sleep) can still hold the working directory. The pipes reach EOF only once every holder has exited, so wait for them too.
+    private static async Task WaitQuietly(Process process, Task<Captured> stdout, Task<Captured> stderr)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        try { await process.WaitForExitAsync(cts.Token); }
+        try
+        {
+            await process.WaitForExitAsync(cts.Token);
+            await Task.WhenAll(stdout, stderr).WaitAsync(cts.Token);
+        }
         catch (OperationCanceledException) { }
     }
 

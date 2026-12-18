@@ -122,6 +122,12 @@ public sealed partial class PromtoolDashboardTests : IDisposable
             Assert.Skip("Neither promtool nor a running docker is available; fixtures cannot run here.");
         }
 
+        var daemon = await TryAsync("docker", ["info", "--format", "{{.OSType}}"]);
+        if (daemon is null || daemon.Value.Code != 0 || daemon.Value.Output.Trim() != "linux")
+        {
+            Assert.Skip("The docker daemon cannot run Linux containers (Windows container mode); fixtures cannot run here.");
+        }
+
         return await Required("docker", ["run", "--rm", "--entrypoint", "promtool", "-v", $"{_work}:/t:ro", Image, "test", "rules", $"/t/{name}"]);
     }
 
