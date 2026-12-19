@@ -164,6 +164,18 @@ public sealed class SyncPublicScriptTests : IDisposable
     [InlineData("home/id_rsa")]
     [InlineData("home/id_ed25519")]
     [InlineData("vault/pw.kdbx")]
+    [InlineData(".npmrc")]
+    [InlineData("home/.NETRC")]
+    [InlineData("db/.pgpass")]
+    [InlineData("cfg/credentials.json")]
+    [InlineData("cfg/Secrets.JSON")]
+    [InlineData("deploy/PROD.TFVARS")]
+    [InlineData("infra/main.tfvars")]
+    [InlineData("android/app.keystore")]
+    [InlineData("home/.ssh/id_ecdsa")]
+    [InlineData("home/id_dsa")]
+    [InlineData("src/App/appsettings.Production.json")]
+    [InlineData("appsettings.dev.json")]
     public void A_denylisted_path_refuses_and_names_the_path(string path)
     {
         var baseSha = MakeRepo(out var repo);
@@ -182,6 +194,9 @@ public sealed class SyncPublicScriptTests : IDisposable
     [InlineData(".claude/settings.json")]
     [InlineData("src/keys.txt")]
     [InlineData("samples/.env.example")]
+    [InlineData("src/App/appsettings.json")]
+    [InlineData("docs/credentials.md")]
+    [InlineData("docs/secrets.json.md")]
     public void An_allowed_path_syncs(string path)
     {
         var baseSha = MakeRepo(out var repo);
@@ -190,6 +205,26 @@ public sealed class SyncPublicScriptTests : IDisposable
         var result = Sync(repo, "-Since", baseSha);
 
         result.Exit.ShouldBe(0, result.Out + result.Err);
+    }
+
+    [Fact]
+    public void A_target_with_no_trailer_whose_tree_equals_a_main_commit_accepts_that_commit_as_since()
+    {
+        MakeRepo(out var repo);
+        var c = Commit(repo, "published.txt", "p", "feat: published");
+        var tree = Rev(repo, c + "^{tree}");
+        var root = Git(repo, "commit-tree", tree, "-m", "initial public release");
+        Git(repo, "update-ref", "refs/heads/public-release", root);
+        Commit(repo, "later.txt", "l", "feat: later");
+
+        var found = Git(repo, "log", "main", "--format=%H %T").Split('\n')
+            .Select(l => l.Trim().Split(' ')).Single(p => p[1] == Rev(repo, "public-release^{tree}"))[0];
+        var result = Sync(repo, "-Since", found);
+
+        found.ShouldBe(c);
+        result.Exit.ShouldBe(0, result.Out + result.Err);
+        Git(repo, "rev-list", "--parents", "-n1", "public-release").ShouldEndWith(" " + root);
+        Rev(repo, "public-release^{tree}").ShouldBe(Rev(repo, "main^{tree}"));
     }
 
     [Fact]

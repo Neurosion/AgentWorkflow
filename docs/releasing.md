@@ -71,18 +71,24 @@ Sample launch commands are unpinned (`dnx AgentWorkflow.Mcp --prerelease` takes 
 The public repo's `main` tracks the local branch public-release, a history-free root. Local `main` carries private history, so never merge it there. `scripts/sync-public.ps1` publishes `main`'s tree as one new commit on public-release.
 
 ```sh
-pwsh scripts/sync-public.ps1 -Since <main sha of the last publish>   # first run only
-pwsh scripts/sync-public.ps1                                         # later runs read the Synced-From trailer
-git push origin public-release:main                                  # the script prints this; a human runs it
+pwsh scripts/sync-public.ps1 -Since <main sha>   # first run only
+pwsh scripts/sync-public.ps1                       # later runs read the Synced-From trailer
+git push origin public-release:main                # the script prints this; a human runs it
 ```
 
 - Parameters: `-Source` (default `main`), `-Target` (default public-release), `-Since`, `-Repo`.
 - The new commit has public-release's tip as its only parent and `main`'s tree. Subject `sync: publish <short sha>`; body lists the subjects of non-merge `main` commits since the last sync, oldest first; trailer `Synced-From: <full main sha>`.
-- First run: the tip has no `Synced-From` trailer, so pass `-Since`. The sync point must be an ancestor of `main`.
+- First run: the tip has no `Synced-From` trailer, so pass `-Since`. `-Since` is the `main` commit whose tree equals the public-release tip; it must be an ancestor of `main`. A public-release commit sha is refused. Find it by matching the tip's tree against `main`'s log:
+
+  ```sh
+  git rev-parse public-release^{tree}       # e.g. 4b825dc...
+  git log main --format='%H %T'             # the line with that tree: its first column is the -Since value
+  ```
 - Equal trees: no commit, exit 0.
 - Refuses, writing nothing, when public-release is checked out in any worktree, when the sync point is missing or not an ancestor, or when a tracked path in `main`'s full tree matches the denylist (case-insensitive, any depth):
   - `.env`, `.env.*` or `*.env`, except under `samples/`
-  - `*.pfx`, `*.key`, `*.pem`, `*.p12`, `*.pkcs12`, `*.jks`, `*.kdbx`, `id_rsa`, `id_ed25519`
+  - `*.pfx`, `*.key`, `*.pem`, `*.p12`, `*.pkcs12`, `*.jks`, `*.kdbx`, `*.tfvars`, `*.keystore`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`
+  - `.npmrc`, `.netrc`, `.pgpass`, `credentials.json`, `secrets.json`, `appsettings.*.json` (plain `appsettings.json` is allowed)
   - any `.agentworkflow` folder
   - `.claude/settings.local.json` at any depth
   - any path segment starting `.scratch`

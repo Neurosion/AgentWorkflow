@@ -13,13 +13,18 @@
   sync point, oldest first, plus the trailer `Synced-From: <full Source sha>`.
   Denylist (case-insensitive, any depth):
     - basename `.env`, `.env.*` or `*.env`, unless the path starts with `samples/`
-    - `*.pfx`, `*.key`, `*.pem`, `*.p12`, `*.pkcs12`, `*.jks`, `*.kdbx`, `id_rsa`, `id_ed25519`
+    - `*.pfx`, `*.key`, `*.pem`, `*.p12`, `*.pkcs12`, `*.jks`, `*.kdbx`, `*.tfvars`, `*.keystore`, `id_rsa`, `id_ed25519`, `id_ecdsa`, `id_dsa`
+    - `.npmrc`, `.netrc`, `.pgpass`, `credentials.json`, `secrets.json`, `appsettings.*.json` (plain `appsettings.json` is allowed)
     - any path segment `.agentworkflow`
     - `.claude/settings.local.json` at any depth
     - any path segment starting `.scratch`
 .EXAMPLE
-  ./scripts/sync-public.ps1 -Since 357da708   # first run; later runs read the trailer
+  ./scripts/sync-public.ps1 -Since <main sha>   # first run; later runs read the trailer
   git push origin public-release:main         # printed by the script, run by a human
+.NOTES
+  -Since is the Source commit whose tree equals the Target tip. Find it:
+    git rev-parse public-release^{tree}
+    git log main --format='%H %T'      # the line whose tree matches is the sync point
 #>
 [CmdletBinding()]
 param(
@@ -41,8 +46,8 @@ function Test-Denied([string]$path) {
     $base = $segments[-1]
     $isEnv = ($base -like '*.env' -or $base -like '.env.*')
     if ($isEnv -and $path -notlike 'samples/*') { return $true }
-    foreach ($pattern in '*.pfx', '*.key', '*.pem', '*.p12', '*.pkcs12', '*.jks', '*.kdbx') { if ($base -like $pattern) { return $true } }
-    if ($base -ieq 'id_rsa' -or $base -ieq 'id_ed25519') { return $true }
+    foreach ($pattern in '*.pfx', '*.key', '*.pem', '*.p12', '*.pkcs12', '*.jks', '*.kdbx', '*.tfvars', '*.keystore', 'appsettings.*.json') { if ($base -like $pattern) { return $true } }
+    foreach ($name in 'id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa', '.npmrc', '.netrc', '.pgpass', 'credentials.json', 'secrets.json') { if ($base -ieq $name) { return $true } }
     if ($segments -contains '.agentworkflow') { return $true }
     if ($path -ieq '.claude/settings.local.json' -or $path -like '*/.claude/settings.local.json') { return $true }
     foreach ($s in $segments) { if ($s -like '.scratch*') { return $true } }
