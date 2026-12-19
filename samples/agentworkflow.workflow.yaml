@@ -8,7 +8,7 @@
 # Quick fix, a second way into a story: backlog -> fit-review -> quick-ready -> in-review -> merging -> done, built in agents/worktrees/<story id>
 # on task/<story id>. Such a story has no task. The submit and the landing each run the same checks (clean worktree, scope, lint, build, tests with the story's
 # `test-filter`), so a commit made after the submit is checked too. Too big for it: `escalated-to-story` returns the same story to backlog.
-# A task's submit refuses a branch whose commits since it forked from `main` (`main...HEAD`) changed files outside the declared scope (changed-files, scope-offenders), then refuses a dirty worktree, a failing format check, build or full test run (worktree-clean, lint, build, run-tests; `submitted-light` runs none of them). `base-sha` stays declared only so older items that carry it load. Needs the catalog and Worktree:RepoRoot.
+# A task's submit refuses a branch whose own changes (`main...HEAD` minus files its `depends-on` sibling branches contain: task-changed-files; a quick fix uses changed-files) fall outside the declared scope (scope-offenders), then refuses a dirty worktree, a failing format check, build or full test run (worktree-clean, lint, build, run-tests; `submitted-light` runs none of them). `base-sha` stays declared only so older items that carry it load. Needs the catalog and Worktree:RepoRoot.
 # Output-schema paths are relative to this file.
 #
 # Leases are explicit. `claim` takes one and a move never touches it. Each type's first `shared` rule makes every
@@ -641,7 +641,7 @@ types:
       backlog:
         context: {parent: [technical-direction, test-plan]}
         actions:
-          # The claim opens agents/worktrees/<id> on task/<id>, cut from `main` (an existing branch or worktree is reused). A submit is judged on `main...HEAD`: the commits since the branch forked from main, whatever the claim history (a re-claim cannot empty the set).
+          # The claim opens agents/worktrees/<id> on task/<id>, cut from `main` (an existing branch or worktree is reused). A submit is judged on the task's own changes: `main...HEAD` (commits since the branch forked from main, whatever the claim history) minus what its `depends-on` sibling branches already contain (`task-changed-files`).
           claim: {roles: dev, if: {parent-in: [test-planned, in-progress]}, effects: [{target: parent, types: [story], states: test-planned, fire: started}], before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
           release: {roles: [dev, human]}
           ask: {roles: dev}
@@ -650,7 +650,7 @@ types:
             to: in-review
             if: {scope-outside: [docs]}
             before:
-              - {command: changed-files, with: {base: main}, as: changed}
+              - {command: task-changed-files, with: {base: main}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
               - worktree-clean
               - lint
@@ -664,7 +664,7 @@ types:
             to: done
             if: {scope-within: [docs]}
             before:
-              - {command: changed-files, with: {base: main}, as: changed}
+              - {command: task-changed-files, with: {base: main}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
             output:
               schema: schemas/task-backlog.json

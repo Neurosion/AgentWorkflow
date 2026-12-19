@@ -303,6 +303,18 @@ commands:
       - SystemRoot
       - GIT_TERMINAL_PROMPT: "0"
 
+  # The task's own committed changes: `changed-files` minus what its `depends-on` sibling branches already contain (see scripts/task-changed-files.ps1). Runs from {repo} so a task cannot edit its own gate.
+  # `{links.depends-on.branch}` is a comma list of the sibling branches, empty when there are none.
+  task-changed-files:
+    read-only: true
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/task-changed-files.ps1", -Worktree, "{worktree}", -Base, "{base}", -Deps, "{links.depends-on.branch}"]
+    working-directory: "{repo}"
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, {GIT_TERMINAL_PROMPT: "0"}]
+
   push:
     executable:
       name: git

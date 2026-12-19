@@ -239,13 +239,13 @@ public sealed class SampleSubmitGateTests : IDisposable
 
         Before(text, "submitted:\n            roles: dev\n            to: in-review\n            if: {scope-outside: [docs]}").ShouldBe(
         [
-            "{command: changed-files, with: {base: main}, as: changed}",
+            "{command: task-changed-files, with: {base: main}, as: changed}",
             "{command: scope-offenders, with: {paths: \"$changed\"}}",
             "worktree-clean", "lint", "build", "run-tests",
         ]);
         Before(text, "submitted-light:\n            roles: dev\n            to: done\n            if: {scope-within: [docs]}").ShouldBe(
         [
-            "{command: changed-files, with: {base: main}, as: changed}",
+            "{command: task-changed-files, with: {base: main}, as: changed}",
             "{command: scope-offenders, with: {paths: \"$changed\"}}",
         ]);
     }

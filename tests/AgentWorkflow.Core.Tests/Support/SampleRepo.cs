@@ -114,9 +114,21 @@ internal static class SampleRepo
 
     private static CatalogCommandSource Parse(Func<string, string>? edit, HostLayout host)
     {
-        var yaml = File.ReadAllText(SamplesCatalogPath());
+        var yaml = WithSourceScripts(File.ReadAllText(SamplesCatalogPath()));
         var parsed = CatalogCommandSource.Parse(edit is null ? yaml : edit(yaml), host);
         return parsed.IsOk ? parsed.Value! : throw new InvalidOperationException($"The sample catalog does not load: {parsed.Violation!.Code}: {parsed.Violation.Message}");
+    }
+
+    // `task-changed-files` runs `{repo}/scripts/task-changed-files.ps1`; a throwaway repo holds no copy, so the catalog points at the script of the checkout the suite runs from.
+    // The temp repo holds no copy the task under test could edit, as in production where the script lives in the main checkout.
+    internal static string WithSourceScripts(string catalog)
+    {
+        const string Repo = "{repo}/scripts/task-changed-files.ps1";
+        var relative = Path.Combine("scripts", "task-changed-files.ps1");
+        var script = Ancestors(AppContext.BaseDirectory).Select(d => Path.Combine(d, relative)).FirstOrDefault(File.Exists)
+            ?? throw new FileNotFoundException(relative);
+        if (!catalog.Contains(Repo, StringComparison.Ordinal)) throw new InvalidOperationException("The sample catalog no longer runs the task-changed-files script from {repo}.");
+        return catalog.Replace(Repo, script.Replace('\\', '/'), StringComparison.Ordinal);
     }
 
     private static string SamplesCatalogPath()

@@ -620,7 +620,9 @@ after:
 | `{repo}` | `Worktree:RepoRoot` |
 | `{worktree}` | `Worktree:RepoRoot` + `Worktree:PathPattern` |
 | `{item.parent.branch}`, `{item.parent.worktree}` | The same for the item's parent. A child task works in its parent's tree. |
+| `{links.<kind>.branch}` | The branches of the item's stored relation targets of that kind (`{links.depends-on.branch}`), comma-joined in stored order, as one argument. Empty when the item has none. Any kind name works. |
 
 - The variables work in command args and `with` values.
+- `samples/commands.yaml` uses `{links.depends-on.branch}` in `task-changed-files`, which the sample task submits run to judge only a task's own changes: its `main...HEAD` files minus those of its `depends-on` sibling branches. A missing sibling branch is skipped, so its files count as the task's own. The scope check (`changed-files` and `task-changed-files`) guards against agent mistakes, not deliberate bypass: an agent with git access can move a local ref (a sibling branch or `main`) to hide its edits, and code review still sees the full diff. Hardening is tracked in AGENTWF-US-477. See [Scope at submit](workflow-reference.md#scope-at-submit).
 - Without `Worktree:RepoRoot`, they have no value and a command using them fails when it runs.
 - `validate-workflow` takes `--commands` and `--repo-root` (or `Worktree__RepoRoot`).

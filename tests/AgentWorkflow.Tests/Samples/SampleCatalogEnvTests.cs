@@ -67,6 +67,32 @@ public class SampleCatalogEnvTests
         }
     }
 
+    // W1: the own-changes command takes the pwsh env of the other script commands (a pwsh child without ProgramFiles and ProgramData fails to start git) plus the git prompt guard.
+    [Fact]
+    public void The_task_changed_files_command_is_a_read_only_pwsh_script_run_from_the_repo_with_the_script_env()
+    {
+        var entry = Command("task-changed-files");
+
+        Flat(entry["read-only"]).ShouldBe("true");
+        Flat(entry["executable"]["name"]).ShouldBe("pwsh");
+        Flat(entry["executable"]["args"]).ShouldBe(Flat(Load(
+            "[-NoProfile, -NonInteractive, -File, '{repo}/scripts/task-changed-files.ps1', -Worktree, '{worktree}', -Base, '{base}', -Deps, '{links.depends-on.branch}']")));
+        Flat(entry["working-directory"]).ShouldBe("{repo}");
+        Flat(entry["inputs"]["base"]).ShouldBe(Flat(Command("changed-files")["inputs"]["base"]));
+        Env("task-changed-files").ShouldBe(
+            ["PATH", "PATHEXT", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "GIT_TERMINAL_PROMPT=0"],
+            ignoreOrder: true);
+    }
+
+    [Fact]
+    public void The_changed_files_command_is_unchanged()
+    {
+        var entry = Command("changed-files");
+
+        Flat(entry["executable"]["name"]).ShouldBe("git");
+        Flat(entry["executable"]["args"]).ShouldBe(Flat(Load("[-C, '{worktree}', -c, core.quotepath=off, diff, --name-only, --no-renames, 'refs/heads/{base}...HEAD', --]")));
+    }
+
     private static YamlNode Command(string command) =>
         Load(File.ReadAllText(Path.Combine(SourceTree.Root, "samples", "commands.yaml")))["commands"][command];
 

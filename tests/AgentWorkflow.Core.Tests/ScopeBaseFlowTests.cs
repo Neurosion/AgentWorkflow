@@ -47,7 +47,7 @@ public sealed class ScopeBaseFlowTests
     }
 
     // One repo, `main` plus a task branch checked out in `wt`; task T-1 scope src/**, T-2 scope the docs path-set, story S-1 in progress.
-    private sealed class Rig(string sample)
+    private sealed class Rig(string sample, Dictionary<string, string[]>? dependsOn = null)
     {
         public string Root { get; } = Directory.CreateTempSubdirectory("scope-base").FullName;
         public string Wt => Path.Combine(Root, "wt");
@@ -72,8 +72,14 @@ public sealed class ScopeBaseFlowTests
             loaded.IsOk.ShouldBeTrue(loaded.Violation?.Code + ": " + loaded.Violation?.Message);
             var def = loaded.Value!;
             Store.Seed(new ItemSnapshot("S-1", "in-progress", D((HierarchyFields.Type, "story")), 0));
-            foreach (var (id, scope) in new[] { ("T-1", "src/**"), ("T-2", "docs/**/*.md") })
-                Store.Seed(new ItemSnapshot(id, "backlog", D((HierarchyFields.Type, "task"), (HierarchyFields.Parent, "S-1"), ("scope", new List<object?> { scope })), 0));
+            foreach (var (id, scope) in new[] { ("T-1", "src/**"), ("T-2", "docs/**/*.md"), ("T-3", "src/**") })
+            {
+                var fields = D((HierarchyFields.Type, "task"), (HierarchyFields.Parent, "S-1"), ("scope", new List<object?> { scope }));
+                if (dependsOn is not null && dependsOn.TryGetValue(id, out var deps))
+                    fields[Relations.Key] = new Dictionary<string, object?> { ["depends-on"] = deps.Cast<object?>().ToList() };
+                var satisfied = dependsOn is not null && dependsOn.Values.Any(v => v.Contains(id));
+                Store.Seed(new ItemSnapshot(id, satisfied ? "done" : "backlog", fields, 0));
+            }
             Engine = EngineRig.Create(Store, def.Registry, def.Actions, def.ToEngineOptions(clock));
             return this;
         }
@@ -107,7 +113,7 @@ public sealed class ScopeBaseFlowTests
         public void Dispose() => Directory.Delete(Root, recursive: true);
     }
 
-    private static Rig Make(string sample) => new Rig(sample).Init();
+    private static Rig Make(string sample, Dictionary<string, string[]>? dependsOn = null) => new Rig(sample, dependsOn).Init();
 
     // TC-R1, TC-R2, TC-R3
     [Theory]
@@ -371,5 +377,120 @@ public sealed class ScopeBaseFlowTests
         r.IsOk.ShouldBeFalse();
         r.Violation!.Message.ShouldContain("worktree-clean");
         r.Violation.Code.ShouldNotBe("out-of-scope-files");
+    }
+
+    // A task that builds on depends-on siblings: T-3 (scope src/**) and T-2 (docs) depend on T-1, whose branch holds `dep/out.txt`, outside both scopes.
+    private static readonly Dictionary<string, string[]> OnT1 = new() { ["T-2"] = ["T-1"], ["T-3"] = ["T-1"] };
+
+    // The dep branch task/T-1 gets the dep file; `task` is cut from main (merge) or from the dep tip (no merge) and checked out, claimed by dev.
+    private static async Task<Rig> Stacked(string sample, string task, bool merge, params string[] depFiles)
+    {
+        var rig = Make(sample, OnT1);
+        foreach (var f in depFiles) Commit(rig.Wt, f);
+        Git(rig.Wt, "checkout", "-q", "-B", "task/" + task, merge ? "main" : "task/T-1");
+        if (merge) Git(rig.Wt, "merge", "-q", "--no-edit", "task/T-1");
+        await rig.Ok("claim", task);
+        return rig;
+    }
+
+    // AC1: files a depends-on sibling brought in are not the task's own changes (W4, W10).
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_merged_dependency_file_outside_the_scope_is_not_counted(string sample)
+    {
+        var rig = await Stacked(sample, "T-3", merge: true, "dep/out.txt");
+        Commit(rig.Wt, "src/a.cs");
+
+        await rig.Accepted("submitted", "T-3");
+    }
+
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_merged_dependency_file_is_not_counted_on_the_light_submit(string sample)
+    {
+        var rig = await Stacked(sample, "T-2", merge: true, "dep/out.txt");
+        Commit(rig.Wt, "docs/a.md");
+
+        await rig.Accepted("submitted-light", "T-2");
+    }
+
+    // AC2: the task's own edit of a dependency file is counted (W5, W10).
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task Editing_a_merged_dependency_file_is_refused_naming_only_that_file(string sample)
+    {
+        var rig = await Stacked(sample, "T-3", merge: true, "dep/out.txt", "dep/other.txt");
+        Commit(rig.Wt, "dep/out.txt", "edited by the task");
+        Commit(rig.Wt, "src/a.cs");
+
+        await rig.Refused("dep/out.txt", "submitted", "T-3");
+        var message = (await rig.Fire("submitted", "T-3")).Violation!.Message;
+        message.ShouldNotContain("dep/other.txt");
+    }
+
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task Editing_a_merged_dependency_file_is_refused_on_the_light_submit(string sample)
+    {
+        var rig = await Stacked(sample, "T-2", merge: true, "dep/out.txt");
+        Commit(rig.Wt, "dep/out.txt", "edited by the task");
+        Commit(rig.Wt, "docs/a.md");
+
+        await rig.Refused("dep/out.txt", "submitted-light", "T-2");
+    }
+
+    // AC4 (W7): a branch cut from the dependency tip, never merged.
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_branch_cut_from_the_dependency_tip_counts_only_its_own_commits(string sample)
+    {
+        var rig = await Stacked(sample, "T-3", merge: false, "dep/out.txt");
+        Commit(rig.Wt, "src/a.cs");
+
+        await rig.Accepted("submitted", "T-3");
+    }
+
+    // AC5 (W8): T-3 builds on T-2, which built on T-1; none of their files are T-3's.
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_chain_of_dependencies_counts_only_the_last_tasks_own_files(string sample)
+    {
+        var rig = Make(sample, new() { ["T-3"] = ["T-2"], ["T-2"] = ["T-1"] });
+        Commit(rig.Wt, "dep/one.txt");
+        Git(rig.Wt, "checkout", "-q", "-B", "task/T-2", "main");
+        Git(rig.Wt, "merge", "-q", "--no-edit", "task/T-1");
+        Commit(rig.Wt, "dep/two.txt");
+        Git(rig.Wt, "checkout", "-q", "-B", "task/T-3", "task/T-2");
+        await rig.Ok("claim", "T-3");
+        Commit(rig.Wt, "src/a.cs");
+
+        await rig.Accepted("submitted", "T-3");
+    }
+
+    // AC6 (W9): a merged branch that is not a depends-on target stays the task's own.
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_merged_branch_that_is_not_a_dependency_is_still_counted(string sample)
+    {
+        var rig = await Stacked(sample, "T-3", merge: true, "dep/out.txt");
+        Git(rig.Wt, "checkout", "-q", "-B", "task/U", "main");
+        Commit(rig.Wt, "other/c.txt");
+        Git(rig.Wt, "checkout", "-q", "task/T-3");
+        Git(rig.Wt, "merge", "-q", "--no-edit", "task/U");
+        Commit(rig.Wt, "src/a.cs");
+
+        await rig.Refused("other/c.txt", "submitted", "T-3");
+    }
+
+    // W12: a dependency branch that is gone cannot be subtracted, so its files count (fail closed).
+    [Theory]
+    [MemberData(nameof(SampleNames))]
+    public async Task A_deleted_dependency_branch_leaves_its_files_counted(string sample)
+    {
+        var rig = await Stacked(sample, "T-3", merge: true, "dep/out.txt");
+        Commit(rig.Wt, "src/a.cs");
+        Git(rig.Wt, "branch", "-D", "task/T-1");
+
+        await rig.Refused("dep/out.txt", "submitted", "T-3");
     }
 }

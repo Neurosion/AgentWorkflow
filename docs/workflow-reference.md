@@ -986,6 +986,27 @@ submitted:
 - A local `main` ref must exist in the task worktree's repository. Without it `changed-files` fails and the submit is refused (fail closed).
 - Tasks that share one worktree and branch, with earlier tasks not yet landed on `main`, see those tasks' files in the diff and are refused for them. Give each task its own branch, or a scope that covers the earlier tasks' files.
 
+#### Own changes of a task that builds on siblings
+
+A task that depends on a sibling task usually merges or branches from the sibling's branch, so `changed-files` would list the sibling's files too. The sample task submits (`submitted`, `submitted-light`) use `task-changed-files` instead:
+
+```yaml actions
+submitted:
+  uses: leave
+  roles: dev
+  to: in-review
+  before:
+    - {command: task-changed-files, with: {base: main}, as: changed}
+    - {command: scope-offenders, with: {paths: "$changed"}}
+```
+
+- Own changes are the `main...HEAD` files that also differ from each `depends-on` sibling branch (`<dep>...HEAD`, measured from the sibling commit the task actually contains). A file the task edits again after taking it from a sibling is still its own.
+- The command passes `{links.depends-on.branch}` to `scripts/task-changed-files.ps1`, which runs from the main checkout, so a task cannot edit its own gate. Only `depends-on` targets are subtracted: a merged branch that is not a dependency stays the task's own.
+- A dependency branch that no longer exists is skipped, so its files count as the task's own (fail closed). A git error or an invalid branch name refuses the submit.
+- A task with no `depends-on` gets the same set as `changed-files`.
+- Quick-fix submit and landing and the finding fix paths keep `changed-files`: a landing must see everything it merges.
+- The scope check (both `changed-files` and `task-changed-files`) guards against agent mistakes, not deliberate bypass. An agent with git access can move a local ref, such as a sibling branch (`git branch task/T1 HEAD`) or `main`, so that its out-of-scope edits drop out of the file list. Code review still sees the full diff. Pinning sibling tips and the base ref is tracked in AGENTWF-US-477.
+
 ### Paths within a path set
 
 `paths-within` (built in) is `scope-offenders` against a named path set instead of the item's scope. It takes `paths` (a list or newline-separated text) and `set` (one or more names declared under `path-sets`, comma-separated: their union applies). It refuses the move with `out-of-scope-files` naming every path outside the set, and with `no-files` when there are no paths. An undeclared set is a load error (`unknown-path-set`). It reads no item scope, so it fits items without a file scope.
@@ -1327,6 +1348,7 @@ A failure writes nothing.
 | `{branch}`, `{repo}` | Branch and repository. |
 | `{worktree}` | Worktree. Needs `Worktree:RepoRoot` (also `{repo}`). |
 | `{item.parent.branch}`, `{item.parent.worktree}` | Branch and tree of the item's parent, which a child task shares. The command fails when the item has no parent. |
+| `{links.<kind>.branch}` | Branches of the item's stored relation targets of that kind, comma-joined in stored order, as one argument; an empty string when it has none. Needs `Worktree:RepoRoot`. Not expanded in `hint`. |
 | `{output.<key>}` | A key of the submit output. |
 | `{field.<name>}` | A scalar field of the item, such as one `set-field` wrote. |
 | inputs | The command's own inputs. |

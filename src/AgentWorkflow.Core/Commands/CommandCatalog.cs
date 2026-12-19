@@ -28,6 +28,7 @@ public sealed record HostLayout(string RepoRoot, string BranchPattern = "task/{i
 // env: NAME passes the server's value through; NAME: value is fixed; NAME: {from: VAR} copies VAR under another name. Nothing else is visible.
 // Placeholders in `with` values, `working-directory`, `unless.exists` and args: {item.id|type|state|parent}, {actor}, {branch}, {repo}, {worktree},
 // {item.parent.worktree} and {item.parent.branch} (the tree and branch of the item's parent, which a child task shares; no value when it has no parent),
+// {links.<kind>.branch} (the branches of the item's stored relation targets of that kind, comma-joined in stored order; empty when it has none),
 // {output.<key>} (the submitted output), {field.<name>} (a scalar field of the item, for example one set-field wrote), and the command's own inputs (args only). A value is expanded once and never re-scanned.
 // unless: {exists: <path>} skips the command when the path exists; {succeeds: <command>} skips it when that read-only command exits 0 (non-zero runs it; any other failure fails it).
 // read-only: true declares the command changes nothing outside its own process (a guard such as a build or a rev-parse). Default false: a command is
@@ -71,8 +72,10 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
     public IEnumerable<CommandSpec> Specs() =>
         _commands.Select(kv => new CommandSpec(kv.Key, Effect.Reads, kv.Value.Timeout, (c, ct) => Run(kv.Key, kv.Value, c, ct), SideEffects: !kv.Value.ReadOnly, RefusalCode: kv.Value.RefusalCode, External: true));
 
+    private static readonly Regex LinksBranch = new(@"\Alinks\.([A-Za-z][\w\-]*)\.branch\z", RegexOptions.CultureInvariant, RegexTimeout);
+
     private static bool IsDynamic(string name) =>
-        (name.StartsWith("output.", StringComparison.Ordinal) && name.Length > 7) || (name.StartsWith("field.", StringComparison.Ordinal) && name.Length > 6);
+        (name.StartsWith("output.", StringComparison.Ordinal) && name.Length > 7) || (name.StartsWith("field.", StringComparison.Ordinal) && name.Length > 6) || LinksBranch.IsMatch(name);
 
     // Placeholder variables allowed in a workflow's `with:` value; null when every one is known.
     public static string? UnknownVariable(string value)
@@ -389,13 +392,14 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
 
     private static Outcome<CommandResult> Fail(string message) => Outcome<CommandResult>.Fail("invalid-input", message);
 
-    private sealed class Vars(Dictionary<string, string> known)
+    private sealed class Vars(Dictionary<string, string> known, Func<string, string?> lazy)
     {
         public List<string> Missing { get; } = [];
 
         public string? Get(string name)
         {
             if (known.TryGetValue(name, out var v)) return v;
+            if (lazy(name) is { } resolved) return resolved;
             Missing.Add(name);
             return null;
         }
@@ -427,7 +431,18 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
         if (c.Inputs.GetValueOrDefault("output") is { } output && OutputValues.IsMap(output))
             foreach (var (k, v) in OutputValues.Map(output)!)
                 if (v is not null && !OutputValues.IsMap(v) && !OutputValues.IsList(v)) known["output." + k] = Convert.ToString(v, CultureInfo.InvariantCulture) ?? "";
-        return new Vars(known);
+        return new Vars(known, name => LinkBranches(c.Item, name));
+    }
+
+    // `links.<kind>.branch` for any kind: the branches of the item's relation targets, comma-joined; "" when there are none. Null (no value) without a configured repo or on a malformed link field.
+    private string? LinkBranches(ItemSnapshot item, string name)
+    {
+        var match = LinksBranch.Match(name);
+        if (!match.Success || !_host.Configured) return null;
+        var relations = Relations.Decode(item.Fields.GetValueOrDefault(Relations.Key));
+        if (!relations.IsOk) return null;
+        var result = string.Join(",", relations.Value!.Targets(match.Groups[1].Value).Select(_host.Branch));
+        return result;
     }
 
     // One pass: a substituted value is never scanned again. Input names win over nothing: they cannot collide with the dotted standard names.
