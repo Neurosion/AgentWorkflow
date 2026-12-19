@@ -46,7 +46,7 @@ public sealed class EngineWorkflowReport(
                 return Outcome.Ok<object>(Offers(role));
             case var v when v is ViewOutline or ViewFull or ViewDiagram:
                 // Definition readers are the roles that hold no claim.
-                if (actions.Any(a => a.Roles.Contains(role) && Claims(a)))
+                if (actions.Any(a => a.Roles.Contains(role) && ActionFacts.Claims(a)))
                     return Outcome.Fail<object>(new Violation(ViolationCode.RoleDenied, $"Role '{role}' may not read the workflow definition.", role));
                 var types = type is null ? [.. reads.Stages.Keys] : reads.Stages.ContainsKey(type) ? new List<string> { type } : [];
                 if (types.Count == 0)
@@ -73,14 +73,7 @@ public sealed class EngineWorkflowReport(
             c.Requires?.Schema is { } schema ? JsonSerializer.SerializeToElement(schema) : null,
             c.Requires?.Binds ?? []))];
 
-    private static bool Claims(ActionDefinition a) => a.Do?.Any(c => c.Name == "lease-take") == true;
-
     private IEnumerable<ActionDefinition> Of(string type) => actions.Where(a => a.Type is null || a.Type == type);
-
-    private static string Trigger(ActionDefinition a) => a.On.Data?.GetValueOrDefault("trigger") as string ?? a.On.Name;
-
-    private static string? TargetOf(ActionDefinition a) =>
-        a.Do?.FirstOrDefault(c => c.Name == "transition")?.Inputs?.GetValueOrDefault("to") as string;
 
     private IReadOnlyList<StateView> States(string type) =>
         [.. reads.Stages[type].Keys.Select(s => new StateView(s, terminal.GetValueOrDefault(type)?.Contains(s) == true ? "terminal" : "normal", []))];
@@ -125,10 +118,10 @@ public sealed class EngineWorkflowReport(
 
     // The children guard on each move into a state.
     private IReadOnlyList<GateView> Gates(string type) =>
-        [.. Of(type).Where(a => !Settles(a) && TargetOf(a) is not null && ChildGuard(a) is not null).Select(a =>
+        [.. Of(type).Where(a => !Settles(a) && ActionFacts.Target(a) is not null && ChildGuard(a) is not null).Select(a =>
         {
             var g = ChildGuard(a)!;
-            return new GateView([TargetOf(a)!], Names(g.Inputs?.GetValueOrDefault("types")), Quantifier(g.Name), new SelectorView(null, Names(g.Inputs?.GetValueOrDefault("states"))), Min(g));
+            return new GateView([ActionFacts.Target(a)!], Names(g.Inputs?.GetValueOrDefault("types")), Quantifier(g.Name), new SelectorView(null, Names(g.Inputs?.GetValueOrDefault("states"))), Min(g));
         })];
 
     // The moves a child settling fires on this type.
@@ -156,14 +149,14 @@ public sealed class EngineWorkflowReport(
             .Select(c => c.Inputs?.GetValueOrDefault("type") as string).FirstOrDefault(t => t is not null);
 
     private IReadOnlyList<ClaimReportView> Claim(string type) =>
-        [.. Of(type).Where(Claims).Select(a =>
+        [.. Of(type).Where(ActionFacts.Claims).Select(a =>
         {
             var context = reads.Stages[type].GetValueOrDefault(a.From)?.For(a.Roles.FirstOrDefault() ?? "");
             return new ClaimReportView(
                 a.From,
-                TargetOf(a) ?? a.From,
+                ActionFacts.Target(a) ?? a.From,
                 a.Roles,
-                a.Do!.First(c => c.Name == "lease-take").Inputs?.GetValueOrDefault("duration")?.ToString() ?? "",
+                ActionFacts.LeaseDuration(a) ?? "",
                 context?.Parts ?? [],
                 context?.Parent ?? [],
                 Guards(a));
@@ -174,14 +167,14 @@ public sealed class EngineWorkflowReport(
 
     // One row per distinct move: rows that differ only in their origin share one, listing every state it leaves from.
     private IReadOnlyList<TransitionView> Moves(string type, bool full) =>
-        [.. Of(type).Where(a => !Claims(a))
+        [.. Of(type).Where(a => !ActionFacts.Claims(a))
             .Select(a => (From: a.From, Row: Row(a, full)))
             .GroupBy(m => JsonSerializer.Serialize(m.Row))
             .Select(g => g.First().Row with { From = [.. g.Select(m => m.From).Distinct()] })];
 
     private TransitionView Row(ActionDefinition a, bool full)
     {
-        var to = TargetOf(a);
+        var to = ActionFacts.Target(a);
         var returns = a.Do?.Any(c => c.Name == LogNames.Return) == true;
         var needs = Requirements.Of(a);
         var output = new Dictionary<string, IReadOnlyList<string>>
@@ -193,7 +186,7 @@ public sealed class EngineWorkflowReport(
             [],
             to,
             returns ? true : null,
-            Trigger(a),
+            ActionFacts.Trigger(a),
             a.Roles.ToHashSet().SetEquals(roles) ? [Everyone] : a.Roles,
             null,
             output,

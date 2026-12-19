@@ -66,14 +66,14 @@ public sealed class EngineDiagram(
 
         foreach (var a in actions.Where(a => (a.Type is null || a.Type == type) && a.From != WorkflowEvents.NewState && reads.Stages[type].ContainsKey(a.From)))
         {
-            var to = TargetOf(a);
+            var to = ActionFacts.Target(a);
             var returns = a.Do?.Any(c => c.Name == LogNames.Return) == true;
             if (to is null && !returns && detail == DiagramDetail.Summary)
             {
                 continue;
             }
 
-            var label = $"{Trigger(a)} [{string.Join(", ", a.Roles)}]";
+            var label = $"{ActionFacts.Trigger(a)} [{string.Join(", ", a.Roles)}]";
             if (detail == DiagramDetail.Full && a.If is { Count: > 0 } guards)
             {
                 label += " if " + string.Join(", ", guards.Select(g => g.Name));
@@ -82,7 +82,7 @@ public sealed class EngineDiagram(
             yield return $"{Node(a.From)} --> {Node(to ?? a.From)}: {Label(label + (returns ? " (returns to origin)" : ""))}";
             if (detail == DiagramDetail.Full && a.Do is { Count: > 0 } steps)
             {
-                yield return $"note right of {Node(a.From)}: {Label(Trigger(a))} runs {Label(string.Join(", ", steps.Select(s => s.Name)))}";
+                yield return $"note right of {Node(a.From)}: {Label(ActionFacts.Trigger(a))} runs {Label(string.Join(", ", steps.Select(s => s.Name)))}";
             }
         }
 
@@ -91,11 +91,6 @@ public sealed class EngineDiagram(
             yield return $"{Node(state)} --> [*]";
         }
     }
-
-    private static string Trigger(ActionDefinition a) => a.On.Data?.GetValueOrDefault("trigger") as string ?? a.On.Name;
-
-    private static string? TargetOf(ActionDefinition a) =>
-        a.Do?.FirstOrDefault(c => c.Name == "transition")?.Inputs?.GetValueOrDefault("to") as string;
 
     // Mermaid ids are letters, digits and underscores; a state name that is not one is kept as the label.
     private static string Id(string name) => string.Concat(name.Select(c => char.IsLetterOrDigit(c) || c == '_' ? c : '_'));

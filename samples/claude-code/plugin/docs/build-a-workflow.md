@@ -18,6 +18,7 @@ aw validate-workflow --file my.workflow.yaml [--commands commands.yaml] [--repo-
 - A workflow that names a command (`before`, `after`) fails unless `--commands` points at the catalog. `--repo-root` is needed only if validation reports a missing repo root for `{repo}` or `{worktree}`.
 - An output schema with no `description`, or a free-text string with no `enum`, `pattern` or `maxLength`, prints a `warning output-schema-lint` line and still passes. Agents read these schemas as the output shape, so fix them.
 - Draw it: `aw diagram --file my.workflow.yaml [--type t] [--detail summary|full] [--layout grouped|split]` prints Mermaid. On a running server: `get_workflow(view=diagram)`.
+- Export it: `aw export-workflow --file my.workflow.yaml [--out my.workflow.json] [--commands commands.yaml] [--repo-root /abs/repo]` writes the loaded workflow as one JSON file for viewers and doc tools. Same load as `validate-workflow`, so a workflow that names catalog commands needs `--commands`. Format and output path rules: [workflow export](https://github.com/Neurosion/AgentWorkflow/blob/main/docs/workflow-export.md).
 
 ## Procedure
 

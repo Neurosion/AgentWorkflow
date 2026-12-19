@@ -1,0 +1,55 @@
+id: Explain (Fixture)
+roles: [dev, reviewer]
+operators: [reviewer]
+
+actions:
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+label: title
+parts:
+  title:
+    type: string
+    pattern: "\\S"
+    title: Title <script>&'
+    description: The short name of the item, Größe included.
+    aw-message:
+      pattern: Title must not be blank.
+  estimate:
+    type: integer
+    title: Estimate
+    description: Story points.
+
+types:
+  task:
+    root: {id-prefix: TASK-, id-width: 3}
+    parts:
+      estimate:
+        maximum: 13
+        description: Tasks stay under 14 points.
+    create:
+      roles: [dev]
+      output: {schema: schemas/explain-create.json}
+    initial: open
+    states:
+      open:
+        context: {parts: [title], parent: [title]}
+        actions:
+          start: {roles: dev, to: working, lease: PT2H}
+      working:
+        context: {parts: [title], parent: [title]}
+        actions:
+          note: {uses: leave, roles: dev}
+          review: {uses: leave, roles: dev, to: in-review, output: {schema: schemas/explain-review.json, children: {items: {types: [flag]}}}}
+          expire: {roles: system, on: lease-expired, to: open, do: [lease-release]}
+      in-review:
+        actions:
+          send-back: {roles: reviewer, to: return}
+          approve: {roles: reviewer, to: done}
+      done: {satisfies-dependencies: true}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          resolve: {roles: reviewer, to: closed}
+      closed: {satisfies-dependencies: true}

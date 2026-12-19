@@ -50,6 +50,21 @@ public static class ValidateHost
                 : ([], [.. types.Select(t => (t, diagram.Render(t, detail)))]);
     }
 
+    // The JSON export of the loaded definition (null Json on error) plus the lint warnings as "warning <code> <yaml path>: <message>".
+    // The fallback workflow id is the file name up to its first dot, as the server names an unnamed workflow.
+    public static (IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, string? Json) Export(IHost host, string path)
+    {
+        var loaded = Read(host, path);
+        if (!loaded.IsOk)
+        {
+            return ([Line(loaded.Violation!)], [], null);
+        }
+
+        var def = loaded.Value!;
+        var json = WorkflowExportJson.Serialize(WorkflowExport.Of(def, Path.GetFileName(path).Split('.')[0]));
+        return ([], [.. (def.Warnings ?? []).Select(w => "warning " + Line(w))], json);
+    }
+
     private static Outcome<CombinedDefinition> Read(IHost host, string path)
     {
         var config = host.Services.GetRequiredService<IConfiguration>();

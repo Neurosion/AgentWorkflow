@@ -91,6 +91,11 @@ if (DiagramCommand.Matches(args))
     return await DiagramCommand.RunAsync(() => ValidateHost.CreateBuilder(DiagramCommand.Options(args)).Build(), Console.Out, Console.Error);
 }
 
+if (ExportWorkflowCommand.Matches(args))
+{
+    return await ExportWorkflowCommand.RunAsync(() => ValidateHost.CreateBuilder(ExportWorkflowCommand.Options(args)).Build(), Console.Out, Console.Error);
+}
+
 if (ToolCommand.Matches(args))
 {
     return await ToolCommand.RunAsync(args, InProcessToolRunner.StartAsync, Environment.GetEnvironmentVariable, MintForCli, Utf8Stdin.Open(Console.OpenStandardInput()), Console.Out, Console.Error, CancellationToken.None);

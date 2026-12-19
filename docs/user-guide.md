@@ -7,6 +7,7 @@ Install, connect, run and recover AgentWorkflow. First time? Start with [getting
 | Workflow YAML | [workflow reference](workflow-reference.md) |
 | Tools agents call | [tool reference](tool-reference.md) |
 | Every `aw` command | [CLI reference](cli-reference.md) |
+| Export a workflow as JSON | [workflow export](https://github.com/Neurosion/AgentWorkflow/blob/main/docs/workflow-export.md) |
 | Every setting | [configuration](configuration.md) |
 | The agent loop | [agent instructions](agent-instructions.md) |
 | Internals, building from source | [architecture](https://github.com/Neurosion/AgentWorkflow/blob/main/docs/architecture.md), [dev setup](https://github.com/Neurosion/AgentWorkflow/blob/main/docs/dev-setup.md) |

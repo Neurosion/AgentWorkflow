@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Ask for review",
+  "description": "What a dev sends when the work is ready.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items"],
+  "properties": {
+    "items": {
+      "type": "array",
+      "title": "Flags",
+      "description": "Questions the reviewer should look at first.",
+      "items": { "type": "object",
+  "additionalProperties": false, "required": ["type"], "properties": { "type": { "const": "flag" } } }
+    }
+  }
+}

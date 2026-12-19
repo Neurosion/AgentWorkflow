@@ -1,0 +1,235 @@
+{
+  "format": "agentworkflow.workflow-export",
+  "formatVersion": 1,
+  "workflow": {
+    "id": "Kanban"
+  },
+  "roles": [
+    "agent",
+    "human"
+  ],
+  "parts": [
+    {
+      "name": "title",
+      "title": "Title",
+      "schema": {
+        "type": "string",
+        "pattern": "\\S",
+        "title": "Title"
+      }
+    },
+    {
+      "name": "description",
+      "title": "Description",
+      "schema": {
+        "type": "string",
+        "contentMediaType": "text/plain",
+        "title": "Description"
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "card",
+      "idPrefix": "CARD-",
+      "initial": "todo",
+      "fileScope": false,
+      "create": {
+        "roles": [
+          "human",
+          "agent"
+        ],
+        "output": {
+          "schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "kanban card create",
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "title"
+            ],
+            "properties": {
+              "title": {
+                "allOf": [
+                  {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "maxLength": 200
+                  },
+                  {
+                    "type": "string",
+                    "pattern": "\\S",
+                    "title": "Title"
+                  }
+                ]
+              },
+              "description": {
+                "allOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "string",
+                    "contentMediaType": "text/plain",
+                    "title": "Description"
+                  }
+                ]
+              }
+            }
+          },
+          "binds": [
+            {
+              "property": "title",
+              "part": "title",
+              "mode": "replace"
+            },
+            {
+              "property": "description",
+              "part": "description",
+              "mode": "replace"
+            }
+          ]
+        }
+      },
+      "states": [
+        {
+          "name": "todo",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "start",
+              "to": "doing",
+              "roles": [
+                "agent",
+                "human"
+              ],
+              "claim": {
+                "lease": "7200s",
+                "reads": [
+                  {
+                    "role": "agent"
+                  },
+                  {
+                    "role": "human"
+                  }
+                ]
+              },
+              "guards": [
+                {
+                  "name": "lease-free",
+                  "inputs": {
+                    "actor": "$actor"
+                  }
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "doing"
+                  }
+                },
+                {
+                  "name": "lease-take",
+                  "inputs": {
+                    "claimed-by": "$actor",
+                    "duration": "7200s"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "doing",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "finish",
+              "to": "done",
+              "roles": [
+                "agent",
+                "human"
+              ],
+              "guards": [
+                {
+                  "name": "lease-claimed-by",
+                  "inputs": {
+                    "actor": "$actor"
+                  }
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "done"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            },
+            {
+              "trigger": "return",
+              "to": "todo",
+              "roles": [
+                "agent",
+                "human"
+              ],
+              "guards": [
+                {
+                  "name": "lease-claimed-by",
+                  "inputs": {
+                    "actor": "$actor"
+                  }
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "todo"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            },
+            {
+              "trigger": "lease-expired",
+              "on": "lease-expired",
+              "to": "todo",
+              "roles": [
+                "system"
+              ],
+              "guards": [
+                {
+                  "name": "lease-expired"
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "todo"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "done",
+          "terminal": true,
+          "moves": []
+        }
+      ]
+    }
+  ]
+}

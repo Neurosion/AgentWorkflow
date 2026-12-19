@@ -20,6 +20,7 @@ public static class CliReference
         (ImproveCommand.Verb, Normalize(ImproveCommand.Usage)),
         ("validate-workflow", Normalize(ValidateWorkflowCommand.Usage)),
         ("diagram", Normalize(DiagramCommand.Usage)),
+        ("export-workflow", Normalize(ExportWorkflowCommand.Usage)),
         ("setup", Normalize(SetupCommand.Usage)),
         ("hook", Normalize(HookCommand.Usage)),
     ];

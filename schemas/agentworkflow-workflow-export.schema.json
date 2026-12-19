@@ -1,0 +1,153 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "$id": "https://raw.githubusercontent.com/Neurosion/AgentWorkflow/main/schemas/agentworkflow-workflow-export.schema.json",
+    "title": "AgentWorkflow workflow export",
+    "description": "The file `aw export-workflow` writes: a loaded workflow in definition order, for viewers and docs. Reference: docs/workflow-export.md. Optional keys may be added within format version 1, so objects allow unknown keys and consumers ignore them.",
+    "type": "object",
+    "required": ["format", "formatVersion", "workflow", "roles", "parts", "types"],
+    "properties": {
+        "format": { "const": "agentworkflow.workflow-export", "description": "Constant that names the format." },
+        "formatVersion": { "const": 1, "description": "Integer. A renamed or removed key or a changed meaning bumps it; an added optional key does not." },
+        "workflow": {
+            "type": "object",
+            "required": ["id"],
+            "properties": {
+                "id": { "type": "string", "minLength": 1, "description": "The workflow's display name: the file's `id:`, else the file name up to the first dot." }
+            }
+        },
+        "roles": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "uniqueItems": true,
+            "description": "Every declared or action-named role except `system`, sorted ordinal."
+        },
+        "parts": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/part" },
+            "description": "The declared parts in declaration order."
+        },
+        "types": {
+            "type": "array",
+            "items": { "$ref": "#/$defs/type" },
+            "description": "The item types in the order written under `types:`."
+        }
+    },
+    "$defs": {
+        "names": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "schemaObject": { "type": "object", "description": "A JSON Schema 2020-12 document, as loaded." },
+        "part": {
+            "type": "object",
+            "required": ["name", "schema"],
+            "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "title": { "type": "string", "minLength": 1, "description": "The part schema's `title`." },
+                "description": { "type": "string", "minLength": 1, "description": "The part schema's `description`." },
+                "schema": { "$ref": "#/$defs/schemaObject", "description": "The whole part schema, `aw-` keywords included." }
+            }
+        },
+        "type": {
+            "type": "object",
+            "required": ["name", "initial", "fileScope", "states"],
+            "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "idPrefix": { "type": "string", "minLength": 1 },
+                "initial": { "type": "string", "minLength": 1 },
+                "fileScope": { "type": "boolean" },
+                "create": {
+                    "type": "object",
+                    "required": ["roles"],
+                    "properties": {
+                        "roles": { "$ref": "#/$defs/names" },
+                        "output": { "$ref": "#/$defs/output" }
+                    }
+                },
+                "partRefinements": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["part", "schema"],
+                        "properties": {
+                            "part": { "type": "string", "minLength": 1 },
+                            "schema": { "$ref": "#/$defs/schemaObject" }
+                        }
+                    }
+                },
+                "states": { "type": "array", "items": { "$ref": "#/$defs/state" } }
+            }
+        },
+        "state": {
+            "type": "object",
+            "required": ["name", "terminal", "moves"],
+            "properties": {
+                "name": { "type": "string", "minLength": 1 },
+                "terminal": { "type": "boolean" },
+                "moves": { "type": "array", "items": { "$ref": "#/$defs/move" } }
+            }
+        },
+        "move": {
+            "type": "object",
+            "required": ["trigger", "roles"],
+            "properties": {
+                "trigger": { "type": "string", "minLength": 1 },
+                "on": { "type": "string", "minLength": 1, "description": "Present only when the move answers an event other than a trigger call." },
+                "to": { "type": "string", "minLength": 1, "description": "The state the first transition step moves to; absent when the move stays in its state." },
+                "returns": { "const": true, "description": "A return-to move." },
+                "roles": { "$ref": "#/$defs/names" },
+                "claim": {
+                    "type": "object",
+                    "properties": {
+                        "lease": { "type": "string", "minLength": 1 },
+                        "reads": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "required": ["role"],
+                                "properties": {
+                                    "role": { "type": "string", "minLength": 1 },
+                                    "parts": { "$ref": "#/$defs/names" },
+                                    "parentParts": { "$ref": "#/$defs/names" }
+                                }
+                            }
+                        }
+                    }
+                },
+                "guards": { "$ref": "#/$defs/calls" },
+                "before": { "$ref": "#/$defs/calls" },
+                "do": { "$ref": "#/$defs/calls" },
+                "after": { "$ref": "#/$defs/calls" },
+                "output": { "$ref": "#/$defs/output" }
+            }
+        },
+        "calls": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name"],
+                "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "inputs": { "type": "object" }
+                }
+            }
+        },
+        "output": {
+            "type": "object",
+            "properties": {
+                "schema": { "$ref": "#/$defs/schemaObject" },
+                "fields": { "$ref": "#/$defs/names" },
+                "binds": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["property", "part", "mode"],
+                        "properties": {
+                            "property": { "type": "string", "minLength": 1 },
+                            "part": { "type": "string", "minLength": 1 },
+                            "mode": { "type": "string", "minLength": 1 }
+                        }
+                    }
+                },
+                "files": { "$ref": "#/$defs/names", "description": "Item types the move files as children." }
+            }
+        }
+    }
+}

@@ -16,7 +16,7 @@ public sealed class ReconcileClaimScreen(IReadOnlyList<ActionDefinition> actions
             && a.From == item.State
             && a.Roles.Contains(role)
             && a.On.Name == "submit"
-            && string.Equals(EngineAccess.Trigger(a), WorkflowTriggers.Release, StringComparison.Ordinal));
+            && string.Equals(ActionFacts.Trigger(a), WorkflowTriggers.Release, StringComparison.Ordinal));
         return declared ? WorkflowTriggers.Release : null;
     }
 

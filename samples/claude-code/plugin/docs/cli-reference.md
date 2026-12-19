@@ -117,6 +117,12 @@ usage: validate-workflow --file <workflow.yaml> [--commands <catalog.yaml>] [--r
 usage: diagram --file <workflow.yaml> [--type <type>] [--detail summary|full] [--layout grouped|split] [--commands <catalog.yaml>] [--repo-root <abs path>]
 ```
 
+### `export-workflow`
+
+```text
+usage: export-workflow --file <workflow.yaml> [--out <file.json>] [--commands <catalog.yaml>] [--repo-root <abs path>]
+```
+
 ### `setup`
 
 ```text

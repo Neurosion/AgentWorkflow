@@ -151,6 +151,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
                 throw YamlLoadException.At("invalid-value", "version", "only version 1 is valid");
             if (History.FirstRemoved(HistoryContext.Root, top.Items.Keys) is var (rootKey, rootMessage))
                 throw YamlLoadException.At("unsupported", rootKey, rootMessage);
+            var id = OptStr(top, "id", "");
             var maxSteps = CascadeSteps(Opt(top, "cascade"));
             var pathSets = PathSets(Opt(top, "path-sets"));
             var templates = Opt(top, "actions") is { } t ? AsMap(t, "actions").Items : new Dictionary<string, YNode>();
@@ -190,7 +191,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
                 CheckWrites(compiled, world);
                 result[name] = compiled
                     with
-                { Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
+                { Id = id, Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
             }
             return new Outcome<IReadOnlyDictionary<string, LoadedDefinition>>.Ok(result);
         }
@@ -230,7 +231,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
             types.ToDictionary(t => t.Key, t => t.Value.Reads!.Stages[t.Key], StringComparer.Ordinal), first.Reads!.Links, first.Reads.Fields,
             first.Reads.Access, types.Where(t => t.Value.Reads!.FileScopePart(t.Key) is not null).ToDictionary(t => t.Key, t => t.Value.Reads!.FileScopePart(t.Key)!, StringComparer.Ordinal),
             first.Reads.Displays, first.Reads.Label);
-        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations };
+        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations, Id = first.Id };
         // A rule added in a newer package: the first break fails the load with the rule's id, version and fix.
         var broken = options.Rules.SelectMany(r => r.Check(combined).Take(1).Select(b => DefinitionRules.Violation(r.Rule, b.Path, b.Detail))).FirstOrDefault();
         Outcome<CombinedDefinition> result = broken is null ? new Outcome<CombinedDefinition>.Ok(combined) : Outcome<CombinedDefinition>.Fail(broken);

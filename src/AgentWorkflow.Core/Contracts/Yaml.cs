@@ -27,6 +27,9 @@ public sealed record LoadedDefinition(
 {
     // Renamed names this document still uses inside their window, one per YAML path.
     public IReadOnlyList<Violation> Deprecations { get; init; } = [];
+
+    // The root `id:` (the workflow's display name); null when the file has none.
+    public string? Id { get; init; }
 }
 
 // What the read tools need from a document beyond the actions. Stages: type -> state -> its `context:` projection (every state of the
@@ -98,6 +101,9 @@ public sealed record CombinedDefinition(
 {
     // Renamed names this document still uses inside their window, one per YAML path.
     public IReadOnlyList<Violation> Deprecations { get; init; } = [];
+
+    // The root `id:` (the workflow's display name); null when the file has none.
+    public string? Id { get; init; }
 
     public EngineOptions ToEngineOptions(IClock? logClock = null) => new(MaxSteps: CascadeMaxSteps, LogClock: logClock, Constraints: Constraints, Parts: Parts);
 }
