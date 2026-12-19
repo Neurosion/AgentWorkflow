@@ -213,7 +213,7 @@ public sealed class RunScheduler(
                 {
                     Say($"Claim of {item} failed: {failed.Message}");
                     RecordFailure(item, failed.Message);
-                    _attempts[item] = AttemptsOf(item) + 1;
+                    CountAttempt(item);
                     return true;
                 }
 
@@ -226,7 +226,7 @@ public sealed class RunScheduler(
             if (issued is not Outcome<string>.Ok { Value: var minted })
             {
                 Say($"{item} not started: credential could not be issued.");
-                _attempts[item] = AttemptsOf(item) + 1;
+                CountAttempt(item);
                 await ReleaseAsync(role, actor, item);
                 return true;
             }
@@ -243,7 +243,7 @@ public sealed class RunScheduler(
         {
             // One unreadable item must not take the run down: the launch fails, the lease is freed, the attempt counts.
             RecordFailure(item, e.Message);
-            _attempts[item] = AttemptsOf(item) + 1;
+            CountAttempt(item);
             await ReleaseAsync(role, actor, item);
             return true;
         }
@@ -326,7 +326,14 @@ public sealed class RunScheduler(
         // it a persistently refused renewal would relaunch the same item forever.
         if (!agentStop.IsCancellationRequested)
         {
-            _attempts[launch.Item] = outcome == Attempt.Advanced ? 0 : AttemptsOf(launch.Item) + 1;
+            if (outcome == Attempt.Advanced)
+            {
+                ResetAttempts(launch.Item);
+            }
+            else
+            {
+                CountAttempt(launch.Item);
+            }
         }
 
         await ReleaseAsync(launch.Role, launch.Actor, launch.Item);
@@ -406,7 +413,7 @@ public sealed class RunScheduler(
         await work.EscalateAsync(item, role, actor, reason, CancellationToken.None);
 
         // A human answer is the reset: once the item is ready again it gets a fresh budget, also after a restart.
-        _attempts[item] = 0;
+        ResetAttempts(item);
         var now = time.GetUtcNow();
         if (await log.AppendAsync(new RunRecord(item, role, "", actor, attempts, now, now, Attempt.Escalated, new AgentExit(ExitKind.Completed)), CancellationToken.None) is { } failure)
         {
@@ -425,7 +432,7 @@ public sealed class RunScheduler(
 
         foreach (var (item, count) in attempts)
         {
-            _attempts[item] = count;
+            SetAttempts(item, count);
         }
     }
 
@@ -442,7 +449,32 @@ public sealed class RunScheduler(
         }
     }
 
-    private int AttemptsOf(string item) => _attempts.GetValueOrDefault(item);
+    // Agent tasks and the tick loop both touch the counters, so every access takes the `_outcomes` lock.
+    private int AttemptsOf(string item)
+    {
+        lock (_outcomes)
+        {
+            return _attempts.GetValueOrDefault(item);
+        }
+    }
+
+    private void CountAttempt(string item)
+    {
+        lock (_outcomes)
+        {
+            _attempts[item] = _attempts.GetValueOrDefault(item) + 1;
+        }
+    }
+
+    private void ResetAttempts(string item) => SetAttempts(item, 0);
+
+    private void SetAttempts(string item, int count)
+    {
+        lock (_outcomes)
+        {
+            _attempts[item] = count;
+        }
+    }
 
     private void Say(string message) => report?.Report(message);
 

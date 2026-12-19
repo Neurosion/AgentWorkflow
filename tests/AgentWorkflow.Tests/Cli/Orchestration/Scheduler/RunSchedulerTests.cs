@@ -300,6 +300,34 @@ public class RunSchedulerTests
     }
 
     [Fact]
+    public async Task Concurrent_no_progress_completions_never_corrupt_the_attempt_counts_read_by_the_tick()
+    {
+        const int Runs = 40;
+        const int Items = 60;
+        for (var run = 0; run < Runs; run++)
+        {
+            var work = new FakeWork(_time);
+            var adapter = new FakeAdapter { Behaviour = async (_, _) => { await Task.Yield(); return await Task.Run(() => new AgentExit(ExitKind.Completed), Ct); } };
+            for (var i = 0; i < Items; i++)
+            {
+                work.Add($"X-{run}-{i}", "r");
+            }
+
+            var scheduler = new RunScheduler(Options(max: Items, retry: 3), work, _credentials, [adapter], new FakeLog(), _stop, _time, _report, TimeSpan.FromSeconds(1), $"t{run}");
+            var task = Task.Run(() => scheduler.RunAsync(Ct), Ct);
+            while (!task.IsCompleted)
+            {
+                _time.Advance(TimeSpan.FromSeconds(1));
+                await Task.Yield();
+            }
+
+            var summary = await task.WaitAsync(Timeout, Ct);
+            summary.Launched.ShouldBe(Items * 3);
+            summary.Escalated.Count.ShouldBe(Items);
+        }
+    }
+
+    [Fact]
     public async Task No_progress_is_retried_until_the_limit_then_escalated_without_another_launch()
     {
         _work.Add("X-1", "r");
