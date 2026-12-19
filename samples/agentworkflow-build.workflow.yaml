@@ -30,19 +30,22 @@ id: AgentWorkflow Build
 roles: [mechanical, designer, architect, reviewer, human]
 
 actions:
-  claim: {lease: PT1H}
-  release: {if: {lease-claimed-by: true}, do: [lease-release]}
-  force-release: {roles: human, do: [lease-release]}
+  claim: {description: "A person takes the item and holds it for 1 hour.", lease: PT1H}
+  release: {description: "The holder gives the item back without finishing it.", if: {lease-claimed-by: true}, do: [lease-release]}
+  force-release: {description: "A human frees a claim that someone else is holding.", roles: human, do: [lease-release]}
   ask:
+    description: "The holder asks a human a question and parks the item until it is answered."
     to: awaiting-decision
     if: {lease-claimed-by: true}
     output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
   resume:
+    description: "Once every question is answered, the item returns to where it was parked."
     roles: system
     on: child-settled
     to: return
     if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
   submitted:
+    description: "The builder hands in the finished slice after the story tests pass."
     to: done
     if: {lease-claimed-by: true}
     do: [lease-release]
@@ -50,6 +53,7 @@ actions:
     output:
       schema: schemas/build-submit.json
   obsoleted:
+    description: "A human or the system drops the item, and its open questions with it."
     roles: [human, system]
     to: obsolete
     do: [lease-release]
@@ -82,6 +86,7 @@ parts:
 
 types:
   story:
+    description: "A piece of build work that a human splits into slices and a reviewer checks."
     root: {id-prefix: PROJ-, id-width: 3}
     create:
       roles: human
@@ -94,22 +99,27 @@ types:
       - in: non-terminal
         actions:
           cancelled:
+            description: "A human stops the story and drops its open slices."
             roles: human
             to: cancelled
             effects:
               - {target: children, types: [slice-low, slice-mid, slice-high], states: {class: non-terminal}, fire: obsoleted}
     states:
       backlog:
+        description: "The story waits for a human to split it into slices."
         actions:
           sliced:
+            description: "A human files the slices and opens the story worktree."
             roles: human
             to: building
             before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]
             output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
       building:
+        description: "Builders work through the slices of the story."
         actions:
           # min: 0 per tier: a story may use any mix. Every way into building files at least one slice.
           slices-done:
+            description: "Every slice is done or dropped, so the story goes to review."
             roles: system
             on: child-settled
             to: in-review
@@ -119,17 +129,20 @@ types:
               - {children: {type: slice-high, all-in: [done, obsolete], min: 0}}
           # More slices while building; the story stays put.
           slice-added:
+            description: "A human adds more slices while the story is building."
             roles: human
             output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
       # An agent reviewer checks the story branch against the story's criteria.
       in-review:
+        description: "Every slice is done and a reviewer checks the story branch."
         context: {parts: [description, criteria]}
         actions:
-          claim: {roles: reviewer}
+          claim: {description: "A reviewer takes the story to review it.", roles: reviewer}
           release: {roles: reviewer}
           force-release:
           ask: {roles: reviewer}
           approved:
+            description: "The reviewer accepts the story against its criteria."
             roles: reviewer
             to: ready-to-land
             if: {lease-claimed-by: true}
@@ -138,18 +151,22 @@ types:
             when: {outcome: clean}
           # The fix is new slices, filed in the same submit so the story does not settle straight back to review.
           changes-requested:
+            description: "The reviewer files fix slices and the story goes back to building."
             roles: reviewer
             to: building
             if: {lease-claimed-by: true}
             do: [lease-release]
             output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
       awaiting-decision:
+        description: "The story waits for a human to answer a question."
         actions:
           resume:
       # Only a human lands.
       ready-to-land:
+        description: "The reviewer approved the story and a human can land it."
         actions:
           landed:
+            description: "A human merges the story branch and cleans up."
             roles: human
             to: done
             before: [{command: merge-branch, with: {ref: "{branch}"}}]
@@ -160,13 +177,15 @@ types:
               - {command: delete-branch, with: {ref: "{branch}"}}
               - pack-local
           changes-requested:
+            description: "A human files fix slices and the story goes back to building."
             roles: human
             to: building
             output: {schema: schemas/build-slices.json, children: {items: {types: [slice-low, slice-mid, slice-high]}}, link-targets: {same-parent: true, satisfiable: true}}
-      done: {satisfies-dependencies: true}
-      cancelled: {}
+      done: {description: "The story branch is merged.", satisfies-dependencies: true}
+      cancelled: {description: "A human stopped the story."}
 
   slice-low:
+    description: "A small mechanical slice of a story, built by a mechanical agent."
     id-format: "{parent}-T{n}"
     initial: backlog
     holds:
@@ -175,20 +194,23 @@ types:
       - {in: non-terminal, actions: {obsoleted: }}
     states:
       backlog:
+        description: "The slice waits for a builder to take it."
         context: {parts: [target, pattern, check, notes, criteria]}
         actions:
-          claim: {roles: mechanical, if: {parent-in: building}}
+          claim: {description: "A mechanical agent takes the slice once its story is building and its dependencies are done.", roles: mechanical, if: {parent-in: building}}
           release: {roles: mechanical}
           force-release:
           ask: {roles: mechanical}
           submitted: {roles: mechanical}
       awaiting-decision:
+        description: "The slice waits for a human to answer a question."
         actions:
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+      done: {description: "The slice is built.", satisfies-dependencies: true}
+      obsolete: {description: "The slice is no longer needed."}
 
   slice-mid:
+    description: "A slice of a story that needs some design, built by a designer agent."
     id-format: "{parent}-T{n}"
     initial: backlog
     holds:
@@ -197,20 +219,23 @@ types:
       - {in: non-terminal, actions: {obsoleted: }}
     states:
       backlog:
+        description: "The slice waits for a builder to take it."
         context: {parts: [target, pattern, check, notes, criteria]}
         actions:
-          claim: {roles: designer, if: {parent-in: building}}
+          claim: {description: "A designer agent takes the slice once its story is building and its dependencies are done.", roles: designer, if: {parent-in: building}}
           release: {roles: designer}
           force-release:
           ask: {roles: designer}
           submitted: {roles: designer}
       awaiting-decision:
+        description: "The slice waits for a human to answer a question."
         actions:
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+      done: {description: "The slice is built.", satisfies-dependencies: true}
+      obsolete: {description: "The slice is no longer needed."}
 
   slice-high:
+    description: "A hard slice of a story, built by an architect agent."
     id-format: "{parent}-T{n}"
     initial: backlog
     holds:
@@ -219,28 +244,32 @@ types:
       - {in: non-terminal, actions: {obsoleted: }}
     states:
       backlog:
+        description: "The slice waits for a builder to take it."
         context: {parts: [target, pattern, check, notes, criteria]}
         actions:
-          claim: {roles: architect, if: {parent-in: building}}
+          claim: {description: "An architect agent takes the slice once its story is building and its dependencies are done.", roles: architect, if: {parent-in: building}}
           release: {roles: architect}
           force-release:
           ask: {roles: architect}
           submitted: {roles: architect}
       awaiting-decision:
+        description: "The slice waits for a human to answer a question."
         actions:
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+      done: {description: "The slice is built.", satisfies-dependencies: true}
+      obsolete: {description: "The slice is no longer needed."}
 
   decision:
+    description: "A question for a human that parks the item that asked it."
     initial: open
     states:
       open:
+        description: "The question waits for a human answer."
         actions:
-          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
-          obsoleted: {roles: [human, system], to: obsolete}
-      answered: {satisfies-dependencies: true}
-      obsolete: {}
+          answer: {description: "A human answers the question.", roles: human, to: answered, output: {schema: schemas/answer.json}}
+          obsoleted: {description: "A human or the system drops the question.", roles: [human, system], to: obsolete}
+      answered: {description: "A human answered the question.", satisfies-dependencies: true}
+      obsolete: {description: "The question is no longer needed."}
 
 links:
   # Story to story, and slice to sibling slice. On a slice claim, ancestors: true also checks its story's links.

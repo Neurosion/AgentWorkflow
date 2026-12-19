@@ -7,7 +7,7 @@ roles: [human, agent]
 operators: [human]   # human reads the board (workflow_summary); agent works cards only
 
 actions:
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
+  leave: {description: "Only the holder can move the card on, and the move frees the lease.", if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
 
 label: title
 parts:
@@ -16,6 +16,7 @@ parts:
 
 types:
   card:
+    description: "A unit of work on the board."
     root: {id-prefix: CARD-, id-width: 3}
     create:
       roles: [human, agent]
@@ -23,12 +24,14 @@ types:
     initial: todo
     states:
       todo:
+        description: "The card waits for someone to take it."
         actions:
-          start: {roles: [agent, human], to: doing, lease: PT2H}   # the holder has 2 hours
+          start: {description: "An agent or human takes the card and holds it for 2 hours.", roles: [agent, human], to: doing, lease: PT2H}   # the holder has 2 hours
       doing:
+        description: "Someone holds the card and is working on it."
         context: {parts: [description]}
         actions:
-          finish: {uses: leave, roles: [agent, human], to: done}
-          return: {uses: leave, roles: [agent, human], to: todo}
-          expire: {roles: system, on: lease-expired, to: todo, do: [lease-release]}   # abandoned: back to todo
-      done: {satisfies-dependencies: true}
+          finish: {description: "The holder marks the card finished.", uses: leave, roles: [agent, human], to: done}
+          return: {description: "The holder puts the card back on the board.", uses: leave, roles: [agent, human], to: todo}
+          expire: {description: "The lease ran out, so the card goes back to the board.", roles: system, on: lease-expired, to: todo, do: [lease-release]}   # abandoned: back to todo
+      done: {description: "The card is finished.", satisfies-dependencies: true}

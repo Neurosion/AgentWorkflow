@@ -7,24 +7,28 @@ roles: [dev, human]
 
 # Template: a state action named `claim` inherits this. `lease: true` makes it a claim (default lease duration).
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
 
 types:
   story:
     initial: open
+    description: "A unit of work that a dev takes and finishes."
     states:
       open:
+        description: "The story is waiting for a dev or is being worked."
         actions:
-          claim: {roles: dev}                 # no `to`: the dev takes the lease in place
+          claim: {roles: dev, description: "A dev takes the story and holds the lease in place."} # no `to`: the dev takes the lease in place
           # A move never touches the lease: the dev must hold it (`if`) and the finishing step gives it up (`do`).
-          finish: {roles: dev, to: done, if: {lease-claimed-by: true}, do: [lease-release]}
-      done: {satisfies-dependencies: true}
+          finish: {roles: dev, to: done, if: {lease-claimed-by: true}, do: [lease-release], description: "The dev finishes the story and gives up the lease."}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}
 
 # Which child types a parent type may have. "*" = any parent.

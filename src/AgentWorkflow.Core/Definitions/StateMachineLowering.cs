@@ -8,8 +8,10 @@ public static class StateMachineLowering
     public static IReadOnlyList<ActionDefinition> Lower(StateMachine machine) =>
         [.. machine.Moves.Select(LowerMove)];
 
+    public static string NameOf(string trigger, string from, string to) => $"{trigger}:{from}->{to}";
+
     private static ActionDefinition LowerMove(StateMove move) => new(
-        Name: $"{move.Trigger}:{move.From}->{move.To}",
+        Name: NameOf(move.Trigger, move.From, move.To),
         From: move.From,
         On: new EventMatch("submit", new Dictionary<string, object?> { ["trigger"] = move.Trigger }),
         Roles: move.Roles,

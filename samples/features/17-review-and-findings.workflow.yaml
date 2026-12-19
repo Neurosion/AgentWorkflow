@@ -9,9 +9,9 @@ id: Review and findings
 roles: [dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 label: title
 parts:
@@ -34,40 +34,47 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that a reviewer checks against its criteria."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story."}
           submitted:
             uses: leave
             roles: dev
             to: in-review
             # Closes every open review-pass record; `cite: each` makes the submit name each open dev-note by ref.
             output: {schema: schemas/story-submitted.json, resolves: [review-pass, {kind: dev-note, cite: each}]}
+            description: "The dev submits the story and answers the open review findings."
       in-review:
+        description: "The submitted story waits for a reviewer."
         # Findings land as records on this item (shown to the dev in get_context.feedback).
         output: {schema: schemas/review-pending.json, review: {covers: criteria, of: item, findings: activity-records}}
         actions:
-          claim: {roles: reviewer}
-          approved: {uses: leave, roles: reviewer, to: done, when: {outcome: clean}}
-          changes-requested: {uses: leave, roles: reviewer, to: backlog, when: {outcome: findings}}
-      done: {satisfies-dependencies: true}
+          claim: {roles: reviewer, description: "A reviewer takes the story."}
+          approved: {uses: leave, roles: reviewer, to: done, when: {outcome: clean}, description: "The reviewer finds no problems and the story is done."}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, when: {outcome: findings}, description: "The reviewer finds problems and sends the story back to the backlog."}
+      done: {satisfies-dependencies: true, description: "The reviewer accepted the story."}
     derived:
       # An unresolved review-pass with outcome findings means the story is awaiting rework.
       - {name: needs-revision, when: [{activity: review-pass, outcome: findings, unresolved: true}]}
   task:
     file-scope: scope         # carries globs; the PreToolUse hook blocks edits outside the claimer's scope
     initial: backlog
+    description: "One step of work, limited to the files it names."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
-          submitted: {uses: leave, roles: dev, to: in-review}
+          claim: {roles: dev, description: "A dev takes the task."}
+          submitted: {uses: leave, roles: dev, to: in-review, description: "The dev submits the task for review."}
       in-review:
+        description: "The task waits for a reviewer."
         # Findings are filed as child items of the named type.
         output: {schema: schemas/review-pending.json, review: {covers: criteria, findings: {child-items: finding}}}
         actions:
-          claim: {roles: reviewer}
+          claim: {roles: reviewer, description: "A reviewer takes the task."}
           # Gated: the task cannot be approved while any finding is not terminal.
           approved:
             uses: leave
@@ -75,22 +82,27 @@ types:
             to: done
             when: {outcome: clean}
             if: {children: {type: finding, all-in: {class: terminal}, min: 0}}
-          changes-requested: {roles: reviewer, to: in-review, when: {outcome: findings}}
-      done: {satisfies-dependencies: true}
+            description: "The reviewer finds no problems and every finding is settled, so the task is done."
+          changes-requested: {roles: reviewer, to: in-review, when: {outcome: findings}, description: "The reviewer files findings and the task stays in review."}
+      done: {satisfies-dependencies: true, description: "The task is finished."}
   finding:
     initial: open
+    description: "One problem that a reviewer found in a task."
     states:
       open:
+        description: "The problem waits for a dev."
         actions:
-          claim: {roles: dev}
-          fixed: {uses: leave, roles: dev, to: fixed}
-          wont-fix: {roles: human, to: wont-fix}
-      fixed: {satisfies-dependencies: true}
-      wont-fix: {}
+          claim: {roles: dev, description: "A dev takes the finding."}
+          fixed: {uses: leave, roles: dev, to: fixed, description: "The dev fixed the problem."}
+          wont-fix: {roles: human, to: wont-fix, description: "A human decides the problem will not be fixed."}
+      fixed: {satisfies-dependencies: true, description: "The problem was fixed."}
+      wont-fix: {description: "The problem will not be fixed."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

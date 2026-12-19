@@ -14,14 +14,14 @@ public static class ProductYamlKeywords
 
     /// <summary>Keys of <c>types.&lt;type&gt;</c>.</summary>
     public static IReadOnlyList<string> Type { get; } =
-        ["id-format", "root", "file-scope", "initial", "states", "shared", "create", "derived", "holds", "parts"];
+        ["description", "id-format", "root", "file-scope", "initial", "states", "shared", "create", "derived", "holds", "parts"];
 
     /// <summary>Keys of a state.</summary>
-    public static IReadOnlyList<string> State { get; } = ["satisfies-dependencies", "satisfies-siblings", "context", "output", "as", "actions"];
+    public static IReadOnlyList<string> State { get; } = ["description", "satisfies-dependencies", "satisfies-siblings", "context", "output", "as", "actions"];
 
     /// <summary>Keys of an action or action template.</summary>
     public static IReadOnlyList<string> Action { get; } =
-        ["roles", "to", "uses", "if", "lease", "before", "after", "when", "return-to", "output", "effects", "side", "when-blocked", "do", "on", "as"];
+        ["description", "roles", "to", "uses", "if", "lease", "before", "after", "when", "return-to", "output", "effects", "side", "when-blocked", "do", "on", "as"];
 
     /// <summary>Keys of a <c>links:</c> entry.</summary>
     public static IReadOnlyList<string> Link { get; } = ["name", "sources", "targets", "cardinality", "cycles", "inverse", "if"];

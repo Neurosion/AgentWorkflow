@@ -8,20 +8,24 @@ roles: [architect, dev, reviewer, human]
 cascade: {max-steps: 50}
 
 actions:
-  claim: {lease: true}
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work that an architect plans into tasks."
     states:
       backlog:
+        description: "The story waits for an architect."
         actions:
-          claim: {roles: architect, to: planning}
+          claim: {roles: architect, to: planning, description: "An architect takes the story and starts planning."}
       planning:
+        description: "The architect is planning the story."
         actions:
-          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}}
+          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}, description: "The architect files the tasks and the story is in progress."}
       in-progress:
+        description: "The tasks of the story are being worked."
         actions:
           # The system closes the story once every task is done.
           tasks-completed:
@@ -29,22 +33,27 @@ types:
             on: child-settled
             to: done
             if: {children: {type: task, all-in: {class: satisfies-dependencies}, min: 1}}
-      done: {satisfies-dependencies: true}
+            description: "Every task is done, so the story is done."
+      done: {satisfies-dependencies: true, description: "All tasks of the story are finished."}
   task:
     initial: backlog
+    description: "One step of a story."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev, if: {parent-in: in-progress}, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
-          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests]}
+          claim: {roles: dev, if: {parent-in: in-progress}, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree], description: "A dev takes the task once its story is in progress, and a worktree is opened."}
+          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests], description: "The dev submits the task once lint and tests pass."}
       in-review:
+        description: "The task waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
-          approved: {uses: leave, roles: reviewer, to: done, after: [remove-worktree]}
-          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}}
-          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}}
+          claim: {roles: reviewer, description: "A reviewer takes the task."}
+          approved: {uses: leave, roles: reviewer, to: done, after: [remove-worktree], description: "The reviewer accepts the task and the worktree is removed."}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}, description: "The reviewer sends the task back while fewer than 3 rounds are used."}
+          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}, description: "The reviewer hands the task to a human once 3 rounds are used."}
       needs-human:
+        description: "The task waits for a human to decide."
         actions:
-          accepted: {roles: human, to: done, after: [remove-worktree]}
-          reopened: {roles: human, to: backlog}
-      done: {satisfies-dependencies: true}
+          accepted: {roles: human, to: done, after: [remove-worktree], description: "A human accepts the task and the worktree is removed."}
+          reopened: {roles: human, to: backlog, description: "A human sends the task back to the backlog."}
+      done: {satisfies-dependencies: true, description: "The task is finished."}

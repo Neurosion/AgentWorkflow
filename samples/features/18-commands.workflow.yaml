@@ -8,34 +8,40 @@ id: Commands
 roles: [dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work whose moves run commands from the catalog."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
           # open-worktree needs `base`, the branch a new task branch is cut from; open-worktree + attach-worktree are idempotent.
-          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree], description: "A dev takes the story and a worktree is opened for it."}
           # Run in list order. Entries are a bare name or {command, with: {input: template}}.
-          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests]}
+          submitted: {uses: leave, roles: dev, to: in-review, before: [lint, run-tests], description: "The dev submits the story once lint and tests pass."}
       in-review:
+        description: "The submitted story waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
+          claim: {roles: reviewer, description: "A reviewer takes the story."}
           approved:
             uses: leave
             roles: reviewer
             to: done
             before: [{command: merge-branch, with: {ref: "{branch}"}}]
             after: [remove-worktree]
-      done: {satisfies-dependencies: true}
+            description: "The reviewer accepts the story, its branch is merged and the worktree removed."
+      done: {satisfies-dependencies: true, description: "The story is merged and finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

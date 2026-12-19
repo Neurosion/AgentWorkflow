@@ -16,9 +16,9 @@ path-sets:
   docs: ["docs/**/*.md", "*.md"]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 label: title
 parts:
@@ -30,6 +30,7 @@ types:
     root: {id-prefix: TASK-, id-width: 3}
     file-scope: scope
     initial: backlog
+    description: "A unit of work limited to the files its scope names."
     create:
       roles: human
       output: {schema: schemas/19-path-sets.task-create.json}
@@ -37,8 +38,9 @@ types:
         - {command: part-set, with: {part: scope, value: "$output.scope"}}
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the task."}
           submitted:
             uses: leave
             roles: dev
@@ -47,6 +49,7 @@ types:
             before:
               - {command: changed-files, with: {base: main}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
+            description: "The dev submits a task that changes files outside the docs, for review."
           submitted-light:
             uses: leave
             roles: dev
@@ -55,16 +58,20 @@ types:
             before:
               - {command: changed-files, with: {base: main}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
+            description: "The dev submits a task that changes only docs files, and it is done without review."
       in-review:
+        description: "The task waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
-          approved: {uses: leave, roles: reviewer, to: done}
-          changes-requested: {uses: leave, roles: reviewer, to: backlog}
-      done: {satisfies-dependencies: true}
+          claim: {roles: reviewer, description: "A reviewer takes the task."}
+          approved: {uses: leave, roles: reviewer, to: done, description: "The reviewer accepts the task and it is done."}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, description: "The reviewer sends the task back to the backlog."}
+      done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: reviewer, to: closed}
-      closed: {}
+          close: {roles: reviewer, to: closed, description: "A reviewer closes the flag."}
+      closed: {description: "The problem is closed."}

@@ -133,9 +133,11 @@ The workflow limits the `defined` move to the analyst and names an output schema
 
 ```yaml
 backlog:
+  description: "The story waits for an analyst to define it."
   actions:
     # ...
     defined:
+      description: "The analyst adds the description and criteria, and the story is ready."
       uses: leave
       roles: [analyst]
       to: ready
@@ -223,6 +225,7 @@ The dev who claims a story in `ready` reads its description and acceptance crite
 
 ```yaml
 ready:
+  description: "The story is defined and waits for a dev."
   context:
     parts: [description, criteria]
 ```
@@ -262,6 +265,7 @@ Every claim, in any state and by any role, holds the work item for 2 hours. `lea
 ```yaml
 actions:
   claim:
+    description: "A person takes the story and holds it for 2 hours."
     lease: PT2H   # 2 hours, as an ISO 8601 duration
 ```
 
@@ -291,10 +295,12 @@ A dev in `ready` can send a story to review only after the lint, build and run-t
 
 ```yaml
 ready:
+  description: "The story is defined and waits for a dev."
   # ...
   actions:
     # ...
     submitted:
+      description: "The dev hands the finished work to review once lint, build and tests pass."
       uses: leave
       roles: [dev]
       to: in-review
@@ -352,10 +358,12 @@ Only a reviewer should be able to approve a work item in the `in-review` state. 
 
 ```yaml
 in-review:
+  description: "The work is done and waits for a reviewer."
   # ...
   actions:
     # ...
     approved:
+      description: "The reviewer accepts the work and the story is done."
       uses: leave       # only the lease holder can move it; the move frees the lease
       roles: [reviewer]
       to: done
@@ -399,6 +407,7 @@ In `in-review`, the reviewer must mark every acceptance criterion as met or unme
 
 ```yaml
 in-review:
+  description: "The work is done and waits for a reviewer."
   # ...
   output:
     schema: schemas/review-pending.json
@@ -408,12 +417,14 @@ in-review:
   actions:
     # ...
     approved:
+      description: "The reviewer accepts the work and the story is done."
       uses: leave
       roles: [reviewer]
       to: done
       when:
         outcome: clean
     changes-requested:
+      description: "The reviewer finds problems and sends the story back to ready."
       uses: leave
       roles: [reviewer]
       to: ready

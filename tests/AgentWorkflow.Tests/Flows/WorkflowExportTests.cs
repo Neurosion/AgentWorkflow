@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Json.Schema;
 using AgentWorkflow.Application.Flows;
 using AgentWorkflow.Core.Contracts;
 using AgentWorkflow.Tests.Architecture;
@@ -215,5 +216,238 @@ public sealed class WorkflowExportTests
         text.ShouldNotContain("'");
         text.Any(c => c > 127).ShouldBeFalse();
         JsonDocument.Parse(text).RootElement.GetProperty("parts")[0].GetProperty("title").GetString().ShouldBe("Title <script>&'");
+    }
+
+    private static readonly string DescribedPath = Path.Combine(Fixtures, "described.workflow.yaml");
+    private static readonly string PlainEffectsPath = Path.Combine(Fixtures, "plain-effects.workflow.yaml");
+
+    private static readonly JsonSchema Contract =
+        JsonSchema.FromText(
+            File.ReadAllText(Path.Combine(Root, "schemas", "agentworkflow-workflow-export.schema.json")), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+
+    private static JsonElement Described() => JsonDocument.Parse(Export(DescribedPath)).RootElement;
+
+    private static bool Has(JsonElement element) => element.TryGetProperty("description", out _);
+
+    private static string? Text(JsonElement element) => element.TryGetProperty("description", out var text) ? text.GetString() : null;
+
+    private static IEnumerable<JsonElement> Moves(JsonElement doc, string type) =>
+        Named(doc.GetProperty("types"), type).GetProperty("states").EnumerateArray().SelectMany(s => s.GetProperty("moves").EnumerateArray());
+
+    private static IEnumerable<JsonElement> Moves(JsonElement doc) => doc.GetProperty("types").EnumerateArray().SelectMany(t => Moves(doc, t.GetProperty("name").GetString()!));
+
+    private static IEnumerable<JsonElement> Described(JsonElement doc) =>
+        doc.GetProperty("types").EnumerateArray().SelectMany(t => new[] { t }.Concat(t.GetProperty("states").EnumerateArray())).Concat(Moves(doc));
+
+    private static string? Of(CombinedDefinition def, string type, string? state = null, string? action = null) =>
+        def.Descriptions.GetValueOrDefault(new DescriptionKey(type, state, action));
+
+    private static bool Valid(string json) => Contract.Evaluate(JsonDocument.Parse(json).RootElement).IsValid;
+
+    // TC5 (b part)
+    [Fact]
+    public void Combined_moves_of_two_types_with_the_same_name_each_carry_their_own_text()
+    {
+        var dir = Directory.CreateTempSubdirectory("aw-export-combined").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "two.workflow.yaml");
+            File.WriteAllText(path, """
+                roles: [dev]
+                actions:
+                  go: {if: {lease-claimed-by: true}, do: [lease-release]}
+                types:
+                  card:
+                    initial: todo
+                    states:
+                      todo:
+                        actions:
+                          start: {description: Card start., uses: go, roles: dev, to: done}
+                      done: {}
+                  bug:
+                    initial: todo
+                    states:
+                      todo:
+                        actions:
+                          start: {description: Bug start., uses: go, roles: dev, to: done}
+                      done: {}
+                """);
+
+            var doc = JsonDocument.Parse(WorkflowExportJson.Serialize(WorkflowExport.Of(Load(path), "two"))).RootElement;
+
+            Text(Move(doc, "card", "todo", "start")).ShouldBe("Card start.");
+            Text(Move(doc, "bug", "todo", "start")).ShouldBe("Bug start.");
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // TC6
+    [Fact]
+    public void Exported_text_equals_the_loaded_text_byte_for_byte()
+    {
+        var def = Load(DescribedPath);
+        var doc = Described();
+
+        Text(Named(doc.GetProperty("types"), "task")).ShouldBe(Of(def, "task"));
+        Text(Named(Named(doc.GetProperty("types"), "task").GetProperty("states"), "doing")).ShouldBe("  A developer is working on it.  ");
+        Text(Named(Named(doc.GetProperty("types"), "task").GetProperty("states"), "doing")).ShouldBe(Of(def, "task", "doing"));
+        Text(Named(doc.GetProperty("types"), "story")).ShouldBe("A piece of user-facing work.");
+        Text(Move(doc, "story", "open", "cancelled")).ShouldBe("A person stops the story and its open tasks.");
+    }
+
+    // TC7
+    [Theory]
+    [InlineData("plain-effects.golden.json", "plain-effects.workflow.yaml")]
+    public void A_workflow_without_text_exports_without_a_description_key_and_byte_equal_to_its_golden(string golden, string workflow)
+    {
+        var path = Path.GetFullPath(Path.Combine(Fixtures, workflow));
+
+        Load(path).Descriptions.ShouldBeEmpty();
+        Export(path).ShouldBe(File.ReadAllText(Path.Combine(Fixtures, golden)).ReplaceLineEndings("\n"));
+        Export(path).ShouldBe(Export(path));
+        Export(path).ShouldNotContain("\"description\": \"The");
+        Described(JsonDocument.Parse(Export(path)).RootElement).Any(Has).ShouldBeFalse();
+    }
+
+    // TC8
+    [Fact]
+    public void A_workflow_with_effects_but_no_text_has_handlers_and_routes_and_no_description_key()
+    {
+        var doc = JsonDocument.Parse(Export(PlainEffectsPath)).RootElement;
+
+        Moves(doc).Count(m => m.GetProperty("trigger").GetString() == "effect").ShouldBeGreaterThan(0);
+        Moves(doc).Count(m => m.GetProperty("trigger").GetString() == "effect-fire").ShouldBeGreaterThan(0);
+        Described(doc).Any(Has).ShouldBeFalse();
+    }
+
+    // TC9
+    [Fact]
+    public void Simple_move_names_keep_their_format_in_the_export_model()
+    {
+        var def = Load(DescribedPath);
+
+        def.Actions.Where(a => a.Name.StartsWith("task:go", StringComparison.Ordinal)).Select(a => a.Name).ShouldBe(["task:go:backlog->doing"]);
+    }
+
+    // TC16
+    [Fact]
+    public void A_simple_move_carries_its_text() => Text(Move(Described(), "task", "backlog", "go")).ShouldBe("Moves on with no guard.");
+
+    // TC17
+    [Fact]
+    public void A_guarded_move_carries_its_text()
+    {
+        Text(Move(Described(), "task", "doing", "finish")).ShouldBe("The holder lets go of the task.");
+        Move(Described(), "task", "doing", "finish").GetProperty("guards").GetArrayLength().ShouldBeGreaterThan(0);
+    }
+
+    // TC18
+    [Fact]
+    public void Role_variants_of_one_entry_share_its_text()
+    {
+        var claims = Moves(Described(), "task").Where(m => m.GetProperty("trigger").GetString() == "claim").ToList();
+
+        claims.Select(m => string.Join(",", m.GetProperty("roles").EnumerateArray().Select(r => r.GetString()))).Order().ShouldBe(["dev", "senior"]);
+        claims.Select(Text).ShouldBe(["A developer takes the task.", "A developer takes the task."]);
+    }
+
+    // TC19
+    [Fact]
+    public void An_event_move_carries_its_text() =>
+        Moves(Described(), "task").Where(m => Text(m)?.StartsWith("The lease ran out", StringComparison.Ordinal) == true).Select(m => m.GetProperty("on").GetString())
+            .ShouldBe(["lease-expired"]);
+
+    // TC20
+    [Fact]
+    public void Every_event_of_a_multi_event_entry_shares_its_text()
+    {
+        var moves = Named(Named(Described().GetProperty("types"), "task").GetProperty("states"), "doing").GetProperty("moves").EnumerateArray()
+            .Where(m => Text(m) == "A child settled or the lease ran out.").ToList();
+
+        moves.Select(m => m.GetProperty("on").GetString()).ShouldBe(["child-settled", "lease-expired"]);
+    }
+
+    // TC21
+    [Fact]
+    public void An_effect_fire_route_carries_the_text_of_the_move_it_fires_and_none_when_that_has_none()
+    {
+        var routes = Moves(Described(), "task").Where(m => m.GetProperty("trigger").GetString() == "effect-fire").ToList();
+
+        routes.Count.ShouldBe(2);
+        routes.Select(Text).ShouldBe(["The story no longer needs this task.", "The story no longer needs this task."]);
+        Moves(JsonDocument.Parse(Export(PlainEffectsPath)).RootElement, "task")
+            .Where(m => m.GetProperty("trigger").GetString() == "effect-fire").All(m => !Has(m)).ShouldBeTrue();
+    }
+
+    // TC22
+    [Fact]
+    public void An_effect_handler_never_carries_text()
+    {
+        var doc = Described();
+        var handlers = Moves(doc).Where(m => m.TryGetProperty("on", out var on) && on.GetString() == "effect").ToList();
+
+        handlers.Count.ShouldBe(doc.GetProperty("types").EnumerateArray().Sum(t => t.GetProperty("states").GetArrayLength()));
+        handlers.Any(Has).ShouldBeFalse();
+    }
+
+    // TC23
+    [Fact]
+    public void Exports_with_and_without_text_keep_format_version_1_and_fit_the_contract_schema()
+    {
+        var doc = Described();
+
+        doc.GetProperty("formatVersion").GetInt32().ShouldBe(1);
+        Valid(Export(DescribedPath)).ShouldBeTrue();
+        Valid(Export(PlainEffectsPath)).ShouldBeTrue();
+    }
+
+    // TC24
+    [Fact]
+    public void Text_is_present_exactly_where_it_was_written()
+    {
+        var doc = Described();
+        var states = Named(doc.GetProperty("types"), "task").GetProperty("states").EnumerateArray().ToList();
+
+        Has(Named(Named(doc.GetProperty("types"), "task").GetProperty("states"), "done")).ShouldBeFalse();
+        Has(Move(doc, "task", "doing", "plain")).ShouldBeFalse();
+        states.Count(Has).ShouldBe(3);
+        Described(doc).Where(Has).All(e => Text(e)!.Trim().Length > 0).ShouldBeTrue();
+    }
+
+    // TC25
+    [Fact]
+    public void Description_is_the_last_key_of_each_object_that_has_it()
+    {
+        foreach (var e in Described(Described()).Where(Has))
+            e.EnumerateObject().Last().Name.ShouldBe("description");
+    }
+
+    // TC26
+    [Theory]
+    [InlineData("\"\"")]
+    [InlineData("\"   \"")]
+    public void The_contract_schema_refuses_a_blank_description(string blank)
+    {
+        var text = Export(DescribedPath);
+        var blanked = text.Replace("\"description\": \"A developer takes the task.\"", $"\"description\": {blank}");
+
+        blanked.ShouldNotBe(text);
+        Valid(text).ShouldBeTrue();
+        Valid(blanked).ShouldBeFalse();
+    }
+
+    // TC27
+    [Fact]
+    public void Quotes_backslashes_markup_controls_and_emoji_round_trip_through_the_export()
+    {
+        var text = Export(DescribedPath);
+        var task = Named(JsonDocument.Parse(text).RootElement.GetProperty("types"), "task");
+
+        Text(task).ShouldBe("One step of a story, with \"quotes\", a back\\slash, </script>, a tab\t, a newline\nand an emoji \U0001F600.");
+        text.ShouldNotContain("</script>");
+        text.Where(c => char.IsControl(c) && c != '\n').ShouldBeEmpty();
     }
 }

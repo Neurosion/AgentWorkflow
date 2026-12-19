@@ -14,7 +14,34 @@ public sealed class WorkflowExportSamplesTests
     private static readonly JsonSchema Contract =
         JsonSchema.FromText(File.ReadAllText(Path.Combine(SourceTree.Root, "schemas", "agentworkflow-workflow-export.schema.json")));
 
-    public static TheoryData<string> Workflows() => new(Directory.EnumerateFiles(Samples, "*.workflow.yaml").Select(Path.GetFileName).Order(StringComparer.Ordinal)!);
+    public static TheoryData<string> Workflows() => new(Files().Order(StringComparer.Ordinal));
+
+    private static IEnumerable<string> Files() =>
+        Directory.EnumerateFiles(Samples, "*.workflow.yaml", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(Samples, f).Replace('\\', '/'));
+
+    private static bool Has(JsonElement node, string key) => node.TryGetProperty(key, out var text) && !string.IsNullOrWhiteSpace(text.GetString());
+
+    private static IEnumerable<string> Undescribed(string file, JsonElement doc)
+    {
+        foreach (var type in doc.GetProperty("types").EnumerateArray())
+        {
+            var typeName = type.GetProperty("name").GetString();
+            if (!Has(type, "description")) yield return $"{file}: type {typeName}";
+            foreach (var state in type.GetProperty("states").EnumerateArray())
+            {
+                var stateName = state.GetProperty("name").GetString();
+                if (!Has(state, "description")) yield return $"{file}: state {typeName}.{stateName}";
+                foreach (var move in state.GetProperty("moves").EnumerateArray())
+                {
+                    var effectHandler = move.TryGetProperty("on", out var on) && on.GetString() == "effect";
+                    var trigger = move.GetProperty("trigger").GetString();
+                    if (effectHandler && move.TryGetProperty("description", out _)) yield return $"{file}: effect handler {typeName}.{stateName}/{trigger} has text";
+                    if (!effectHandler && !Has(move, "description")) yield return $"{file}: move {typeName}.{stateName}/{trigger}";
+                }
+            }
+        }
+    }
 
     private static bool Valid(string json)
     {
@@ -38,10 +65,40 @@ public sealed class WorkflowExportSamplesTests
         WorkflowExportTests.Export(path).ShouldBe(WorkflowExportTests.Export(path));
     }
 
+    // TC28
+    [Theory]
+    [MemberData(nameof(Workflows))]
+    public void Every_type_state_and_move_of_a_sample_is_described_except_effect_handlers(string workflow)
+    {
+        using var doc = JsonDocument.Parse(WorkflowExportTests.Export(Path.Combine(Samples, workflow)));
+
+        Undescribed(workflow, doc.RootElement).ShouldBeEmpty();
+    }
+
+    // TC29
     [Fact]
     public void The_sample_set_is_found_by_glob()
     {
-        Workflows().Count.ShouldBeGreaterThanOrEqualTo(8);
+        var files = Files().ToList();
+
+        files.Count.ShouldBeGreaterThanOrEqualTo(30);
+        files.ShouldContain("agentworkflow.dogfood.workflow.yaml");
+        files.ShouldContain("features/15-effects.workflow.yaml");
+    }
+
+    // TC29
+    [Fact]
+    public void Exporting_the_samples_writes_no_json_beside_them()
+    {
+        foreach (var file in Files())
+        {
+            var path = Path.Combine(Samples, file);
+            WorkflowExportTests.Export(path);
+
+            File.Exists(path + ".json").ShouldBeFalse(path);
+            File.Exists(Path.ChangeExtension(path, ".json")).ShouldBeFalse(path);
+            File.Exists(path.Replace(".yaml", ".json")).ShouldBeFalse(path);
+        }
     }
 
     // TC-C9

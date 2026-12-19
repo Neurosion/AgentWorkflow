@@ -62,6 +62,7 @@ operators: [human]                                       # human takes no work; 
 
 actions:
   leave:                                                 # only the holder moves on; the move frees the lease
+    description: "Only the holder can move the task on, and the move frees the lease."
     if:
       lease-claimed-by: true
     do: [lease-release]
@@ -79,6 +80,7 @@ parts:
 
 types:
   task:
+    description: "A piece of work that a dev does and a reviewer checks."
     root:
       id-prefix: DEMO-                                   # ids DEMO-1, DEMO-2, ...
     create:
@@ -88,47 +90,59 @@ types:
     initial: open
     states:
       open:
+        description: "The task waits for a dev to start it."
         actions:
           start:                                         # the dev claims it for 2 hours
+            description: "A dev takes the task and holds it for 2 hours."
             roles: dev
             to: in-progress
             lease: PT2H
       in-progress:
+        description: "A dev holds the task and is working on it."
         context:                                         # what the dev reads after claiming
           parts: [description]
         actions:
           ready-for-review:
+            description: "The dev hands the finished work to a reviewer."
             uses: leave
             roles: dev
             to: in-review
           release:
+            description: "The dev gives the task back without finishing it."
             uses: leave
             roles: dev
             to: open
           expire:                                        # abandoned? back to open
+            description: "The lease ran out, so the task goes back to open."
             roles: system
             on: lease-expired
             to: open
             do: [lease-release]
       in-review:
+        description: "The work is done and waits for a reviewer."
         context:                                         # what the reviewer reads after claiming
           parts: [description]
         actions:
           review:                                        # no `to`: the reviewer claims it in place
+            description: "A reviewer takes the task and holds it for 1 hour."
             roles: reviewer
             lease: PT1H
           approve:
+            description: "The reviewer accepts the work and the task is done."
             uses: leave
             roles: reviewer
             to: done
           changes-requested:
+            description: "The reviewer sends the task back to open for more work."
             uses: leave
             roles: reviewer
             to: open
           release:
+            description: "The reviewer gives the review up without deciding."
             uses: leave
             roles: reviewer
       done:                                              # no way out: finished; work items waiting on it may start
+        description: "The task is approved and finished."
         satisfies-dependencies: true
 ```
 
@@ -152,6 +166,7 @@ It prints `OK <file>`, or one line per problem with its place in the file. A `wa
 | `expire ... on: lease-expired` | When the dev's lease runs out, the task goes back to `open`. |
 | `release` | The holder gives the task up without finishing. The launcher fires it when an agent exits while holding a task, so the task is free to claim again. From `in-progress` the task goes back to `open`; from `in-review` it stays there. |
 | `leave` | Only the lease holder can make the move, and the move frees the lease. Actions reuse it with `uses: leave`. |
+| `description` | Optional text on a type, a state or an action that says what it is for. The engine ignores it; `aw export-workflow` writes it into the export. |
 | `context` | What the claim holder reads. |
 | `done` | The end. No action leaves it. |
 

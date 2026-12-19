@@ -9,34 +9,40 @@ id: Bounce cap
 roles: [dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   task:
     initial: backlog
+    description: "A unit of work that a reviewer can send back only a few times before a human decides."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
-          submitted: {uses: leave, roles: dev, to: in-review}
+          claim: {roles: dev, description: "A dev takes the task."}
+          submitted: {uses: leave, roles: dev, to: in-review, description: "The dev submits the task for review."}
       in-review:
+        description: "The task waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
-          approved: {uses: leave, roles: reviewer, to: done}
-          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}}
-          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}}
+          claim: {roles: reviewer, description: "A reviewer takes the task."}
+          approved: {uses: leave, roles: reviewer, to: done, description: "The reviewer accepts the task and it is done."}
+          changes-requested: {uses: leave, roles: reviewer, to: backlog, if: {iterations: {of: in-review, fewer-than: 3, reset-on: [needs-human]}}, description: "The reviewer sends the task back to the backlog while fewer than 3 rounds are used."}
+          escalated: {uses: leave, roles: reviewer, to: needs-human, if: {iterations: {of: in-review, at-least: 3, reset-on: [needs-human]}}, description: "The reviewer hands the task to a human once 3 rounds are used."}
       needs-human:
+        description: "The task waits for a human to decide."
         actions:
           # The human decides: ship it, or send it back for another round.
-          accepted: {roles: human, to: done}
-          reopened: {roles: human, to: backlog}
-      done: {satisfies-dependencies: true}
+          accepted: {roles: human, to: done, description: "A human accepts the task and it is done."}
+          reopened: {roles: human, to: backlog, description: "A human sends the task back to the backlog and the count starts again."}
+      done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

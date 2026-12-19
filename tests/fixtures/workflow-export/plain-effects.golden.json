@@ -1,0 +1,349 @@
+{
+  "format": "agentworkflow.workflow-export",
+  "formatVersion": 1,
+  "workflow": {
+    "id": "Plain effects (Fixture)"
+  },
+  "roles": [
+    "dev",
+    "human"
+  ],
+  "parts": [],
+  "types": [
+    {
+      "name": "story",
+      "initial": "open",
+      "fileScope": false,
+      "states": [
+        {
+          "name": "open",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "cancelled",
+              "to": "cancelled",
+              "roles": [
+                "human"
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "cancelled"
+                  }
+                },
+                {
+                  "name": "emit-effect",
+                  "inputs": {
+                    "target": "children",
+                    "types": [
+                      "task"
+                    ],
+                    "states": [
+                      "backlog",
+                      "doing"
+                    ],
+                    "fire": "obsoleted"
+                  }
+                }
+              ]
+            },
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "cancelled",
+          "terminal": true,
+          "moves": [
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "task",
+      "initial": "backlog",
+      "fileScope": false,
+      "states": [
+        {
+          "name": "backlog",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "obsoleted",
+              "to": "obsolete",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "obsolete"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            },
+            {
+              "trigger": "effect-fire",
+              "on": "effect-fire",
+              "to": "obsolete",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "obsolete"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                },
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            },
+            {
+              "trigger": "claim",
+              "to": "doing",
+              "roles": [
+                "dev"
+              ],
+              "claim": {
+                "lease": "7200s",
+                "reads": [
+                  {
+                    "role": "dev"
+                  }
+                ]
+              },
+              "guards": [
+                {
+                  "name": "lease-free",
+                  "inputs": {
+                    "actor": "$actor"
+                  }
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "doing"
+                  }
+                },
+                {
+                  "name": "lease-take",
+                  "inputs": {
+                    "claimed-by": "$actor",
+                    "duration": "7200s"
+                  }
+                }
+              ]
+            },
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "doing",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "obsoleted",
+              "to": "obsolete",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "obsolete"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            },
+            {
+              "trigger": "effect-fire",
+              "on": "effect-fire",
+              "to": "obsolete",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "obsolete"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                },
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            },
+            {
+              "trigger": "finish",
+              "to": "done",
+              "roles": [
+                "dev"
+              ],
+              "guards": [
+                {
+                  "name": "lease-claimed-by",
+                  "inputs": {
+                    "actor": "$actor"
+                  }
+                }
+              ],
+              "do": [
+                {
+                  "name": "transition",
+                  "inputs": {
+                    "to": "done"
+                  }
+                },
+                {
+                  "name": "lease-release"
+                }
+              ]
+            },
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "done",
+          "terminal": true,
+          "moves": [
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "obsolete",
+          "terminal": true,
+          "moves": [
+            {
+              "trigger": "effect",
+              "on": "effect",
+              "roles": [
+                "system"
+              ],
+              "do": [
+                {
+                  "name": "apply-effect",
+                  "inputs": {
+                    "set": "$set",
+                    "record": "$record",
+                    "ref": "$ref"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

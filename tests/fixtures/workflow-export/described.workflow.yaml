@@ -1,0 +1,45 @@
+id: Described (Fixture)
+roles: [dev, senior, human]
+
+actions:
+  leave:
+    description: The holder lets go of the task.
+    if: {lease-claimed-by: true}
+    do: [lease-release]
+
+types:
+  story:
+    description: A piece of user-facing work.
+    initial: open
+    states:
+      open:
+        description: Work is under way.
+        actions:
+          cancelled:
+            description: A person stops the story and its open tasks.
+            roles: human
+            to: cancelled
+            effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]
+      cancelled: {description: The story was stopped.}
+  task:
+    description: "One step of a story, with \"quotes\", a back\\slash, </script>, a tab\t, a newline\nand an emoji \U0001F600."
+    initial: backlog
+    shared:
+      - in: non-terminal
+        actions:
+          obsoleted: {description: The story no longer needs this task., roles: system, to: obsolete, do: [lease-release]}
+    states:
+      backlog:
+        description: Waiting for a developer.
+        actions:
+          claim: {description: A developer takes the task., roles: [dev, senior], to: doing, lease: PT2H, as: {senior: {lease: PT4H}}}
+          go: {description: Moves on with no guard., roles: dev, to: doing}
+      doing:
+        description: "  A developer is working on it.  "
+        actions:
+          timed-out: {description: "The lease ran out, so the task is free again.", roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+          settled: {description: A child settled or the lease ran out., roles: system, on: [child-settled, lease-expired], do: []}
+          finish: {uses: leave, roles: [dev, senior], to: done}
+          plain: {if: {lease-claimed-by: true}, do: [lease-release], roles: dev, to: done}
+      done: {}
+      obsolete: {description: No longer needed.}

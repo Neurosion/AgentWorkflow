@@ -6,9 +6,9 @@ id: Effects
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 parts:
   links: {type: object, additionalProperties: {type: array, items: {type: string}}}
@@ -16,10 +16,12 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work whose moves change its tasks."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story."}
           started:
             uses: leave
             roles: dev
@@ -30,7 +32,9 @@ types:
                 types: [task]
                 states: backlog
                 set: {priority: {if: [{"==": [{var: target.priority}, null]}, 2, {var: target.priority}]}}
+            description: "The dev starts the story and gives its backlog tasks a default priority."
       in-progress:
+        description: "The story is being worked."
         actions:
           # `ids: stale` lets the submit carry `stale: [child ids]` (each must be a child of this story); `named` limits the effect to those children.
           pruned:
@@ -38,23 +42,27 @@ types:
             to: backlog
             output: {schema: schemas/story-pruned.json, ids: stale}
             effects: [{target: children, types: [task], states: {class: non-terminal}, named: stale, fire: obsoleted}]
+            description: "The dev returns the story to the backlog and ends the tasks it names as stale."
           cancelled:
             roles: human
             to: cancelled
             # `fire` needs a `system` action with that trigger out of each selected state (see `task`).
             effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]
-      cancelled: {}
+            description: "A human cancels the story and ends every open task."
+      cancelled: {description: "The story was cancelled."}
   task:
     initial: backlog
+    description: "One step of a story."
     # Added to every non-terminal state. It ends a claim a dev still holds, so it releases the lease itself.
     shared:
       - in: non-terminal
         actions:
-          obsoleted: {roles: system, to: obsolete, do: [lease-release]}
+          obsoleted: {roles: system, to: obsolete, do: [lease-release], description: "The story no longer needs this task, so it is ended and the lease released."}
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the task."}
           finish:
             uses: leave
             roles: dev
@@ -64,15 +72,18 @@ types:
               - {target: related, relation: required-by, record: {kind: dev-note, outcome: upstream-done, note: the blocker finished}}
               # Raise priority on sibling tasks that were waiting.
               - {target: siblings, types: [task], states: backlog, set: {priority: 1}}
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+            description: "The dev finishes the task, leaves a note on what it blocked and sets sibling priorities."
+      done: {satisfies-dependencies: true, description: "The task is finished."}
+      obsolete: {description: "The task was ended."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}
 
 # Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
 links:

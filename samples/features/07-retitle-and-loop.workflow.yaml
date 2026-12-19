@@ -10,12 +10,13 @@ id: Retitle and loop
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
   report-issue:
     roles: everyone
     output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
+    description: "Anyone flags a problem and leaves the item as it is."
 
 label: title
 parts:
@@ -29,28 +30,33 @@ parts:
 types:
   ticket:
     initial: working
+    description: "A unit of work that a dev can rename, repeat or amend before finishing."
     shared:
       - {in: non-terminal, actions: {report-issue: }}
     states:
       working:
+        description: "The ticket is open for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the ticket."}
           # Retitle only; stays in working and keeps the lease.
-          rename: {roles: dev, to: working, output: {schema: schemas/ticket-rename.json}}
+          rename: {roles: dev, to: working, output: {schema: schemas/ticket-rename.json}, description: "The dev gives the ticket a new title."}
           # Loop with no output: nothing changes but the history.
-          again: {roles: dev, to: working}
+          again: {roles: dev, to: working, description: "The dev goes round the same state again."}
           # One submit: validate against the schema, retitle, and write the sections.
           amend:
             roles: dev
             to: working
             output:
               schema: schemas/ticket-amend.json
-          finish: {uses: leave, roles: dev, to: done}
-      done: {satisfies-dependencies: true}
+            description: "The dev changes the ticket's summary and details."
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the ticket."}
+      done: {satisfies-dependencies: true, description: "The ticket is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

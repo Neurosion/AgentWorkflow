@@ -1,0 +1,32 @@
+id: Plain effects (Fixture)
+roles: [dev, human]
+
+actions:
+  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  story:
+    initial: open
+    states:
+      open:
+        actions:
+          cancelled:
+            roles: human
+            to: cancelled
+            effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]
+      cancelled: {}
+  task:
+    initial: backlog
+    shared:
+      - in: non-terminal
+        actions:
+          obsoleted: {roles: system, to: obsolete, do: [lease-release]}
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, to: doing, lease: PT2H}
+      doing:
+        actions:
+          finish: {uses: leave, roles: dev, to: done}
+      done: {}
+      obsolete: {}

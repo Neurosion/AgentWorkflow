@@ -11,9 +11,9 @@ roles: [architect, dev, human]
 cascade: {max-steps: 50}
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 label: title
 parts:
@@ -25,29 +25,36 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that an architect splits into tasks."
     states:
       backlog:
+        description: "The story waits for an architect to plan it."
         actions:
-          claim: {roles: architect}
+          claim: {roles: architect, description: "An architect takes the story."}
           planned:
             uses: leave
             roles: architect
             to: planned
             # The architect files the tasks while submitting.
             output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}
+            description: "The architect files the tasks and the story is planned."
       planned:
+        description: "The story has tasks and waits to start."
         actions:
           # Gated: needs at least one task, all still in backlog.
           started:
             roles: architect
             to: in-progress
             if: {children: {type: task, all-in: backlog, min: 1}}
+            description: "The architect starts the story once its tasks are in the backlog."
           # Gated: at least one task has reached a terminal state.
           cancelled:
             roles: architect
             to: cancelled
             if: {children: {type: task, any-in: {class: terminal}}}
+            description: "The architect cancels the story after a task has ended."
       in-progress:
+        description: "The tasks of the story are being worked."
         actions:
           # The system moves the story on, as soon as every task satisfies dependencies and no flag is open.
           tasks-complete:
@@ -57,30 +64,35 @@ types:
             if:
               - {children: {type: task, all-in: {class: satisfies-dependencies}, min: 1}}
               - {children: {type: flag, none-in: open}}
-      done: {satisfies-dependencies: true}
-      cancelled: {}
+            description: "Every task is done and no flag is open, so the story is done."
+      done: {satisfies-dependencies: true, description: "All tasks of the story are finished."}
+      cancelled: {description: "The story was cancelled."}
     # A display label; the stored state is unchanged. The first rule that holds wins.
     derived:
       - {name: blocked, when: [{children: flag, any-in: open}]}
       - {name: in-development, state: in-progress, when: [{children: task, any-in: backlog}]}
   task:
     initial: backlog
+    description: "One step of a story."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
           # A task is claimable only while its story is in progress.
-          claim: {roles: dev, if: {parent-in: in-progress}}
-          finish: {uses: leave, roles: dev, to: done}
+          claim: {roles: dev, if: {parent-in: in-progress}, description: "A dev takes the task once its story is in progress."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the task."}
       # satisfies-dependencies: a `depends-on` edge to this task counts as met.
       # satisfies-siblings: sibling tasks that depend on it can start.
-      done: {satisfies-dependencies: true, satisfies-siblings: true}
+      done: {satisfies-dependencies: true, satisfies-siblings: true, description: "The task is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}
 
 # Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
 links:

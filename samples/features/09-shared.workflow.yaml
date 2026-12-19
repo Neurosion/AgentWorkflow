@@ -7,12 +7,13 @@ id: Shared rules
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
-  obsoleted: {roles: human, to: obsolete}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
+  obsoleted: {roles: human, to: obsolete, description: "A human ends the item so it is no longer worked."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work where one rule gives up the lease on every move."
     shared:
       # Every dev action that leaves a state checks the lease and releases it. No action repeats these two lines.
       - {for: leaving, roles: [dev], except: [claim], if: {lease-claimed-by: true}, do: [lease-release]}
@@ -20,14 +21,17 @@ types:
       - {in: non-terminal, actions: {obsoleted: }}
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev, to: building}
+          claim: {roles: dev, to: building, description: "A dev takes the story and starts building."}
       building:
+        description: "A dev is building the story."
         actions:
-          built: {roles: dev, to: verifying}
-          release: {roles: dev, to: backlog}
+          built: {roles: dev, to: verifying, description: "The dev finishes building and the story moves to verifying."}
+          release: {roles: dev, to: backlog, description: "The dev gives up the story and it goes back to the backlog."}
       verifying:
+        description: "The built story waits for checks."
         actions:
-          verified: {roles: dev, to: done}
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+          verified: {roles: dev, to: done, description: "The dev confirms the story works and it is done."}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
+      obsolete: {description: "The story was ended."}

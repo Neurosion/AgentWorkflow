@@ -155,6 +155,8 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
             var maxSteps = CascadeSteps(Opt(top, "cascade"));
             var pathSets = PathSets(Opt(top, "path-sets"));
             var templates = Opt(top, "actions") is { } t ? AsMap(t, "actions").Items : new Dictionary<string, YNode>();
+            foreach (var (templateName, template) in templates)
+                if (template is YMap templateMap) OptText(templateMap, "description", Join("actions", templateName));
             var roleSets = Opt(top, "role-sets");
             var result = new Dictionary<string, LoadedDefinition>(StringComparer.Ordinal);
             var types = AsMap(Req(top, "types", ""), "types");
@@ -191,7 +193,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
                 CheckWrites(compiled, world);
                 result[name] = compiled
                     with
-                { Id = id, Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
+                { Id = id, Descriptions = DescriptionsOf(name, shape), Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
             }
             return new Outcome<IReadOnlyDictionary<string, LoadedDefinition>>.Ok(result);
         }
@@ -203,6 +205,15 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         {
             _scope = previous;
         }
+    }
+
+    private static Dictionary<DescriptionKey, string> DescriptionsOf(string type, Shape shape)
+    {
+        var result = new Dictionary<DescriptionKey, string>();
+        if (shape.TypeText is { } typeText) result[new DescriptionKey(type)] = typeText;
+        foreach (var (state, text) in shape.StateTexts) result[new DescriptionKey(type, state)] = text;
+        foreach (var ((state, action), text) in shape.MoveTexts) result[new DescriptionKey(type, state, action)] = text;
+        return result;
     }
 
     // A root list of roles (sets expanded); null when the key is absent.
@@ -227,11 +238,12 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         var derived = types.Where(t => t.Value.Derived is { Count: > 0 }).ToDictionary(t => t.Key, t => t.Value.Derived!, StringComparer.Ordinal);
         var constraints = new ConstraintSet(types.Where(t => t.Value.Constraints is { Count: > 0 }).ToDictionary(t => t.Key, t => t.Value.Constraints!, StringComparer.Ordinal), OutputSchema.Failures);
         var first = types.Values.First();
+        var descriptions = types.SelectMany(t => t.Value.Descriptions).ToDictionary(d => d.Key.Action is null ? d.Key : d.Key with { Action = $"{d.Key.Type}:{d.Key.Action}" }, d => d.Value);
         var reads = new DefinitionReads(
             types.ToDictionary(t => t.Key, t => t.Value.Reads!.Stages[t.Key], StringComparer.Ordinal), first.Reads!.Links, first.Reads.Fields,
             first.Reads.Access, types.Where(t => t.Value.Reads!.FileScopePart(t.Key) is not null).ToDictionary(t => t.Key, t => t.Value.Reads!.FileScopePart(t.Key)!, StringComparer.Ordinal),
             first.Reads.Displays, first.Reads.Label);
-        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations, Id = first.Id };
+        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations, Id = first.Id, Descriptions = descriptions };
         // A rule added in a newer package: the first break fails the load with the rule's id, version and fix.
         var broken = options.Rules.SelectMany(r => r.Check(combined).Take(1).Select(b => DefinitionRules.Violation(r.Rule, b.Path, b.Detail))).FirstOrDefault();
         Outcome<CombinedDefinition> result = broken is null ? new Outcome<CombinedDefinition>.Ok(combined) : Outcome<CombinedDefinition>.Fail(broken);
@@ -242,6 +254,10 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
     private sealed record Shape(string Initial, List<string> Names, List<string> Terminal, List<(string State, string Trigger, string Path, YMap Body)> Resolved)
     {
         public List<(string Name, string Path)> MissingExcepts { get; init; } = [];
+        // `description:` texts: the type's, each state's, and each lowered move's by (state, action name); the last is filled by Lower.
+        public string? TypeText { get; init; }
+        public Dictionary<string, string> StateTexts { get; } = [];
+        public Dictionary<(string State, string Action), string> MoveTexts { get; } = [];
         // `create:` and `root:` (set when the type can be created), and the states flagged `satisfies-dependencies` / `satisfies-siblings`.
         public RootIdRule? RootId { get; init; }
         // `id-format`: the id template of children of this type filed under a parent (see IdFormat); null = <parent>.<key> or <parent>.<n>.
@@ -499,11 +515,13 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         var satisfiesSiblings = new List<string>();
         var stages = new Dictionary<string, StageContext>(StringComparer.Ordinal);
         var contextNames = new List<(string Path, string Part)>();
+        var stateTexts = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var state in names)
         {
             var sm = StateMap(states[state], Join(statesPath, state));
             var sp = Join(statesPath, state);
             stages[state] = StageOf(sm, sp, contextNames);
+            if (OptText(sm, "description", sp) is { } stateText) stateTexts[state] = stateText;
             if (Opt(sm, "satisfies-dependencies") is { } sd && Bool(sd, Join(sp, "satisfies-dependencies"))) satisfiesDeps.Add(state);
             if (Opt(sm, "satisfies-siblings") is { } ss && Bool(ss, Join(sp, "satisfies-siblings"))) satisfiesSiblings.Add(state);
             if (Opt(sm, "as") is { } asNode) CheckStateAs(asNode, Join(sp, "as"));
@@ -534,7 +552,9 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         if (sharedEntries.Count > 0)
             resolved = ApplyShared(sharedEntries, sets, resolved, roleMap, missingExcepts);
         var rootId = AddCreate(type, path, initial, names, resolved);
-        return new Shape(initial, names, terminal, resolved) { RootId = rootId, IdFormat = ParseIdFormat(type, path), SatisfiesDependencies = satisfiesDeps, SatisfiesSiblings = satisfiesSiblings, DerivedNode = Opt(type, "derived"), FileScopeNode = Opt(type, "file-scope"), MissingExcepts = missingExcepts, HoldsNode = Opt(type, "holds"), HoldsPath = Join(path, "holds"), PartsNode = Opt(type, "parts"), PartsPath = Join(path, "parts"), Stages = stages, ContextNames = contextNames };
+        var shape = new Shape(initial, names, terminal, resolved) { RootId = rootId, IdFormat = ParseIdFormat(type, path), SatisfiesDependencies = satisfiesDeps, SatisfiesSiblings = satisfiesSiblings, DerivedNode = Opt(type, "derived"), FileScopeNode = Opt(type, "file-scope"), MissingExcepts = missingExcepts, TypeText = OptText(type, "description", path), HoldsNode = Opt(type, "holds"), HoldsPath = Join(path, "holds"), PartsNode = Opt(type, "parts"), PartsPath = Join(path, "parts"), Stages = stages, ContextNames = contextNames };
+        foreach (var (state, text) in stateTexts) shape.StateTexts[state] = text;
+        return shape;
     }
 
     // State `as: {<role>: {context: {...}}}`: a per-role view of the state. Checked here; its context is read by StageOf.
@@ -806,7 +826,16 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         var actions = new List<YNode>();
         foreach (var (state, trigger, actionPath, body) in resolved)
         {
+            var movesBefore = moves.Count;
+            var actionsBefore = actions.Count;
             Lower(typeName, state, trigger, body, actionPath, new Rules(usesReturnTo, returnCapable), defaultLease, initials, world, moves, actions);
+            if (OptText(body, "description", actionPath) is { } text)
+            {
+                foreach (var move in moves.Skip(movesBefore))
+                    shape.MoveTexts[(state, StateMachineLowering.NameOf(TextOf(move, "trigger"), TextOf(move, "from"), TextOf(move, "to")))] = text;
+                foreach (var action in actions.Skip(actionsBefore))
+                    shape.MoveTexts[(state, TextOf(action, "name"))] = text;
+            }
         }
         if (handlesEffects)
             foreach (var state in names)
@@ -831,6 +860,8 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         if (sets.Count > 0) top["role-sets"] = new YMap(sets);
         return new YMap(top);
     }
+
+    private static string TextOf(YNode node, string key) => ((YScalar)((YMap)node).Items[key]).Text;
 
     private static YMap ApplyEffect() => Call("apply-effect",
         ("set", Scalar("$set")), ("record", Scalar("$record")), ("ref", Scalar("$ref")));

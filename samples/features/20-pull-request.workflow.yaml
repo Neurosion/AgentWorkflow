@@ -10,17 +10,19 @@ id: Pull request
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   task:
     initial: backlog
+    description: "A unit of work that is reviewed as a pull request."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree], description: "A dev takes the task and a worktree is opened for it."}
           submitted:
             uses: leave
             roles: dev
@@ -32,16 +34,20 @@ types:
               - run-tests
               - push-branch
               - {command: open-pr, with: {head: "{branch}", title: "{output.title}"}}
+            description: "The dev submits the task: checks run, the branch is pushed and a pull request is opened."
       in-review:
+        description: "The pull request waits for a human."
         actions:
           # The human merges the PR on GitHub, then approves here.
-          approved: {roles: human, to: done, after: [remove-worktree]}
-          changes-requested: {roles: human, to: backlog}
-      done: {satisfies-dependencies: true}
+          approved: {roles: human, to: done, after: [remove-worktree], description: "A human approves the pull request and the task is done."}
+          changes-requested: {roles: human, to: backlog, description: "A human asks for changes and the task goes back to the backlog."}
+      done: {satisfies-dependencies: true, description: "The pull request was approved."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

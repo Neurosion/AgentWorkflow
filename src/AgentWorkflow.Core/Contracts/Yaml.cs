@@ -30,6 +30,9 @@ public sealed record LoadedDefinition(
 
     // The root `id:` (the workflow's display name); null when the file has none.
     public string? Id { get; init; }
+
+    // Text for people from `description:`; the engine never reads it. Keyed by DescriptionKey.
+    public IReadOnlyDictionary<DescriptionKey, string> Descriptions { get; init; } = new Dictionary<DescriptionKey, string>();
 }
 
 // What the read tools need from a document beyond the actions. Stages: type -> state -> its `context:` projection (every state of the
@@ -84,6 +87,10 @@ public sealed record RoleAccess(IReadOnlyList<string> Declared, IReadOnlyList<st
 // Root item ids of a type that has `create:`: "<Prefix><n>", n zero-padded to Width.
 public sealed record RootIdRule(string Prefix, int Width);
 
+// Where a `description:` was written. Type text: State and Action null. State text: Action null. Move text: State = the action's From,
+// Action = ActionDefinition.Name as held by the containing definition (LoadedDefinition: per-type name; CombinedDefinition: "{type}:{name}").
+public sealed record DescriptionKey(string Type, string? State = null, string? Action = null);
+
 // Several types in one engine: actions are typed (ActionDefinition.Type); Initials maps type -> initial state.
 // Terminal maps type -> its terminal states (those with no outgoing transition of their own).
 public sealed record CombinedDefinition(
@@ -104,6 +111,9 @@ public sealed record CombinedDefinition(
 
     // The root `id:` (the workflow's display name); null when the file has none.
     public string? Id { get; init; }
+
+    // Text for people from `description:`; the engine never reads it. Keyed by DescriptionKey.
+    public IReadOnlyDictionary<DescriptionKey, string> Descriptions { get; init; } = new Dictionary<DescriptionKey, string>();
 
     public EngineOptions ToEngineOptions(IClock? logClock = null) => new(MaxSteps: CascadeMaxSteps, LogClock: logClock, Constraints: Constraints, Parts: Parts);
 }

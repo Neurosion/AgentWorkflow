@@ -6,9 +6,11 @@ roles: [analyst, dev, reviewer]
 
 actions:
   claim:
+    description: "A person takes the story and holds it for 2 hours."
     lease: PT2H
   # Only the lease holder makes the move; the move frees the lease.
   leave:
+    description: "Only the holder can move the story on, and the move frees the lease."
     if:
       lease-claimed-by: true
     do: [lease-release]
@@ -51,6 +53,7 @@ parts:
 
 types:
   story:
+    description: "A feature that an analyst defines, a dev builds and a reviewer checks."
     root:
       id-prefix: STORY-
     create:
@@ -60,10 +63,13 @@ types:
     initial: backlog
     states:
       backlog:
+        description: "The story waits for an analyst to define it."
         actions:
           claim:
+            description: "An analyst takes the story to define it."
             roles: [analyst]
           defined:
+            description: "The analyst adds the description and criteria, and the story is ready."
             uses: leave
             roles: [analyst]
             to: ready
@@ -71,23 +77,28 @@ types:
               schema: schemas/readme.story-defined.json
 
       ready:
+        description: "The story is defined and waits for a dev."
         context:
           parts: [description, criteria]
         actions:
           claim:
+            description: "A dev takes the story to build it."
             roles: [dev]
           submitted:
+            description: "The dev hands the finished work to review once lint, build and tests pass."
             uses: leave
             roles: [dev]
             to: in-review
             before: [lint, build, run-tests]
           expire:
+            description: "The lease ran out, so the story goes back to ready."
             roles: [system]
             on: lease-expired
             to: ready
             do: [lease-release]
 
       in-review:
+        description: "The work is done and waits for a reviewer."
         context:
           parts: [description, criteria]
         output:
@@ -98,14 +109,17 @@ types:
             findings: activity-records
         actions:
           claim:
+            description: "A reviewer takes the story to review it."
             roles: [reviewer]
           approved:
+            description: "The reviewer accepts the work and the story is done."
             uses: leave
             roles: [reviewer]
             to: done
             when:
               outcome: clean
           changes-requested:
+            description: "The reviewer finds problems and sends the story back to ready."
             uses: leave
             roles: [reviewer]
             to: ready
@@ -113,4 +127,5 @@ types:
               outcome: findings
 
       done:
+        description: "The reviewer approved the story."
         satisfies-dependencies: true

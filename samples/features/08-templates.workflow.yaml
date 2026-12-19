@@ -5,32 +5,37 @@ id: Templates
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
-  obsoleted: {roles: human, to: obsolete}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
+  obsoleted: {roles: human, to: obsolete, description: "A human ends the item so it is no longer worked."}
   # `finish` is a template with a target and the lease steps; states pick it up by name.
   finish:
     roles: dev
     to: done
     if: {lease-claimed-by: true}
     do: [lease-release]
+    description: "The holder finishes the item and gives up the lease."
 
 types:
   story:
     initial: open
+    description: "A unit of work that shows how action templates are reused."
     states:
       open:
+        description: "The story is open for a dev."
         actions:
-          claim: {roles: dev}          # same name as the template: inherits `lease: true`, adds roles
+          claim: {roles: dev, description: "A dev takes the story."} # same name as the template: inherits `lease: true`, adds roles
           finish:                      # same name: inherits roles and `to`
-          dropped: {uses: obsoleted}   # another name for the `obsoleted` template
+          dropped: {uses: obsoleted, description: "A human ends the story."} # another name for the `obsoleted` template
           # Any key you set replaces the template's value whole; the dev holds the lease here, so it gets the lease steps.
-          abandoned: {uses: obsoleted, roles: dev, if: {lease-claimed-by: true}, do: [lease-release]}
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+          abandoned: {uses: obsoleted, roles: dev, if: {lease-claimed-by: true}, do: [lease-release], description: "A dev gives up the story and ends it."}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
+      obsolete: {description: "The story was ended."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

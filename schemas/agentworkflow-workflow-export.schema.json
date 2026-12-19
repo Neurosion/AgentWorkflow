@@ -72,7 +72,8 @@
                         }
                     }
                 },
-                "states": { "type": "array", "items": { "$ref": "#/$defs/state" } }
+                "states": { "type": "array", "items": { "$ref": "#/$defs/state" } },
+                "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none." }
             }
         },
         "state": {
@@ -81,7 +82,8 @@
             "properties": {
                 "name": { "type": "string", "minLength": 1 },
                 "terminal": { "type": "boolean" },
-                "moves": { "type": "array", "items": { "$ref": "#/$defs/move" } }
+                "moves": { "type": "array", "items": { "$ref": "#/$defs/move" } },
+                "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none." }
             }
         },
         "move": {
@@ -115,7 +117,8 @@
                 "before": { "$ref": "#/$defs/calls" },
                 "do": { "$ref": "#/$defs/calls" },
                 "after": { "$ref": "#/$defs/calls" },
-                "output": { "$ref": "#/$defs/output" }
+                "output": { "$ref": "#/$defs/output" },
+                "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none. Never on the engine-made `effect` handler move." }
             }
         },
         "calls": {

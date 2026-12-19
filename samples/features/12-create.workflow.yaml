@@ -9,9 +9,9 @@ id: Create
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 label: title
 parts:
@@ -37,17 +37,21 @@ types:
       output:
         schema: schemas/idea-create.json   # `summary` becomes a section; `criteria`, an array of strings, is stored as AC1, AC2, ...
     initial: open
+    description: "A rough idea that anyone can file and a dev later finishes."
     states:
       open:
+        description: "The idea is open for a dev."
         context: {parts: [summary, criteria]}   # `criteria` lists the item's criteria as `AC1: text` lines
         actions:
-          claim: {roles: dev}
-          finish: {uses: leave, roles: dev, to: done}
-      done: {satisfies-dependencies: true}
+          claim: {roles: dev, description: "A dev takes the idea."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the idea."}
+      done: {satisfies-dependencies: true, description: "The idea is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

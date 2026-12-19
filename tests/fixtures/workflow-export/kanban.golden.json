@@ -136,9 +136,11 @@
                     "duration": "7200s"
                   }
                 }
-              ]
+              ],
+              "description": "An agent or human takes the card and holds it for 2 hours."
             }
-          ]
+          ],
+          "description": "The card waits for someone to take it."
         },
         {
           "name": "doing",
@@ -169,7 +171,8 @@
                 {
                   "name": "lease-release"
                 }
-              ]
+              ],
+              "description": "The holder marks the card finished."
             },
             {
               "trigger": "return",
@@ -196,7 +199,8 @@
                 {
                   "name": "lease-release"
                 }
-              ]
+              ],
+              "description": "The holder puts the card back on the board."
             },
             {
               "trigger": "lease-expired",
@@ -220,16 +224,20 @@
                 {
                   "name": "lease-release"
                 }
-              ]
+              ],
+              "description": "The lease ran out, so the card goes back to the board."
             }
-          ]
+          ],
+          "description": "Someone holds the card and is working on it."
         },
         {
           "name": "done",
           "terminal": true,
-          "moves": []
+          "moves": [],
+          "description": "The card is finished."
         }
-      ]
+      ],
+      "description": "A unit of work on the board."
     }
   ]
 }

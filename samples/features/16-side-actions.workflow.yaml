@@ -7,12 +7,13 @@ id: Side actions
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
   report-issue:
     roles: everyone
     output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}   # no `to`: the state stays; this action writes only children
+    description: "Anyone flags a problem and leaves the item as it is."
 
 label: title
 parts:
@@ -24,22 +25,27 @@ parts:
 types:
   story:
     initial: open
+    description: "A unit of work that anyone can attach a problem to."
     shared:
       - {in: non-terminal, actions: {report-issue: }}
     states:
       open:
+        description: "The story is open for a dev."
         actions:
-          claim: {roles: dev}
-          finish: {uses: leave, roles: dev, to: done}
+          claim: {roles: dev, description: "A dev takes the story."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the story."}
           add-flag:
             roles: human
             # Dependencies the new children declare must be children of this item (same-parent) and not dead (satisfiable).
             output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}, link-targets: {same-parent: true, satisfiable: true}}
-      done: {satisfies-dependencies: true}
+            description: "A human flags a problem under the story and leaves the story as it is."
+      done: {satisfies-dependencies: true, description: "The story is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

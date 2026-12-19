@@ -11,6 +11,7 @@ public static class WorkflowExport
     public const int Version = 1;
 
     private const string System = "system";
+    private const string EffectHandler = "effect";
     private const string FileChildren = "file-children";
 
     // fallbackId names the workflow when the file has no `id:`.
@@ -38,7 +39,7 @@ public static class WorkflowExport
         var refinements = parts.Parts.Values
             .Select(p => (Part: p.Name, Schema: parts.Refinement(type, p.Name))).Where(r => r.Schema is { Count: > 0 })
             .Select(r => new ExportRefinement(r.Part, r.Schema!)).ToList();
-        var states = reads.Stages[type].Keys.Select(s => new ExportState(s, terminal.Contains(s), Moves(definition, reads, type, s))).ToList();
+        var states = reads.Stages[type].Keys.Select(s => new ExportState(s, terminal.Contains(s), Moves(definition, reads, type, s), Described(definition, new(type, s)))).ToList();
         var result = new ExportType(
             type,
             definition.RootIds?.GetValueOrDefault(type)?.Prefix,
@@ -46,14 +47,17 @@ public static class WorkflowExport
             reads.FileScopeTypes.Contains(type),
             create is null ? null : new ExportCreate(create.Roles, OutputOf(create.Requires, [])),
             refinements.Count == 0 ? null : refinements,
-            states);
+            states,
+            Described(definition, new(type)));
         return result;
     }
 
-    private static IReadOnlyList<ExportMove> Moves(CombinedDefinition definition, DefinitionReads reads, string type, string state) =>
-        [.. definition.Actions.Where(a => (a.Type is null || a.Type == type) && a.From == state).Select(a => MoveOf(reads, type, a))];
+    private static string? Described(CombinedDefinition definition, DescriptionKey key) => definition.Descriptions.GetValueOrDefault(key);
 
-    private static ExportMove MoveOf(DefinitionReads reads, string type, ActionDefinition action) =>
+    private static IReadOnlyList<ExportMove> Moves(CombinedDefinition definition, DefinitionReads reads, string type, string state) =>
+        [.. definition.Actions.Where(a => (a.Type is null || a.Type == type) && a.From == state).Select(a => MoveOf(definition, reads, type, a))];
+
+    private static ExportMove MoveOf(CombinedDefinition definition, DefinitionReads reads, string type, ActionDefinition action) =>
         new(
             ActionFacts.Trigger(action),
             action.On.Data?.ContainsKey("trigger") == true ? null : action.On.Name,
@@ -65,7 +69,8 @@ public static class WorkflowExport
             Calls(action.Before),
             Calls(action.Do),
             Calls(action.After),
-            OutputOf(Requirements.Of(action), Files(action)));
+            OutputOf(Requirements.Of(action), Files(action)),
+            action.On.Name == EffectHandler ? null : Described(definition, new(type, action.From, action.Name)));
 
     // Stage context only where the move takes a lease: the holder reads those parts there.
     private static ExportClaim ClaimOf(DefinitionReads reads, string type, ActionDefinition action)
@@ -112,17 +117,17 @@ public sealed record ExportWorkflow(string Id);
 public sealed record ExportPart(string Name, string? Title, string? Description, IReadOnlyDictionary<string, object?> Schema);
 
 public sealed record ExportType(
-    string Name, string? IdPrefix, string Initial, bool FileScope, ExportCreate? Create, IReadOnlyList<ExportRefinement>? PartRefinements, IReadOnlyList<ExportState> States);
+    string Name, string? IdPrefix, string Initial, bool FileScope, ExportCreate? Create, IReadOnlyList<ExportRefinement>? PartRefinements, IReadOnlyList<ExportState> States, string? Description = null);
 
 public sealed record ExportRefinement(string Part, IReadOnlyDictionary<string, object?> Schema);
 
 public sealed record ExportCreate(IReadOnlyList<string> Roles, ExportOutput? Output);
 
-public sealed record ExportState(string Name, bool Terminal, IReadOnlyList<ExportMove> Moves);
+public sealed record ExportState(string Name, bool Terminal, IReadOnlyList<ExportMove> Moves, string? Description = null);
 
 public sealed record ExportMove(
     string Trigger, string? On, string? To, bool? Returns, IReadOnlyList<string> Roles, ExportClaim? Claim,
-    IReadOnlyList<ExportCall>? Guards, IReadOnlyList<ExportCall>? Before, IReadOnlyList<ExportCall>? Do, IReadOnlyList<ExportCall>? After, ExportOutput? Output);
+    IReadOnlyList<ExportCall>? Guards, IReadOnlyList<ExportCall>? Before, IReadOnlyList<ExportCall>? Do, IReadOnlyList<ExportCall>? After, ExportOutput? Output, string? Description = null);
 
 public sealed record ExportClaim(string? Lease, IReadOnlyList<ExportRead>? Reads);
 

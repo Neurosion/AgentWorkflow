@@ -8,10 +8,10 @@ id: PR flow
 roles: [dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {description: "A person takes the task and holds it while working.", lease: true}
   # A move never touches the lease, so every way out of a claimed state checks it and releases it.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
-  expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+  leave: {description: "Only the holder can move the task on, and the move frees the lease.", if: {lease-claimed-by: true}, do: [lease-release]}
+  expire: {description: "The lease ran out, so the task goes back to backlog.", roles: system, on: lease-expired, to: backlog, do: [lease-release]}
 
 label: title
 parts:
@@ -20,6 +20,7 @@ parts:
 
 types:
   task:
+    description: "A piece of work that a dev lands through a pull request."
     root: {id-prefix: TASK-, id-width: 3}
     create:
       roles: [human]
@@ -28,12 +29,15 @@ types:
     initial: backlog
     states:
       backlog:
+        description: "The task waits for a dev to take it."
         actions:
-          claim: {roles: dev, to: in-progress, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          claim: {description: "A dev takes the task and a worktree opens for the work.", roles: dev, to: in-progress, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
       in-progress:
+        description: "A dev holds the task and is working on it."
         actions:
           expire:
           submitted:
+            description: "The dev runs lint and tests, pushes the branch and opens a pull request."
             uses: leave
             roles: dev
             to: in-review
@@ -44,11 +48,12 @@ types:
               - run-tests
               - push-branch
               - {command: open-pr, with: {head: "{branch}", title: "{output.title}"}}
-          released: {uses: leave, roles: dev, to: backlog}
+          released: {description: "The dev gives the task back without finishing it.", uses: leave, roles: dev, to: backlog}
       in-review:
+        description: "A pull request is open and waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
+          claim: {description: "A reviewer takes the task and holds it while reviewing.", roles: reviewer}
           # The merge happens on GitHub before this is called.
-          approved: {uses: leave, roles: reviewer, to: done, after: [remove-worktree]}
-          changes-requested: {uses: leave, roles: reviewer, to: backlog}
-      done: {}
+          approved: {description: "The reviewer approves the pull request and the worktree is removed.", uses: leave, roles: reviewer, to: done, after: [remove-worktree]}
+          changes-requested: {description: "The reviewer sends the task back to backlog for more work.", uses: leave, roles: reviewer, to: backlog}
+      done: {description: "The pull request is approved and the task is finished."}

@@ -28,23 +28,26 @@ path-sets:
   all: ["**/*"]
 
 actions:
-  claim: {lease: true}
+  claim: {description: "Takes the item's lease so one agent works it at a time.", lease: true}
   # Frees a lease held by mistake, in place.
-  release: {roles: [claimers, human], do: [lease-release]}
+  release: {description: "Gives up a claim without moving the item.", roles: [claimers, human], do: [lease-release]}
   # The holder parks the item with a human; the claim stays with the asker.
   ask:
+    description: "The holder parks the item with a human by filing decisions; the claim stays with the asker."
     roles: claimers
     to: awaiting-decision
     if: {lease-claimed-by: true}
     output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
   # A reviewer whose bounce cap is reached hands the decision to a human instead of sending the work back again; the reviewer's claim is released as the item parks.
   escalated:
+    description: "A reviewer at the bounce cap hands the decision to a human instead of sending the work back again."
     roles: claimers
     to: awaiting-decision
     if: {lease-claimed-by: true}
     output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
   # A reviewer hands a risk to a human in any round: one decision whose description is the reason.
   risk-raised:
+    description: "A reviewer hands a risk to a human by filing one decision that gives the reason."
     roles: claimers
     to: awaiting-decision
     if: {lease-claimed-by: true}
@@ -52,11 +55,13 @@ actions:
   # A quick fix that turns out to be more than one goes back to the full path as the same story. Its open reviews end, so the full path files
   # fresh ones; the branch and its commits stay. A worktree with uncommitted changes is kept and reported as unfired.
   escalated-to-story:
+    description: "Returns a quick fix to backlog as a full story and ends its open reviews."
     to: backlog
     effects: [{target: children, types: [code-review, security-review], states: {class: non-terminal}, fire: obsoleted}]
     after: [remove-worktree]
   # A quick fix sent back to its builder, with fresh reviews for the head the builder will submit. Worktree and branch stay.
   rebuild:
+    description: "Sends a quick fix back to its builder with fresh reviews for the next head."
     to: quick-ready
     if: {children: {type: task, none-in: [non-terminal, terminal]}}
     output:
@@ -64,99 +69,124 @@ actions:
       children: {items: {types: [code-review, security-review], require: [code-review, security-review]}}
   # Fires by itself once every decision under the item is answered; `return` goes back to where it parked.
   resume:
+    description: "Returns the item to the state it parked from once every decision under it is answered."
     roles: system
     on: child-settled
     to: return
     if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
   # Ends an item from any state. It also ends a claim somebody still holds.
   obsoleted:
+    description: "Ends an item from any state and releases any claim on it."
     roles: [human, system]
     to: obsolete
     do: [lease-release]
     effects: [{target: children, types: [decision], states: {class: non-terminal}, fire: obsoleted}]
   # Any role reports a problem found along the way. Files a flag child and leaves the item, its state and its lease alone.
   report-issue:
+    description: "Flags a problem found along the way and leaves the item as it is."
     roles: everyone
     output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
   # Files an improvement under the item it fires on; `aw improve intake` fires it on the improvements item (docs/configuration.md#improve-aw-improve).
   file-improvement:
+    description: "Files an improvement under the improvements item."
     roles: human
     output: {schema: schemas/file-improvement.json, children: {items: {types: [improvement]}}}
   # Revise templates (in place, no move). Each writes the parts its schema names; roles and states come from the story's shared rules.
   definition-revised:
+    description: "Edits the story's definition text in place."
     if: {lease-free: true}
     output: {schema: schemas/story-revise.json, bind: {criteria: {mode: patch}}}
   # One property writes one part, so adding criteria is its own action.
   criteria-added:
+    description: "Adds acceptance criteria to the story in place."
     if: {lease-free: true}
     output: {schema: schemas/story-criteria-add.json, bind: {criteria: {mode: append}}}
   direction-revised:
+    description: "Edits the technical direction in place."
     if: {lease-free: true}
     output: {schema: schemas/story-direction-revise.json}
   test-plan-revised:
+    description: "Edits the test plan in place."
     if: {lease-free: true}
     output: {schema: schemas/story-test-plan-revise.json}
   # A task's file scope, replaced as a whole (the old list is not kept). In place, whoever holds the lease: it and its expiry stay untouched.
   scope-revised:
+    description: "Replaces a task's file scope as a whole."
     output: {schema: schemas/task-scope-revise.json}
   # A filed child's title, description and depends-on, replaced in place (a list replaces the old one; ids must exist). Offered only where the
   # type's shared rules say so; the lease guard refuses a child somebody holds.
   task-revised:
+    description: "Edits a filed task's title, description or dependencies in place."
     if: {lease-free: true}
     output: {schema: schemas/task-revise.json}
   review-revised:
+    description: "Edits a pending review's title, description or dependencies in place."
     if: {lease-free: true}
     output: {schema: schemas/review-revise.json}
+  started:
+    description: "Marks a story in progress when its first task is claimed."
   # Ranks a top-level item for claiming: lower is claimed sooner, null clears it. Flagged `side` in `moves` (no `to`, no return, no side keyword declared): state and lease stay, and a live lease held by another actor does not refuse it.
   priority-set:
+    description: "Ranks a top-level item for claiming; lower is claimed sooner."
     roles: [architect, human]
     output: {schema: schemas/priority-set.json}
     effects: [{target: self, set: {priority: {var: output.priority}}}]
   # Tags or untags any item in any state, terminal included. In place: state, lease and assignee stay, and a live lease held by another actor does not refuse it.
   tags-added:
+    description: "Adds tags to an item in any state."
     roles: [architect, human]
     output: {schema: schemas/tags-edit.json, bind: {tags: {mode: add}}}
   tags-removed:
+    description: "Removes tags from an item in any state."
     roles: [architect, human]
     output: {schema: schemas/tags-edit.json, bind: {tags: {mode: remove}}}
   # Ends a filed child that is no longer needed, with the same effects as `obsoleted`.
   retired:
+    description: "Ends a filed child that is no longer needed."
     uses: obsoleted
     roles: [architect, human]
     if: {lease-free: true}
   # Ends a pending review that will not be done. Unlike `retired` on other children it does not end in `obsolete`: the review lands in `retired`,
   # which is neither done nor passed, and the reason is kept. The story's review gate never counts it as a pass.
   review-retired:
+    description: "Ends a pending review that will not be done and keeps the reason."
     roles: [architect, human]
     if: {lease-free: true}
     to: retired
     output: {schema: schemas/review-retire.json}
   # Reopen templates: the same writes as the revise moves, plus a move back to the producing stage (`to` set where used).
   definition-reopened:
+    description: "Revises the definition text and returns the story to the stage that writes it, so its review runs again."
     if: {lease-free: true}
     output: {schema: schemas/story-revise.json, bind: {criteria: {mode: patch}}}
   criteria-reopened:
+    description: "Adds acceptance criteria and returns the story to the stage that writes them, so its review runs again."
     if: {lease-free: true}
     output: {schema: schemas/story-criteria-add.json, bind: {criteria: {mode: append}}}
   direction-reopened:
+    description: "Revises the technical direction and returns the story to the stage that writes it, so its review runs again."
     if: {lease-free: true}
     output: {schema: schemas/story-direction-revise.json}
   test-plan-reopened:
+    description: "Revises the test plan and returns the story to the stage that writes it, so its review runs again."
     if: {lease-free: true}
     output: {schema: schemas/story-test-plan-revise.json}
   # Replaces the approved technical direction without a second design review: small targeted edits only. The story lands in architected so plan review still sees it.
   direction-amended:
+    description: "Replaces the technical direction with a small targeted edit, without a second design review."
     if: {lease-free: true}
     output: {schema: schemas/story-direction-revise.json}
   # Gate templates. Each review a story waits on is passed, retired (not done, will not be done) or obsolete, and at least one code review and one
   # security review passed; the work is done or settled.
   reviews-passed:
+    description: "Moves on only when every review is passed, retired or obsolete and at least one code and one security review passed."
     if:
       - {children: {type: code-review, all-in: [passed, retired, obsolete]}}
       - {children: {type: security-review, all-in: [passed, retired, obsolete]}}
       - {children: {type: code-review, any-in: passed}}
       - {children: {type: security-review, any-in: passed}}
   settled:
+    description: "Moves on only when the reviews passed and every task and finding is settled."
     uses: reviews-passed
     if:
       - {children: {type: task, all-in: [done, obsolete]}}
@@ -211,6 +241,7 @@ types:
         schema: schemas/story-create.json
     root: {id-prefix: PROJ-, id-width: 3}
     initial: backlog
+    description: "A unit of work taken from rough idea to landed code through definition, design and plan reviews, tasks and code review."
     shared:
       - {for: leaving, roles: [business-analyst, architect, qa, spec-reviewer], except: [ask, definition-reopened, criteria-reopened, direction-reopened, test-plan-reopened, direction-amended, quick-fix-filed], if: {lease-claimed-by: true}, do: [lease-release]}
       - {for: leaving, in: merging, roles: [dev], if: {lease-claimed-by: true}, do: [lease-release]}
@@ -263,6 +294,7 @@ types:
               - {target: children, types: [task, code-review, security-review, decision], states: {class: non-terminal}, fire: obsoleted}
               - {target: children, types: [finding], states: {class: non-terminal}, fire: cancelled}
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
+            description: "A human cancels the story and ends every open child."
           # Work landed outside the workflow (a direct commit): a human records it done, with no gate, so it is not claimed and redone.
           delivered:
             uses: obsoleted
@@ -272,6 +304,7 @@ types:
               - {target: children, types: [task, code-review, security-review, decision], states: {class: non-terminal}, fire: obsoleted}
               - {target: children, types: [finding], states: {class: non-terminal}, fire: cancelled}
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
+            description: "A human records work landed outside the workflow as done."
       - in: [non-terminal, terminal]
         actions:
           tags-added:
@@ -279,6 +312,7 @@ types:
     states:
       # Producers. Each resolves the review findings left by its reviewer on a bounce.
       backlog:
+        description: "A rough idea waiting for the business analyst to define it."
         # Create fills Description, Use Cases, Acceptance Criteria; hand-filed stories fill Brief.
         context: {parts: [brief, description, use-cases, criteria]}
         actions:
@@ -292,6 +326,7 @@ types:
               schema: schemas/story-backlog.json
               bind: {criteria: {mode: redraft}}
               resolves: review-pass
+            description: "The business analyst submits the definition for review."
           # Small work: one filing names the criteria it must meet, the files it may change, the tests that prove it and its reviews.
           quick-fix-filed:
             roles: [architect, human]
@@ -303,24 +338,27 @@ types:
             output:
               schema: schemas/story-quick-fix.json
               children: {items: {types: [code-review, security-review], require: [code-review, security-review]}}
+            description: "Files small work with its criteria, scope, tests and reviews, and sends it to the fit check."
       # Is it small enough? Findings send the story to the full path.
       fit-review:
+        description: "A reviewer checks whether the quick fix is small enough."
         context: {parts: [description, criteria, scope, test-filter]}
         output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
         actions:
           claim: {roles: spec-reviewer}
           release: {roles: [spec-reviewer, human]}
           ask: {roles: spec-reviewer}
-          approved: {roles: spec-reviewer, to: quick-ready, when: {outcome: clean}}
+          approved: {description: "The reviewer finds the work small enough; it goes to a dev.", roles: spec-reviewer, to: quick-ready, when: {outcome: clean}}
           escalated-to-story: {roles: spec-reviewer, when: {outcome: findings}}
           risk-raised: {roles: spec-reviewer}
       quick-ready:
+        description: "A dev builds an approved quick fix on its own branch."
         context: {parts: [description, criteria, scope, test-filter]}
         actions:
           claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
           release: {roles: [dev, human]}
           ask: {roles: dev}
-          rescoped: {roles: dev, to: fit-review, output: {schema: schemas/story-quick-rescope.json}}
+          rescoped: {description: "The dev changes the scope and sends the quick fix back to the fit check.", roles: dev, to: fit-review, output: {schema: schemas/story-quick-rescope.json}}
           escalated-to-story: {roles: dev}
           submitted:
             roles: dev
@@ -335,7 +373,9 @@ types:
             output:
               schema: schemas/task-backlog.json
               resolves: review-pass
+            description: "The dev submits the quick fix for review once the scope, lint, build and test checks pass."
       defined:
+        description: "The architect writes the technical direction and files tasks and reviews."
         context: {parts: [brief, description, use-cases, criteria]}
         actions:
           claim: {roles: architect}
@@ -349,7 +389,9 @@ types:
               schema: schemas/story-defined.json
               resolves: review-pass
               children: {items: {types: [task, code-review, security-review], require: [task, code-review, security-review]}}
+            description: "The architect submits the technical direction, tasks and reviews for design review."
       architected:
+        description: "QA writes the test plan."
         context: {parts: [use-cases, criteria, technical-direction, test-plan]}
         actions:
           claim: {roles: qa}
@@ -361,6 +403,7 @@ types:
             output:
               schema: schemas/story-architected.json
               resolves: review-pass
+            description: "QA submits the test plan for review."
           # After an amend the plan is kept: QA patches it with test-plan-revised, then resubmits without resending it.
           plan-resubmitted:
             roles: qa
@@ -369,29 +412,33 @@ types:
             output:
               schema: schemas/story-plan-resubmit.json
               resolves: review-pass
+            description: "QA resubmits the kept test plan after an amend, without resending it."
       # Reviews. One role, one lens per state; findings stay on the story as activity records.
       definition-review:
+        description: "A reviewer checks the definition and acceptance criteria."
         context: {parts: [brief, description, use-cases, criteria]}
         output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
         actions:
           claim: {roles: spec-reviewer}
           release: {roles: [spec-reviewer, human]}
           ask: {roles: spec-reviewer}
-          approved: {roles: spec-reviewer, to: defined, when: {outcome: clean}}
+          approved: {description: "Approves the definition; the story goes to the architect.", roles: spec-reviewer, to: defined, when: {outcome: clean}}
           escalated: {uses: escalated, roles: spec-reviewer, return-to: backlog, if: {iterations: {of: definition-review, at-least: 3, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: spec-reviewer
             to: backlog
             when: {outcome: findings}
             if: {iterations: {of: definition-review, fewer-than: 3, reset-on: [awaiting-decision]}}
+            description: "Sends the definition back to the business analyst with findings."
       design-review:
+        description: "A reviewer checks the technical direction and the filed tasks."
         context: {parts: [description, use-cases, criteria, technical-direction]}
         output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
         actions:
           claim: {roles: spec-reviewer}
           release: {roles: [spec-reviewer, human]}
           ask: {roles: spec-reviewer}
-          approved: {roles: spec-reviewer, to: architected, when: {outcome: clean}}
+          approved: {description: "Approves the design; the story goes to QA for the test plan.", roles: spec-reviewer, to: architected, when: {outcome: clean}}
           # Children stay live: a filed child changes through its own move (task-revised, review-revised, retired), not through this output.
           escalated: {uses: escalated, roles: spec-reviewer, return-to: defined, if: {iterations: {of: design-review, at-least: 3, reset-on: [awaiting-decision]}}}
           # Reviewer may name stale children in `obsolete`; unnamed ones stay live. The architect revises or retires a filed child with its own move.
@@ -407,7 +454,9 @@ types:
                 states: {class: non-terminal}
                 named: obsolete
                 fire: obsoleted
+            description: "Sends the design back to the architect with findings and may end stale children."
       plan-review:
+        description: "A reviewer checks the test plan and that tasks and reviews are filed."
         context: {parts: [use-cases, criteria, technical-direction, test-plan]}
         output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
         actions:
@@ -423,34 +472,41 @@ types:
               - {children: {type: task, all-in: [backlog, done, obsolete], min: 1}}
               - {children: {type: code-review, all-in: [pending, passed, changes-requested, retired, obsolete], min: 1}}
               - {children: {type: security-review, all-in: [pending, passed, changes-requested, retired, obsolete], min: 1}}
+            description: "Approves the test plan once tasks and reviews are filed; devs can start."
           escalated: {uses: escalated, roles: spec-reviewer, return-to: architected, if: {iterations: {of: plan-review, at-least: 3, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: spec-reviewer
             to: architected
             when: {outcome: findings}
             if: {iterations: {of: plan-review, fewer-than: 3, reset-on: [awaiting-decision]}}
+            description: "Sends the test plan back to QA with findings."
       test-planned:
+        description: "Approved and ready for a dev to claim its first task."
         actions:
           started: {roles: [dev, system], to: in-progress}
       in-progress:
+        description: "Devs build the tasks; the story moves on when all are settled."
         actions:
           tasks-complete:
             roles: system
             on: child-settled
             to: in-review
             if: {children: {type: task, all-in: [done, obsolete], min: 1}}
+            description: "Moves the story to review once every task is done or obsolete."
           # The architect adds tasks to a running story. No `to`, so the story's state and lease stay and in-flight tasks are not changed; it files tasks and is flagged `side` in `moves`, with no side keyword declared.
           # link-targets: each depends-on must be a task of this story that can still be done.
           scope-changed:
             roles: architect
             output: {schema: schemas/story-follow-up.json, children: {items: {types: [task]}}, link-targets: {same-parent: true, satisfiable: true}}
+            description: "The architect adds tasks to a running story."
       in-review:
+        description: "Code and security reviewers check the finished work before a human approves it."
         actions:
-          approved: {uses: reviews-passed, roles: human, to: merging}
+          approved: {description: "A human accepts the reviewed work and sends it to merging.", uses: reviews-passed, roles: human, to: merging}
           # Research, spike or docs-only story: nothing to land. Human-only, so an agent cannot skip the merge.
-          closed-no-change: {uses: settled, roles: human, to: done}
+          closed-no-change: {description: "A human closes a story with nothing to land once its reviews are settled.", uses: settled, roles: human, to: done}
           # Review asked for changes the tasks cannot cover: back to the architect to file more tasks. A quick fix has no task: it uses `rebuild`.
-          changes-requested: {roles: [architect, human], to: defined, if: {children: {type: task, any-in: [non-terminal, terminal]}}}
+          changes-requested: {description: "Sends the story back to the architect to file more tasks.", roles: [architect, human], to: defined, if: {children: {type: task, any-in: [non-terminal, terminal]}}}
           # A review still waiting for its verdict ends here. One waiting on findings stays, so its findings stay open and block the landing, and
           # returns to pending once they are settled. One parked with a human stays too, so its question is not dropped.
           rebuild:
@@ -458,6 +514,7 @@ types:
             effects: [{target: children, types: [code-review, security-review], states: [pending], fire: obsoleted}]
       # Landing: the server merges the story branch into the repo root's checked-out branch; the catalog's `records: merge` is what makes the story done.
       merging:
+        description: "A dev lands the story branch into main."
         actions:
           claim: {roles: dev}
           release: {roles: [dev, human]}
@@ -486,6 +543,7 @@ types:
               # Task worktrees of the story and any review checkouts; a dirty one is kept and reported as unfired.
               - clean-task-worktrees
               - remove-review-checkouts
+            description: "A dev lands the story branch into main once the checks pass."
           # A quick fix lands its own branch; the checks of its submit run again first, on the head that is merged.
           quick-landed:
             uses: reviews-passed
@@ -510,6 +568,7 @@ types:
               - remove-worktree
               - {command: delete-branch, with: {ref: "{branch}"}}
               - remove-review-checkouts
+            description: "A dev lands a quick fix's branch into main after its checks run again."
           # A refused landing of a task-based story: back to the architect with fresh reviews for the new head. The merge worktree goes; passed
           # reviews stay passed, the new pending ones hold reviews-passed until they are done. A quick fix uses `rebuild`.
           changes-requested:
@@ -522,15 +581,17 @@ types:
               schema: schemas/story-quick-rebuild.json
               children: {items: {types: [code-review, security-review], require: [code-review, security-review]}}
             after: [remove-worktree]
+            description: "Sends a refused landing back to the architect with fresh reviews."
           # A refused landing: back to the builder.
           rebuild: {roles: dev}
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
-      cancelled: {}
+      done: {description: "Landed or settled; the work is finished.", satisfies-dependencies: true}
+      obsolete: {description: "Ended without being done."}
+      cancelled: {description: "Cancelled by a human, with every open child ended."}
 
     # Display label = first rule that holds, top to bottom; stored state stays the lifecycle.
     derived:
@@ -559,6 +620,7 @@ types:
         schema: schemas/spike-create.json
     root: {id-prefix: PROJ-SPIKE-, id-width: 3}
     initial: backlog
+    description: "A research question that is answered and reviewed, with nothing to land."
     shared:
       - {for: leaving, roles: [architect, spec-reviewer], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
       - in: non-terminal
@@ -570,12 +632,14 @@ types:
             uses: obsoleted
             roles: human
             to: cancelled
+            description: "A human cancels the spike."
       - in: [non-terminal, terminal]
         actions:
           tags-added:
           tags-removed:
     states:
       backlog:
+        description: "The architect writes the answer."
         context: {parts: [description, criteria]}
         actions:
           claim: {roles: architect}
@@ -588,14 +652,16 @@ types:
             output:
               schema: schemas/spike-backlog.json
               resolves: review-pass
+            description: "The architect submits the answer for review."
       in-review:
+        description: "A reviewer checks the answer."
         context: {parts: [description, criteria, answer]}
         output: {schema: schemas/spec-review.json, review: {covers: criteria, findings: activity-records}}
         actions:
           claim: {roles: spec-reviewer}
           release: {roles: [spec-reviewer, human]}
           ask: {roles: spec-reviewer}
-          approved: {roles: spec-reviewer, to: done, when: {outcome: clean}}
+          approved: {description: "Accepts the answer; the spike is done.", roles: spec-reviewer, to: done, when: {outcome: clean}}
           escalated: {uses: escalated, roles: spec-reviewer, return-to: backlog, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: spec-reviewer
@@ -603,17 +669,20 @@ types:
             when: {outcome: findings}
             if: {iterations: {of: in-review, fewer-than: 3, reset-on: [awaiting-decision]}}
             after: [remove-review-checkouts]
+            description: "Sends the answer back to the architect with findings."
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
-      cancelled: {}
+      done: {description: "Answered and approved.", satisfies-dependencies: true}
+      obsolete: {description: "Ended without being done."}
+      cancelled: {description: "Cancelled by a human."}
 
   task:
     file-scope: scope
     initial: backlog
+    description: "One slice of a story's work, built by a dev and checked by a code reviewer."
     shared:
       - {for: leaving, roles: [dev, code-reviewer], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
       - in: non-terminal
@@ -639,6 +708,7 @@ types:
           tags-removed:
     states:
       backlog:
+        description: "Ready for a dev to build."
         context: {parent: [technical-direction, test-plan]}
         actions:
           # The claim opens agents/worktrees/<id> on task/<id>, cut from `main` (an existing branch or worktree is reused). A submit is judged on the task's own changes: `main...HEAD` (commits since the branch forked from main, whatever the claim history) minus what its `depends-on` sibling branches already contain (`task-changed-files`).
@@ -659,6 +729,7 @@ types:
             output:
               schema: schemas/task-backlog.json
               resolves: review-pass
+            description: "The dev submits the built change for code review once the scope, lint, build and test checks pass."
           submitted-light:
             roles: dev
             to: done
@@ -669,7 +740,9 @@ types:
             output:
               schema: schemas/task-backlog.json
               resolves: review-pass
+            description: "The dev submits a docs-only change straight to done after the scope check."
       in-review:
+        description: "A code reviewer checks the built change."
         satisfies-siblings: true
         output:
           schema: schemas/task-in-review.json
@@ -678,7 +751,7 @@ types:
           claim: {roles: code-reviewer}
           release: {roles: [code-reviewer, human]}
           ask: {roles: code-reviewer}
-          approved: {roles: code-reviewer, to: done, when: {outcome: clean}, after: [remove-review-checkouts]}
+          approved: {description: "Accepts the change; the task is done.", roles: code-reviewer, to: done, when: {outcome: clean}, after: [remove-review-checkouts]}
           escalated: {uses: escalated, roles: code-reviewer, return-to: backlog, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: code-reviewer
@@ -686,16 +759,19 @@ types:
             when: {outcome: findings}
             if: {iterations: {of: in-review, fewer-than: 3, reset-on: [awaiting-decision]}}
             after: [remove-review-checkouts]
+            description: "Sends the task back to the dev with findings."
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true, satisfies-siblings: true}
-      obsolete: {}
+      done: {description: "Reviewed and accepted.", satisfies-dependencies: true, satisfies-siblings: true}
+      obsolete: {description: "Ended without being done."}
 
   # Verification is the owning review's re-review, so a fix is terminal.
   finding:
     initial: open
+    description: "A problem a reviewer found, fixed by a dev or declined by a human."
     shared:
       - {for: leaving, roles: [dev], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
       - in: non-terminal
@@ -707,12 +783,14 @@ types:
             to: wont-fix
             effects:
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
+            description: "Ends the finding when the item it hangs under ends."
       - in: [non-terminal, terminal]
         actions:
           tags-added:
           tags-removed:
     states:
       open:
+        description: "Waiting for a dev to fix it or a human to decline it."
         actions:
           # Like a task claim: agents/worktrees/<id> on task/<id>, cut from `main`; a re-claim reattaches the same branch. The fix is judged on `main...HEAD`.
           claim: {roles: dev, before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
@@ -728,6 +806,7 @@ types:
               - lint
               - build
               - run-tests
+            description: "The dev submits the fix once lint, build and tests pass."
           # A fix whose every changed file is a doc needs no format, build or test run.
           fixed-light:
             roles: dev
@@ -735,13 +814,15 @@ types:
             before:
               - {command: changed-files, with: {base: main}, as: changed}
               - {command: paths-within, with: {paths: "$changed", set: docs}}
-          wont-fix: {roles: human, to: wont-fix}
+            description: "The dev submits a docs-only fix without a build or test run."
+          wont-fix: {description: "A human declines the finding.", roles: human, to: wont-fix}
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      fixed: {satisfies-dependencies: true, satisfies-siblings: true}
-      wont-fix: {}
+      fixed: {description: "Fixed by a dev.", satisfies-dependencies: true, satisfies-siblings: true}
+      wont-fix: {description: "Declined or cancelled; no fix will be made."}
 
   # Review types: one per reviewer role; bodies identical except the reviewer
   # (the reader rejects YAML aliases). A review with findings reopens once they are all
@@ -749,6 +830,7 @@ types:
   # initial state, so the first round logs no entry into it.
   code-review:
     initial: pending
+    description: "The code reviewer's check of a story's finished work."
     shared:
       - {for: leaving, roles: [code-reviewer], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
       - in: non-terminal
@@ -773,6 +855,7 @@ types:
           tags-removed:
     states:
       pending:
+        description: "Waiting for the code reviewer's verdict."
         context: {parent: [criteria]}
         output:
           schema: schemas/review-pending.json
@@ -789,6 +872,7 @@ types:
             when: {outcome: clean}
             if: {children: {type: finding, all-in: {class: terminal}, min: 0}}
             after: [remove-review-checkouts]
+            description: "The reviewer passes the review once every finding is settled."
           escalated: {uses: escalated, roles: code-reviewer, return-to: changes-requested, if: {iterations: {of: changes-requested, at-least: 2, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: code-reviewer
@@ -796,23 +880,28 @@ types:
             when: {outcome: findings}
             if: {iterations: {of: changes-requested, fewer-than: 2, reset-on: [awaiting-decision]}}
             after: [remove-review-checkouts]
+            description: "The reviewer files findings and reopens the review."
       changes-requested:
+        description: "Findings are open; the review reopens once they are all settled."
         actions:
           findings-resolved:
             roles: system
             on: child-settled
             to: pending
             if: {children: {type: finding, all-in: {class: terminal}, min: 1}}
+            description: "Reopens the review once every finding is settled."
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      passed: {satisfies-dependencies: true}
-      retired: {}
-      obsolete: {}
+      passed: {description: "The reviewer approved the work.", satisfies-dependencies: true}
+      retired: {description: "Ended without a verdict; the reason is kept."}
+      obsolete: {description: "Ended without being done."}
 
   security-review:
     initial: pending
+    description: "The security reviewer's check of a story's finished work."
     shared:
       - {for: leaving, roles: [security-reviewer], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
       - in: non-terminal
@@ -837,6 +926,7 @@ types:
           tags-removed:
     states:
       pending:
+        description: "Waiting for the security reviewer's verdict."
         context: {parent: [criteria]}
         output:
           schema: schemas/review-pending.json
@@ -852,6 +942,7 @@ types:
             when: {outcome: clean}
             if: {children: {type: finding, all-in: {class: terminal}, min: 0}}
             after: [remove-review-checkouts]
+            description: "The reviewer passes the review once every finding is settled."
           escalated: {uses: escalated, roles: security-reviewer, return-to: changes-requested, if: {iterations: {of: changes-requested, at-least: 2, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: security-reviewer
@@ -859,23 +950,28 @@ types:
             when: {outcome: findings}
             if: {iterations: {of: changes-requested, fewer-than: 2, reset-on: [awaiting-decision]}}
             after: [remove-review-checkouts]
+            description: "The reviewer files findings and reopens the review."
       changes-requested:
+        description: "Findings are open; the review reopens once they are all settled."
         actions:
           findings-resolved:
             roles: system
             on: child-settled
             to: pending
             if: {children: {type: finding, all-in: {class: terminal}, min: 1}}
+            description: "Reopens the review once every finding is settled."
       awaiting-decision:
+        description: "Parked until a human answers the decisions filed under it."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      passed: {satisfies-dependencies: true}
-      retired: {}
-      obsolete: {}
+      passed: {description: "The reviewer approved the work.", satisfies-dependencies: true}
+      retired: {description: "Ended without a verdict; the reason is kept."}
+      obsolete: {description: "Ended without being done."}
 
   decision:
     initial: open
+    description: "A question a human must answer before the parked item can resume."
     shared:
       - in: non-terminal
         actions:
@@ -888,13 +984,15 @@ types:
           tags-removed:
     states:
       open:
+        description: "Waiting for a human's answer."
         actions:
-          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
-      answered: {satisfies-dependencies: true}
-      obsolete: {}
+          answer: {description: "A human answers the question.", roles: human, to: answered, output: {schema: schemas/answer.json}}
+      answered: {description: "A human has answered.", satisfies-dependencies: true}
+      obsolete: {description: "Dropped before it was answered."}
 
   flag:                    # no claim: not claimable
     initial: open
+    description: "A problem any role reports along the way, settled by a person."
     shared:
       - in: [non-terminal, terminal]
         actions:
@@ -902,11 +1000,12 @@ types:
           tags-removed:
     states:
       open:
+        description: "A reported problem nobody has settled yet."
         actions:
-          resolved: {roles: [architect, human], to: resolved}
-          superseded: {roles: [human, system], to: superseded}
-      resolved: {satisfies-dependencies: true}
-      superseded: {}
+          resolved: {description: "A person marks the problem dealt with.", roles: [architect, human], to: resolved}
+          superseded: {description: "Marks the flag overtaken when the item it hangs under ends or changes.", roles: [human, system], to: superseded}
+      resolved: {description: "Dealt with by a person.", satisfies-dependencies: true}
+      superseded: {description: "Overtaken because the item it hangs under ended or changed."}
 
   # The one item improvements hang under: create it once (`create_item`, type improvements), then name its id in Improve:Intake:Anchor:Item.
   improvements:
@@ -915,6 +1014,7 @@ types:
       output: {schema: schemas/improvements-create.json}
     root: {id-prefix: PROJ-IMPR-, id-width: 3}
     initial: open
+    description: "The one item that improvements hang under."
     shared:
       - in: [non-terminal, terminal]
         actions:
@@ -922,14 +1022,16 @@ types:
           tags-removed:
     states:
       open:
+        description: "Accepting improvements."
         actions:
           file-improvement:
-          closed: {roles: human, to: closed}
-      closed: {}
+          closed: {description: "A human stops accepting improvements.", roles: human, to: closed}
+      closed: {description: "No longer accepting improvements."}
 
   # Filed by `aw improve intake` when one signature recurs. A person applies the fix and moves it to applied; `aw improve verify` then checks the flags stopped.
   improvement:
     initial: backlog
+    description: "A recurring problem found by intake, fixed by a person and then verified."
     shared:
       - in: [non-terminal, terminal]
         actions:
@@ -937,11 +1039,12 @@ types:
           tags-removed:
     states:
       backlog:
+        description: "Waiting for a person to apply or drop it."
         actions:
-          applied: {roles: human, to: applied}
-          dropped: {roles: human, to: dropped}
-      applied: {}
-      dropped: {}
+          applied: {description: "A person applied the fix.", roles: human, to: applied}
+          dropped: {description: "A person decided not to apply the fix.", roles: human, to: dropped}
+      applied: {description: "A person applied the fix; verify checks the flags stopped."}
+      dropped: {description: "Decided not to apply it."}
 
 # Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
 # The `if` guard keeps the source from moving until the target satisfies dependencies.

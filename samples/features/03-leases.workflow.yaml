@@ -9,38 +9,44 @@ id: Leases
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}      # default duration, Workflow:DefaultLeaseDuration
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."} # default duration, Workflow:DefaultLeaseDuration
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work that a dev builds and verifies under a lease."
     states:
       backlog:
+        description: "The story waits for a dev to take it."
         actions:
-          claim: {roles: dev, to: building, lease: PT4H}
+          claim: {roles: dev, to: building, lease: PT4H, description: "A dev takes the story and holds it for 4 hours."}
       building:
+        description: "A dev is building the story."
         actions:
           # The system returns the item to backlog when the lease lapses. The host raises lease-expired for items past due.
-          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
+          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release], description: "The lease ran out, so the story goes back to the backlog."}
           # The holder gives the claim back; names where the item goes since the claim moved it.
-          release: {uses: leave, roles: dev, to: backlog}
+          release: {uses: leave, roles: dev, to: backlog, description: "The dev gives up the story and it goes back to the backlog."}
           # A human frees a claim someone else holds. A human holds no lease, so the holder check does not apply.
-          force-release: {roles: human, to: backlog, do: [lease-release]}
+          force-release: {roles: human, to: backlog, do: [lease-release], description: "A human takes the story from the dev and puts it back in the backlog."}
           # No `do`: the holder's lease runs on through the move.
-          built: {roles: dev, to: verifying, if: {lease-claimed-by: true}}
+          built: {roles: dev, to: verifying, if: {lease-claimed-by: true}, description: "The dev finishes building and the story moves to verifying."}
       verifying:
+        description: "The built story waits for checks."
         actions:
-          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release]}
-          verified: {uses: leave, roles: dev, to: done}
-      done: {satisfies-dependencies: true}
+          expire: {roles: system, on: lease-expired, to: backlog, do: [lease-release], description: "The lease ran out, so the story goes back to the backlog."}
+          verified: {uses: leave, roles: dev, to: done, description: "The dev confirms the story works and it is done."}
+      done: {satisfies-dependencies: true, description: "The story is verified and finished."}
     derived:
       - {name: being-worked, state: building, when: [{lease: held}]}
       - {name: abandoned, state: building, when: [{lease: free}]}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

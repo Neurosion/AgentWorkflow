@@ -17,35 +17,41 @@ id: Default
 roles: [business-analyst, qa, architect, dev, code-reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {description: "A person takes the item and holds it while working on it.", lease: true}
   # Frees a lease held by mistake, in place.
-  release: {roles: [claimers, human], do: [lease-release]}
+  release: {description: "The holder gives the claim up without moving the item.", roles: [claimers, human], do: [lease-release]}
   # The holder parks the item with a human; the claim stays with the asker.
   ask:
+    description: "The holder asks a human a question and parks the item until it is answered."
     roles: claimers
     to: awaiting-decision
     if: {lease-claimed-by: true}
     output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
   # A reviewer at the bounce cap hands the decision to a human instead of sending the work back again.
   escalated:
+    description: "A reviewer at the bounce cap hands the decision to a human instead of sending the work back again."
     uses: ask
   # Fires by itself once every decision under the item is answered; `return` goes back to where it parked.
   resume:
+    description: "Once every question is answered, the item returns to where it was parked."
     roles: system
     on: child-settled
     to: return
     if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
   # Ends an item from any state. It also ends a claim somebody still holds.
   obsoleted:
+    description: "A human or the system ends the item and its open questions."
     roles: [human, system]
     to: obsolete
     do: [lease-release]
     effects: [{target: children, types: [decision], states: {class: non-terminal}, fire: obsoleted}]
   report-issue:
+    description: "Anyone files a flag about a problem they found."
     roles: everyone
     output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
   # Files an improvement under the item it fires on; `aw improve intake` fires it on the improvements item (docs/configuration.md#improve-aw-improve).
   file-improvement:
+    description: "A human files an improvement under this item."
     roles: human
     output: {schema: schemas/file-improvement.json, children: {items: {types: [improvement]}}}
 
@@ -84,6 +90,7 @@ parts:
 
 types:
   story:
+    description: "A user-facing piece of work that moves from analysis through design and build to review."
     create:
       roles: [human, business-analyst]
       output: {schema: schemas/default-create-story.json}
@@ -96,6 +103,7 @@ types:
           obsoleted:
           report-issue:
           cancelled:
+            description: "A human stops the story and ends its open tasks, questions, findings and flags."
             uses: obsoleted
             roles: human
             to: cancelled
@@ -106,36 +114,42 @@ types:
     states:
       # 1-2. Problem and use cases. The analyst settles the problem with the requester by short questions (ask).
       backlog:
+        description: "The story waits for a business analyst to settle the problem and use cases."
         context: {parts: [brief]}
         actions:
           claim: {roles: business-analyst}
           release: {roles: [business-analyst, human]}
           ask: {roles: business-analyst}
           defined:
+            description: "The analyst records the problem and use cases."
             roles: business-analyst
             to: defined
             output:
               schema: schemas/default-problem.json
       # 3. Test cases for every use case, happy and unhappy.
       defined:
+        description: "The problem and use cases are settled and wait for test cases."
         context: {parts: [problem, use-cases]}
         actions:
           claim: {roles: qa}
           release: {roles: [qa, human]}
           ask: {roles: qa}
           test-planned:
+            description: "QA writes test cases for the use cases."
             roles: qa
             to: test-planned
             output:
               schema: schemas/default-test-cases.json
       # 4-5. One design, the refactor check, and the tasks.
       test-planned:
+        description: "Test cases are written and wait for an architect to design it."
         context: {parts: [problem, use-cases, test-cases]}
         actions:
           claim: {roles: architect}
           release: {roles: [architect, human]}
           ask: {roles: architect}
           designed:
+            description: "The architect records the design and files the tasks."
             roles: architect
             to: in-progress
             output:
@@ -143,14 +157,17 @@ types:
               children: {items: {types: [task]}}
       # 6. Devs work the tasks; the last one done moves the story to review.
       in-progress:
+        description: "Devs work through the story tasks."
         actions:
           tasks-complete:
+            description: "Every task is done, so the story goes to review."
             roles: system
             on: child-settled
             to: in-review
             if: {children: {type: task, all-in: [done, obsolete], min: 1}}
       # 7. Final review against use cases, test cases and design. Findings become finding children.
       in-review:
+        description: "Every task is done and a reviewer checks the story against its use cases, test cases and design."
         context: {parts: [problem, use-cases, test-cases, design, files-touched]}
         output:
           schema: schemas/review-pending.json
@@ -161,6 +178,7 @@ types:
           ask: {roles: code-reviewer}
           # Gated: every task is done or obsolete and every finding is settled.
           approved:
+            description: "The reviewer accepts the story once every task and finding is settled."
             roles: code-reviewer
             to: done
             when: {outcome: clean}
@@ -168,27 +186,32 @@ types:
               - {children: {type: task, all-in: [done, obsolete]}}
               - {children: {type: finding, all-in: {class: terminal}, min: 0}}
           changes-requested:
+            description: "The reviewer found problems and sends the story to rework."
             roles: code-reviewer
             to: rework
             when: {outcome: findings}
             if: {iterations: {of: in-review, fewer-than: 3, reset-on: [awaiting-decision]}}
-          escalated: {roles: code-reviewer, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
+          escalated: {description: "The reviewer is at the bounce cap and hands the decision to a human.", roles: code-reviewer, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
       rework:
+        description: "The reviewer found problems and devs fix the findings."
         actions:
           findings-resolved:
+            description: "Every finding is settled, so the story returns to review."
             roles: system
             on: child-settled
             to: in-review
             if: {children: {type: finding, all-in: {class: terminal}, min: 1}}
       awaiting-decision:
+        description: "The story waits for a human to answer a question."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
-      cancelled: {}
+      done: {description: "The reviewer approved the story.", satisfies-dependencies: true}
+      obsolete: {description: "The story is no longer needed."}
+      cancelled: {description: "A human stopped the story."}
 
   task:
+    description: "One step of a story, done by a dev."
     file-scope: scope
     initial: backlog
     shared:
@@ -199,24 +222,28 @@ types:
           report-issue:
     states:
       backlog:
+        description: "The task waits for a dev to take it."
         context: {parts: [spec], parent: [design, test-cases]}
         actions:
           claim: {roles: dev}
           release: {roles: [dev, human]}
           ask: {roles: dev}
           finished:
+            description: "The dev finishes the task."
             roles: dev
             to: done
             output: {schema: schemas/task-backlog.json}
       awaiting-decision:
+        description: "The task waits for a human to answer a question."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true, satisfies-siblings: true}
-      obsolete: {}
+      done: {description: "The dev finished the task.", satisfies-dependencies: true, satisfies-siblings: true}
+      obsolete: {description: "The task is no longer needed."}
 
   # Small path: a trivial change with no story. Straight to dev, then review.
   change:
+    description: "A trivial change that skips analysis and design and goes straight from dev to review."
     create:
       roles: [human, dev]
       output: {schema: schemas/default-create-change.json}
@@ -230,16 +257,19 @@ types:
           report-issue:
     states:
       backlog:
+        description: "The change waits for a dev to take it."
         context: {parts: [spec]}
         actions:
           claim: {roles: dev}
           release: {roles: [dev, human]}
           ask: {roles: dev}
           submitted:
+            description: "The dev hands the change to review."
             roles: dev
             to: in-review
             output: {schema: schemas/task-backlog.json}
       in-review:
+        description: "The dev finished the change and a reviewer checks it."
         context: {parts: [spec, commit]}
         output:
           schema: schemas/task-in-review.json
@@ -248,22 +278,25 @@ types:
           claim: {roles: code-reviewer}
           release: {roles: [code-reviewer, human]}
           ask: {roles: code-reviewer}
-          approved: {roles: code-reviewer, to: done, when: {outcome: clean}}
+          approved: {description: "The reviewer accepts the change.", roles: code-reviewer, to: done, when: {outcome: clean}}
           changes-requested:
+            description: "The reviewer found problems and sends the change back to the dev."
             roles: code-reviewer
             to: backlog
             when: {outcome: findings}
             if: {iterations: {of: in-review, fewer-than: 3, reset-on: [awaiting-decision]}}
           # At the cap the answer goes back to backlog, not to the review.
-          escalated: {roles: code-reviewer, return-to: backlog, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
+          escalated: {description: "The reviewer is at the bounce cap and hands the decision to a human, then the change goes back to the dev.", roles: code-reviewer, return-to: backlog, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
       awaiting-decision:
+        description: "The change waits for a human to answer a question."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      done: {satisfies-dependencies: true}
-      obsolete: {}
+      done: {description: "The reviewer approved the change.", satisfies-dependencies: true}
+      obsolete: {description: "The change is no longer needed."}
 
   finding:
+    description: "One problem a reviewer found, to be fixed by a dev."
     initial: open
     shared:
       - {for: leaving, roles: [dev], except: [ask], if: {lease-claimed-by: true}, do: [lease-release]}
@@ -271,24 +304,28 @@ types:
         actions:
           report-issue:
           cancelled:
+            description: "The story was stopped, so the finding is closed unfixed."
             uses: obsoleted
             to: wont-fix
     states:
       open:
+        description: "The finding waits for a dev to fix it."
         actions:
           claim: {roles: dev}
           release: {roles: [dev, human]}
           ask: {roles: dev}
-          fixed: {roles: dev, to: fixed}
-          wont-fix: {roles: human, to: wont-fix}
+          fixed: {description: "The dev fixed the problem.", roles: dev, to: fixed}
+          wont-fix: {description: "A human decides the problem will not be fixed.", roles: human, to: wont-fix}
       awaiting-decision:
+        description: "The finding waits for a human to answer a question."
         actions:
           release: {roles: claimers, if: {lease-claimed-by: true}}
           resume:
-      fixed: {satisfies-dependencies: true, satisfies-siblings: true}
-      wont-fix: {}
+      fixed: {description: "The dev fixed the problem.", satisfies-dependencies: true, satisfies-siblings: true}
+      wont-fix: {description: "The problem will not be fixed."}
 
   decision:
+    description: "A question for a human that parks the item that asked it."
     initial: open
     shared:
       - in: non-terminal
@@ -297,23 +334,27 @@ types:
           report-issue:
     states:
       open:
+        description: "The question waits for a human answer."
         actions:
-          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
-      answered: {satisfies-dependencies: true}
-      obsolete: {}
+          answer: {description: "A human answers the question.", roles: human, to: answered, output: {schema: schemas/answer.json}}
+      answered: {description: "A human answered the question.", satisfies-dependencies: true}
+      obsolete: {description: "The question is no longer needed."}
 
   flag:
+    description: "A problem someone reported while working, for a human to resolve."
     initial: open
     states:
       open:
+        description: "The problem waits for a human to look at it."
         actions:
-          resolved: {roles: human, to: resolved}
-          superseded: {roles: [human, system], to: superseded}
-      resolved: {satisfies-dependencies: true}
-      superseded: {}
+          resolved: {description: "A human deals with the problem.", roles: human, to: resolved}
+          superseded: {description: "A human or the system marks the problem as replaced by other work.", roles: [human, system], to: superseded}
+      resolved: {description: "A human dealt with the problem.", satisfies-dependencies: true}
+      superseded: {description: "The problem was replaced by other work."}
 
   # The one item improvements hang under: create it once (`create_item`, type improvements), then name its id in Improve:Intake:Anchor:Item.
   improvements:
+    description: "The one item that improvements are filed under."
     create:
       roles: [human]
       output: {schema: schemas/improvements-create.json}
@@ -321,21 +362,24 @@ types:
     initial: open
     states:
       open:
+        description: "Improvements can be filed under this item."
         actions:
           file-improvement:
-          closed: {roles: human, to: closed}
-      closed: {}
+          closed: {description: "A human closes the improvements item.", roles: human, to: closed}
+      closed: {description: "No more improvements are filed under this item."}
 
   # Filed by `aw improve intake` when one signature recurs. A person applies the fix and moves it to applied; `aw improve verify` then checks the flags stopped.
   improvement:
+    description: "A change to the process, filed when the same problem keeps coming back."
     initial: backlog
     states:
       backlog:
+        description: "The improvement waits for a person to apply it."
         actions:
-          applied: {roles: human, to: applied}
-          dropped: {roles: human, to: dropped}
-      applied: {}
-      dropped: {}
+          applied: {description: "A person applies the improvement.", roles: human, to: applied}
+          dropped: {description: "A person decides not to apply the improvement.", roles: human, to: dropped}
+      applied: {description: "A person applied the improvement."}
+      dropped: {description: "The improvement will not be applied."}
 
 links:
   - name: depends-on

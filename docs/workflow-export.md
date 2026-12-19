@@ -143,7 +143,8 @@ The same definition always gives the same bytes.
 | `fileScope` | `true` when items of this type carry a file scope. |
 | `create` | Present when a role can create the type at top level: `roles` and `output` (the create schema and `binds`). |
 | `partRefinements[]` | `{part, schema}`: the type's refinement of a part schema. |
-| `states[]` | `{name, terminal, moves[]}` in declared order. `terminal` is `true` for a state items never leave. |
+| `states[]` | `{name, terminal, moves[], description?}` in declared order. `terminal` is `true` for a state items never leave. A state's `description` is the text the author wrote under `description:` on that state, when there is any. |
+| `description` | The text the author wrote under `description:` on the type, when there is any. It is the last key of the type. |
 
 ### Move
 
@@ -157,6 +158,9 @@ The same definition always gives the same bytes.
 | `claim` | Only on moves that take a lease: `lease` (duration, e.g. `7200s`) and `reads`. |
 | `guards`, `before`, `do`, `after` | Steps as `[{name, inputs?}]`: the checks, the steps before and after the state change, and the steps of the change. `inputs` keeps placeholders such as `$actor` as written. |
 | `output` | What the caller submits: `schema` (the output schema), `fields`, `binds` (`{property, part, mode}`) and `files` (item types the move files as children). |
+| `description` | The text the author wrote under `description:` on the action, when there is any. |
+
+A move shares the text of the action it comes from: the variants made by `as:`, the moves of a multi-event `on:` list and the `effect-fire` route of an action that is fired all carry that action's text. The move the engine adds to each state to run effects (`"trigger": "effect"`, `"on": "effect"`, role `system`) has no action in the definition, so it never has a `description`.
 
 `claim.reads` is `[{role, parts?, parentParts?}]`: for each role that can fire the move, the parts that role reads of the item and of its parent after the claim. It appears on lease-taking moves only; no other state or move carries stage reads.
 
@@ -168,7 +172,7 @@ All text the definition carries for people is exported:
 - `parts[].title`, `parts[].description` and the whole `parts[].schema`, including `aw-message`.
 - Every `title` and `description` inside `types[].create.output.schema`, `types[].partRefinements[].schema` and `moves[].output.schema`.
 
-The definition language has no description key on a type, state or move, so the export has none. A viewer that wants plain words for those takes them from its own notes file.
+A type, a state and an action may carry `description:` text for people. The export puts it in `description` on the type, state and move, written exactly as the author wrote it. The key is last in each object and is left out when the author wrote no text. The text can hold any character, so a viewer escapes it before putting it in a page.
 
 ## Check an export
 

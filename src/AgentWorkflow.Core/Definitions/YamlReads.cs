@@ -33,6 +33,24 @@ internal static class YamlReads
     public static string? OptStr(YMap map, string key, string path) =>
         Opt(map, key) is { } n ? Str(n, Join(path, key)) : null;
 
+    // Text for people (`description:`): kept verbatim, never trimmed. Blank, null, a list, a map, or a plain number or bool is refused.
+    public static string? OptText(YMap map, string key, string path)
+    {
+        if (Opt(map, key) is not { } node) return null;
+        var at = Join(path, key);
+        if (node is not YScalar s) throw YamlLoadException.At("invalid-value", at, "expected text");
+        if (string.IsNullOrWhiteSpace(s.Text) || (s.Plain && s.Text is "~" or "null" or "Null" or "NULL"))
+            throw YamlLoadException.At("invalid-value", at, "description is blank");
+        if (s.Plain && IsNumberOrBool(s.Text))
+            throw YamlLoadException.At("invalid-value", at, "expected text; quote it to keep it as text");
+        return s.Text;
+    }
+
+    private static bool IsNumberOrBool(string text) =>
+        text.ToLowerInvariant() is "true" or "false"
+        || (char.IsAsciiDigit(text[0]) || text[0] is '+' or '-' or '.')
+        && double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _);
+
     public static IReadOnlyList<YNode> Seq(YNode node, string path) =>
         node is YSeq seq ? seq.Items : throw YamlLoadException.At("invalid-value", path, "expected a list");
 

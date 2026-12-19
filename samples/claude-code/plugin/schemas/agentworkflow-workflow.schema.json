@@ -225,6 +225,11 @@
             "type": "object",
             "additionalProperties": false,
             "properties": {
+                "description": {
+                    "description": "Text for people: what the type is. Optional; the engine never reads it.",
+                    "type": "string",
+                    "pattern": "\\S"
+                },
                 "id-format": {
                     "description": "Child id format, e.g. \"{parent}-T{n}\"."
                 },

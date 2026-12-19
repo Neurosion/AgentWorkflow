@@ -7,31 +7,37 @@ id: Assignment
 roles: [dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work that a dev builds and a reviewer checks."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
-          hand-off: {uses: leave, roles: dev, to: review, do: [unassign]}   # releases the lease, then clears the pin: the reviewer starts unassigned
-          park: {roles: dev, to: parked, if: {lease-claimed-by: true}}   # a pause is not a hand-off: no `unassign`, so the pin and the lease stay
+          claim: {roles: dev, description: "A dev takes the story."}
+          hand-off: {uses: leave, roles: dev, to: review, do: [unassign], description: "The dev hands the story to review and clears any assignment."} # releases the lease, then clears the pin: the reviewer starts unassigned
+          park: {roles: dev, to: parked, if: {lease-claimed-by: true}, description: "The dev pauses the story and keeps the lease and assignment."} # a pause is not a hand-off: no `unassign`, so the pin and the lease stay
       parked:
+        description: "The story is paused."
         actions:
-          resume: {roles: human, to: backlog, do: [unassign]}   # the human ends the pin
+          resume: {roles: human, to: backlog, do: [unassign], description: "A human puts the story back in the backlog and clears the assignment."} # the human ends the pin
       review:
+        description: "The story waits for a reviewer."
         actions:
-          claim: {roles: reviewer}
-          approved: {uses: leave, roles: reviewer, to: done}
-      done: {satisfies-dependencies: true}
+          claim: {roles: reviewer, description: "A reviewer takes the story."}
+          approved: {uses: leave, roles: reviewer, to: done, description: "The reviewer accepts the story and it is done."}
+      done: {satisfies-dependencies: true, description: "The reviewer accepted the story."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

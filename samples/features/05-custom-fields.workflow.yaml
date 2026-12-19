@@ -9,9 +9,9 @@ id: Custom fields
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 parts:
   estimate: {type: number}
@@ -21,10 +21,12 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that sets defaults on its tasks when it starts."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story."}
           started:
             uses: leave
             roles: dev
@@ -37,27 +39,34 @@ types:
                 set:
                   estimate: {if: [{"==": [{var: target.estimate}, null]}, 1, {var: target.estimate}]}
                   team: platform
+            description: "The dev starts the story and sets an estimate and team on its backlog tasks."
       in-progress:
+        description: "The story is being worked."
         actions:
-          finished: {roles: dev, to: done}
-      done: {}
+          finished: {roles: dev, to: done, description: "The dev finishes the story."}
+      done: {description: "The story is finished."}
   task:
     initial: backlog
+    description: "One step of a story."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the task."}
           finish:
             uses: leave
             roles: dev
             to: done
             # Clear the flag on the item itself as it finishes.
             effects: [{target: self, set: {urgent: false}}]
-      done: {satisfies-dependencies: true}
+            description: "The dev finishes the task and marks it not urgent."
+      done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

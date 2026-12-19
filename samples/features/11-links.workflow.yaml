@@ -6,8 +6,8 @@ id: Links
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 parts:
   links: {type: object, additionalProperties: {type: array, items: {type: string}}}
@@ -15,13 +15,15 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that can depend on or relate to other stories."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
-          finish: {uses: leave, roles: dev, to: done}
+          claim: {roles: dev, description: "A dev takes the story."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the story."}
       # A `depends-on` edge to a story in this state counts as met.
-      done: {satisfies-dependencies: true}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
 
 links:
   # Claim guard on the source: a story waits until every story it depends on is done.

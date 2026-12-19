@@ -220,6 +220,7 @@ Any failure returns every reason and writes nothing. `submit(..., dryRun: true)`
 
 | Key | Meaning |
 |---|---|
+| `description` | Optional text for people: what the type is. The export carries it. The engine never reads it. See [Descriptions](#descriptions). |
 | `initial` | State a new item starts in. Required. |
 | `states` | States and their actions ([States](#states)). Required. |
 | `id-format` | Id template for children of this type filed under a parent. See below. |
@@ -243,6 +244,7 @@ Child ids are `<parent>.<key>` for a keyed entry, else `<parent>.<n>`, unless th
 ```yaml
 types:
   idea:
+    description: A rough idea waiting to be worked.
     root:
       id-prefix: IDEA-
       id-width: 3
@@ -273,10 +275,20 @@ types:
     id-format: "{parent}-F{n}"
 ```
 
+### Descriptions
+
+`description:` is optional on a type, a state, an action and a root `actions:` template. It is text for people: the engine never reads it, and `aw export-workflow` carries it on the type, state and move.
+
+- Kept as written, no trim. Block scalars (`|`, `>`) are kept as parsed.
+- Blank, `null`, a list, a map, or an unquoted number or `true`/`false` is `invalid-value` at the key's path. Quote such text: `"5"`.
+- A template's text is inherited by each use; the use's own text replaces it. `as:` variants, each event of an `on:` list and the `fire` route of an action share the action's text.
+- The handler move the engine adds to every state when the workflow uses effects has no text.
+
 ## States
 
 | Key | Meaning |
 |---|---|
+| `description` | Optional text for people: what the state means. The export carries it. |
 | `actions` | The moves from this state ([Actions](#actions)). |
 | `satisfies-dependencies` | `true`: an item here satisfies a dependency on it. |
 | `satisfies-siblings` | `true`: `children` guards may select the state by class. |
@@ -286,6 +298,7 @@ types:
 
 ```yaml states
 in-review:
+  description: A reviewer is checking the work.
   satisfies-siblings: true
   context:
     parts: [summary]
@@ -301,6 +314,7 @@ An action is a move. It says who (`roles`, required), where (`to`), under which 
 
 | Key | Meaning |
 |---|---|
+| `description` | Optional text for people: what the move does. The export carries it. A template's text is inherited by each use; the use's own text replaces it. |
 | `roles` | One role, a list, a role set, `everyone`, `claimers`, `system`. |
 | `to` | Target state. `return` ([Return](#return)). Absent: in place. |
 | `uses` | Borrow a template under another name. |
@@ -461,6 +475,7 @@ escalate:
 `if:` is one guard map or a list.
 
 ```yaml action
+description: A person accepts the work.
 roles: human
 to: done
 if:

@@ -7,21 +7,23 @@ id: Ask and answer
 roles: [dev, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # The asker keeps the lease while parked: a move never touches it, so there is no release step here.
   ask:
     roles: claimers            # every role that holds a claim
     to: awaiting-decision
     if: {lease-claimed-by: true}
     output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}
+    description: "The holder parks the item with a human by filing decisions; the claim stays with the asker."
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
   # Fires by itself once every decision under the item is answered. `return` goes back to the state the item parked from.
   resume:
     roles: system
     on: child-settled
     to: return
     if: {children: {type: decision, all-in: {class: terminal}, min: 1}}
+    description: "Returns the item to the state it parked from once every decision under it is answered."
 
 label: title
 parts:
@@ -34,35 +36,43 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that a dev can park with a human to ask questions."
     states:
       backlog:
+        description: "The story waits for a dev."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story."}
           ask:
           # `return-to` overrides the origin for this park: the answer lands in rework, not back in backlog.
-          escalate: {roles: dev, to: awaiting-decision, return-to: rework, if: {lease-claimed-by: true}, output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}}
-          finish: {uses: leave, roles: dev, to: done}
+          escalate: {roles: dev, to: awaiting-decision, return-to: rework, if: {lease-claimed-by: true}, output: {schema: schemas/ask.json, children: {items: {types: [decision]}}}, description: "The dev parks the story with a human and it returns to rework when answered."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the story."}
       rework:
+        description: "The story is back with a dev after an answer."
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story again."}
           ask:
-          finish: {uses: leave, roles: dev, to: done}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the story."}
       awaiting-decision:
+        description: "The story is parked until every decision under it is answered."
         actions:
           resume:
-      done: {satisfies-dependencies: true}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
   decision:
     initial: open
+    description: "A question for a human."
     states:
       open:
+        description: "The question waits for an answer."
         actions:
           # Only roles with an `answer` action are humans: agents cannot answer.
-          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}}
-      answered: {satisfies-dependencies: true}
+          answer: {roles: human, to: answered, output: {schema: schemas/answer.json}, description: "A human answers the question."}
+      answered: {satisfies-dependencies: true, description: "The question has an answer."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

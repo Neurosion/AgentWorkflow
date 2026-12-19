@@ -6,22 +6,25 @@ id: Derived
 roles: [architect, dev, human]
 
 actions:
-  claim: {lease: true}
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 types:
   story:
     initial: backlog
+    description: "A unit of work with labels worked out from its tasks, flags and lease."
     states:
       backlog:
+        description: "The story waits for an architect."
         actions:
-          claim: {roles: architect}
-          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}}
+          claim: {roles: architect, description: "An architect takes the story."}
+          planned: {uses: leave, roles: architect, to: in-progress, output: {schema: schemas/story-planned.json, children: {items: {types: [task]}}}, description: "The architect files the tasks and the story is in progress."}
       in-progress:
+        description: "The tasks of the story are being worked."
         actions:
-          claim: {roles: architect}
-          finished: {uses: leave, roles: architect, to: done}
-      done: {satisfies-dependencies: true}
+          claim: {roles: architect, description: "An architect takes the story."}
+          finished: {uses: leave, roles: architect, to: done, description: "The architect finishes the story."}
+      done: {satisfies-dependencies: true, description: "The story is finished."}
     derived:
       # Rules are tried in order; the first whose `when` holds names the item.
       - {name: blocked, when: [{children: flag, any-in: open}]}
@@ -29,16 +32,20 @@ types:
       - {name: waiting-on-tasks, state: in-progress, when: [{children: task, any-in: backlog}]}
   task:
     initial: backlog
+    description: "One step of a story."
     states:
       backlog:
+        description: "The task waits for a dev."
         actions:
-          claim: {roles: dev}
-          finish: {uses: leave, roles: dev, to: done}
-      done: {satisfies-dependencies: true}
+          claim: {roles: dev, description: "A dev takes the task."}
+          finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the task."}
+      done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}

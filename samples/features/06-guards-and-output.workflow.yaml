@@ -7,9 +7,9 @@ id: Guards and output
 roles: [analyst, dev, reviewer, human]
 
 actions:
-  claim: {lease: true}
+  claim: {lease: true, description: "Takes the item's lease so one agent works it at a time."}
   # A move never touches the lease, so every way out of a claimed state holds the check and the release.
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}
+  leave: {if: {lease-claimed-by: true}, do: [lease-release], description: "The holder gives up the lease as the item moves on."}
 
 parts:
   links: {type: object, additionalProperties: {type: array, items: {type: string}}}
@@ -32,10 +32,12 @@ parts:
 types:
   story:
     initial: backlog
+    description: "A unit of work that an analyst defines, a dev builds and a reviewer checks."
     states:
       backlog:
+        description: "The story waits for an analyst to define it."
         actions:
-          claim: {roles: analyst}
+          claim: {roles: analyst, description: "An analyst takes the story."}
           defined:
             uses: leave
             roles: analyst
@@ -43,21 +45,24 @@ types:
             output:
               # The submit's `output` object is checked against this JSON Schema first.
               schema: schemas/story-backlog.json
+            description: "The analyst submits the description and criteria."
               # Each schema property named after a part writes that part: description and use-cases as text, criteria as a list
               # of `AC<n>: text` lines, and depends-on and relates-to link the story to other items.
       defined:
+        description: "The story is defined and waits for a dev."
         # What a claimer reads: these parts of the item, by part name.
         context: {parts: [description, criteria]}
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story."}
           # Refuse the submit unless the note already has a Description section.
-          built: {uses: leave, roles: dev, to: in-review, if: {sections-present: Description}}
+          built: {uses: leave, roles: dev, to: in-review, if: {sections-present: Description}, description: "The dev submits the built story once it has a description."}
       in-review:
+        description: "The built story waits for a reviewer."
         output: {schema: schemas/review-pending.json}
         actions:
-          claim: {roles: reviewer}
+          claim: {roles: reviewer, description: "A reviewer takes the story."}
           # `when` picks the action from one output field, so the submit needs no trigger name.
-          approved: {uses: leave, roles: reviewer, to: merging, when: {outcome: clean}}
+          approved: {uses: leave, roles: reviewer, to: merging, when: {outcome: clean}, description: "The reviewer finds no problems and the story moves to merging."}
           changes-requested:
             uses: leave
             roles: reviewer
@@ -65,21 +70,25 @@ types:
             when: {outcome: findings}
             # Refuse while review records are still open.
             if: {no-unresolved: [review-pass]}
+            description: "The reviewer finds problems and sends the story back to defined."
       merging:
+        description: "The approved story waits for a dev to merge it."
         # `activities` lists the activity kinds a submit from this state may record.
         output: {schema: schemas/story-merging.json, activities: [merge]}
         actions:
-          claim: {roles: dev}
+          claim: {roles: dev, description: "A dev takes the story to merge it."}
           # The submit must carry a non-empty `activities` field before the story can be done.
-          landed: {uses: leave, roles: dev, to: done, if: {fields-present: activities}}
-      done: {satisfies-dependencies: true}
+          landed: {uses: leave, roles: dev, to: done, if: {fields-present: activities}, description: "The dev records the merge and the story is done."}
+      done: {satisfies-dependencies: true, description: "The story is merged and finished."}
   flag:
     initial: open
+    description: "A problem that stays open until a human closes it."
     states:
       open:
+        description: "The problem is still open."
         actions:
-          close: {roles: human, to: closed}
-      closed: {}
+          close: {roles: human, to: closed, description: "A human closes the flag."}
+      closed: {description: "The problem is closed."}
 
 # Relation types a submit may write. Only the declared direction is stored; `inverse` names the other end.
 links:
