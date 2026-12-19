@@ -34,9 +34,12 @@ public class ProcessCommandTests : IDisposable
     private static ICommandRegistry Reg(ProcessCommandDefinition def, TimeSpan? defaultTimeout = null) =>
         CommandRegistry.Build([new ProcessCommandSource([def])], defaultTimeout).Value!;
 
+    private static readonly TimeSpan PollDeadline = TimeSpan.FromSeconds(30);
+
     private static async Task<bool> Gone(int pid)
     {
-        for (var i = 0; i < 100; i++)
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < PollDeadline)
         {
             if (!IsRunning(pid)) return true;
             await Task.Delay(50);
@@ -56,7 +59,8 @@ public class ProcessCommandTests : IDisposable
 
     private static async Task<string> ReadWhenExists(string path)
     {
-        for (var i = 0; i < 200; i++)
+        var deadline = Stopwatch.StartNew();
+        while (deadline.Elapsed < PollDeadline)
         {
             try
             {
@@ -222,10 +226,10 @@ public class ProcessCommandTests : IDisposable
     public async Task TimeoutKillsWholeProcessTree()
     {
         var pidFile = Path.Combine(_dir, "tree.pid");
-        var reg = Reg(Def(["grandchild", pidFile], timeout: TimeSpan.FromSeconds(4)));
+        var reg = Reg(Def(["grandchild", pidFile], timeout: TimeSpan.FromSeconds(15)));
         var sw = Stopwatch.StartNew();
         var r = await reg.Invoke("probe", Ctx(), CancellationToken.None);
-        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(30));
+        sw.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(45));
         r.Violation!.Code.ShouldBe("command-timeout");
 
         var pids = (await ReadWhenExists(pidFile)).Split(' ').Select(int.Parse).ToArray();

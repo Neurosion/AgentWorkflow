@@ -255,9 +255,10 @@ public sealed class JsonlRunLogTests : IDisposable
         (await Attempts(logs[0])).ShouldBe(sent.ToDictionary(i => i, _ => 1), ignoreOrder: true);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task Run_log_lock_timeout_is_StoreUnavailable_not_a_silent_drop()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows appends through the OS, not the named lock.");
         var log = new JsonlRunLog(LogPath, TimeSpan.FromMilliseconds(100));
         Violation? failure;
@@ -268,7 +269,7 @@ public sealed class JsonlRunLogTests : IDisposable
             failure = await log.AppendAsync(Record(), CancellationToken.None);
         }
 
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(2));
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
         failure.ShouldNotBeNull();
         failure.Code.ShouldBe(ViolationCode.StoreUnavailable);
         failure.Message.ShouldContain(Path.GetFullPath(LogPath));

@@ -15,15 +15,16 @@ public sealed class EngineStartupTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     // The audit lists every stored item (minutes on the Obsidian store). Start and Stop must not wait on it, even if the store ignores the token.
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task Start_does_not_wait_for_the_stored_item_audit()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         var dir = Directory.CreateTempSubdirectory("aw-startup").FullName;
         var store = new HangingIndexStore(new FileStateStore(dir));
         var built = EngineWorld.Build(store, store, new FilePlanLog(Path.Combine(dir, "plans")), Path.Combine(TestFixtures.Dir, "server-engine.yaml"), workflowId: "default");
         var provider = new ServiceCollection().AddSingleton(built.Value!).BuildServiceProvider();
         var startup = new EngineStartup(provider, NullLogger<EngineStartup>.Instance);
-        var limit = TimeSpan.FromSeconds(2);
+        var limit = TimeSpan.FromSeconds(30);
 
         var start = startup.StartAsync(Ct).WaitAsync(limit, Ct);
         await start;

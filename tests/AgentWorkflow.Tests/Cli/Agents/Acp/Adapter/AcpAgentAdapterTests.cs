@@ -138,7 +138,7 @@ public sealed class AcpAgentAdapterTests : IDisposable
 
     public AcpAgentAdapterTests() => Directory.CreateDirectory(_root);
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => TempFolder.Delete(_root);
 
     private string KeyDir => Path.Combine(_root, "keys");
 

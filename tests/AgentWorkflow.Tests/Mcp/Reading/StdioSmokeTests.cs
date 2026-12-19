@@ -75,7 +75,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
         }
         finally
         {
-            Directory.Delete(planted, recursive: true);
+            TempFolder.Delete(planted);
         }
     }
 
@@ -101,7 +101,7 @@ public sealed class StdioSmokeTests : IAsyncDisposable
 
     public ValueTask DisposeAsync()
     {
-        Directory.Delete(_root, recursive: true);
+        TempFolder.Delete(_root);
         return ValueTask.CompletedTask;
     }
 }

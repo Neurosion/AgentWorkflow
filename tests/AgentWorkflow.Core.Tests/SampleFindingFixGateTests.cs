@@ -183,11 +183,15 @@ public sealed class SampleFindingFixGateTests : IDisposable
         Logged().ShouldBe(new[] { "lint", "build", "run-tests" }.Take(ran));
     }
 
+    // Only the check under test gets the short timeout; the others keep the catalog values so load cannot time them out first.
+    private static string ShortenTimeout(string catalog, string check) =>
+        System.Text.RegularExpressions.Regex.Replace(catalog, "(\\n  " + System.Text.RegularExpressions.Regex.Escape(check) + ":\\n(?:.*\\n)*?    timeout: )\\S+", "${1}2s");
+
     // TC29
     [Fact]
     public async Task A_check_that_times_out_refuses_the_fix_naming_it()
     {
-        World(edit: t => t.Replace("timeout: 5m", "timeout: 2s").Replace("timeout: 10m", "timeout: 2s").Replace("timeout: 45m", "timeout: 2s"));
+        World(edit: t => ShortenTimeout(t, "lint"));
         await Claim();
         Commit("src/A.cs");
         Commit("lint.sleep");

@@ -11,7 +11,7 @@ public sealed class BenchSmokeTests : IDisposable
 
     private readonly string _out = Directory.CreateTempSubdirectory("aw-bench-smoke").FullName;
 
-    public void Dispose() => Directory.Delete(_out, recursive: true);
+    public void Dispose() => TempFolder.Delete(_out);
 
     // The test binary sits in <repo>/tests/AgentWorkflow.Tests/bin/<config>/<tfm>; the bench is built beside it by the project reference.
     private static string BenchDll()

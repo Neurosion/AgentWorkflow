@@ -122,7 +122,7 @@ public sealed class TelemetryStatusTests
         }
         finally
         {
-            Directory.Delete(store, recursive: true);
+            TempFolder.Delete(store);
         }
     }
 

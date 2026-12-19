@@ -20,7 +20,8 @@ permissions:
 
 # Supersede stale PR runs; never cancel a main (release) run in progress. Runs on main queue in this group, so two
 # pushes release two consecutive versions. GitHub keeps one pending run per group: a third rapid push cancels the
-# queued second run and that version is skipped (docs/dev-setup.md). No second job-level group: it would add nothing.
+# queued second run, and the next push's release includes its commits, so version numbers have no gap
+# (docs/releasing.md#runs-queue). No second job-level group: it would add nothing.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

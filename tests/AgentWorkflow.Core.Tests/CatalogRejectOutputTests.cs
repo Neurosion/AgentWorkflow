@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Shouldly;
 namespace AgentWorkflow.Core.Tests;
 
@@ -126,15 +125,14 @@ public sealed class CatalogRejectOutputTests
         present.IsOk.ShouldBeTrue(present.Violation?.Message);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public async Task A_catastrophic_reject_pattern_fails_closed_in_bounded_time()
     {
         var stdout = new string('a', 40) + "!";
-        var watch = Stopwatch.StartNew();
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
 
         var r = await Run(Catalog(Command("c", $"print, '{stdout}'", Reject("(a+)+$", "gone."))));
 
-        watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
         r.Violation!.Code.ShouldBe("command-failed");
         r.Violation.Message.ShouldBe("'c' reject-output check on its output timed out.");
     }

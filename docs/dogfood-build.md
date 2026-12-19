@@ -46,7 +46,7 @@ flowchart LR
 
 ### What a builder sees
 
-Only its slice: the criteria plus the `target`, `pattern`, `check` and `notes` parts, delivered through `get_context` and the prompt's `{context}`. It never reads vault notes or design documents.
+Only its slice: the criteria plus the `target`, `pattern`, `check` and `notes` parts, delivered through `get_context` and the prompt's `{context}`. It never reads the wider notes or design documents of the project.
 
 ## Splitting a story into slices
 
@@ -56,7 +56,7 @@ Each slice:
 - has one to four criteria that only this slice must meet;
 - names the files or symbols to change in `Target`, and the command that proves the change in `Check`;
 - names existing code to copy in `Pattern`, when there is some;
-- is written in compressed caveman-ultra prose, so the brief stays small.
+- is written tersely, so the brief stays small.
 
 Pick the tier:
 
@@ -93,35 +93,70 @@ Obsidian settings:
 - `Store__Obsidian__Folder` and `Engine__PlanLogPath` (no default plan log).
 - `Store__Obsidian__Vault`: the vault name, passed as `vault=<name>` on every CLI call. Unset, the CLI uses its active vault.
 
-A fresh store numbers its stories from `PROJ-001`, so the engine's ids do not match the vault's ids. Put the vault id in each story's title or description.
+A fresh store numbers its stories from `PROJ-001`, so the engine's ids do not match the ids of any other tracker. Put an id from another tracker in each story's title or description.
 
-1. Copy `samples/run/build.env.example` to `.agentworkflow/build.env`. Replace `<repo>` and `<home>` with absolute paths.
-2. Make a signing key pair at the two `Session__*KeyPath` paths, then mint a human token:
+Prerequisites: `aw` on your `PATH` ([install it](dev-setup.md#install-aw-from-the-feed)) and `openssl` (on Windows it ships with Git Bash; run the `openssl` commands there). Each `aw` command prompts for the key passphrase. For headless runs set `Session__Passphrase__From` to `env` or `file` ([configuration](configuration.md)).
+
+1. Copy `samples/run/build.env.example` to `.agentworkflow/build.env`. Replace `<repo>` and `<home>` with absolute paths. The file store folder must exist:
 
    ```sh
-   aw mint-token --workflow build --roles human --actor <you> --env-file .agentworkflow/build.env
+   mkdir -p <repo>/.agentworkflow/build-items
    ```
 
-3. Create each story. Write the output JSON to a file and pass it with `@`:
+2. Make the signing key pair at the two `Session__*KeyPath` paths. The launcher loads only a passphrase-encrypted P-256 key. `openssl genpkey` prompts for a passphrase; remember it, every `aw` command asks for it. Each tool verb signs its own token from the private key, so no token is minted.
 
    ```sh
-   aw create --type story --Identity:Role human --output @story.json --env-file .agentworkflow/build.env
+   mkdir -p <home>/.agentworkflow/keys
+   openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -aes-256-cbc -out <home>/.agentworkflow/keys/agentworkflow-build.private.pem
+   openssl pkey -in <home>/.agentworkflow/keys/agentworkflow-build.private.pem -pubout -out <home>/.agentworkflow/keys/agentworkflow-build.public.pem
+   chmod 600 <home>/.agentworkflow/keys/agentworkflow-build.private.pem
+   ```
+
+   `chmod 600` applies on Linux and macOS. `openssl pkey` prompts for the passphrase too.
+3. Create each story. Write the output JSON to a file and pass it with `@`. The tool verbs default to the `default` workflow, so name `build`:
+
+   ```sh
+   aw create --type story --Identity:Role human --Identity:Workflow build --output @story.json --env-file .agentworkflow/build.env
    ```
 
    ```json
    {
      "title": "...",
      "description": "...",
-     "criteria": ["..."],
-     "depends-on": ["<id of the previous story>"]
+     "criteria": ["..."]
    }
    ```
 
-   - `depends-on` only for a chained story: create each story after the one it names. Format: [`samples/schemas/build-create.json`](../samples/schemas/build-create.json), which refuses any other field.
-4. Split each story you want built. The format is [`samples/schemas/build-slices.json`](../samples/schemas/build-slices.json).
+   - A chained story adds `depends-on` with the id of the story it needs. Create each story after the one it names. Format: [`samples/schemas/build-create.json`](../samples/schemas/build-create.json), which refuses any other field.
+
+   ```json
+   {
+     "title": "...",
+     "description": "...",
+     "criteria": ["..."],
+     "depends-on": ["PROJ-001"]
+   }
+   ```
+
+4. Split each story you want built. The format is [`samples/schemas/build-slices.json`](../samples/schemas/build-slices.json). Example `slices.json`:
+
+   ```json
+   {
+     "items": [
+       {
+         "type": "slice-low",
+         "key": "first",
+         "title": "...",
+         "criteria": ["..."],
+         "target": "src/Example.cs",
+         "check": "dotnet test --filter-class *ExampleTests"
+       }
+     ]
+   }
+   ```
 
    ```sh
-   aw submit <story> --Identity:Role human --trigger sliced --output @slices.json --env-file .agentworkflow/build.env
+   aw submit <story> --Identity:Role human --Identity:Workflow build --trigger sliced --output @slices.json --env-file .agentworkflow/build.env
    ```
 
 ## Start the run

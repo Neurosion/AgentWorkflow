@@ -24,7 +24,7 @@ public sealed partial class TroubleshootingDocsTests : IDisposable
 
     private readonly string _dir = Directory.CreateTempSubdirectory("aw-troubleshoot").FullName;
 
-    public void Dispose() => Directory.Delete(_dir, recursive: true);
+    public void Dispose() => TempFolder.Delete(_dir);
 
     [GeneratedRegex(@"^\| `(?<symptom>[^`]+)` \|")]
     private static partial Regex Row();

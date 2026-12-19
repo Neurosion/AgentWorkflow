@@ -49,9 +49,9 @@ public sealed class McpLaunchTelemetryTests : IDisposable
             Environment.SetEnvironmentVariable(name, value);
         }
 
-        Directory.Delete(_dir, recursive: true);
-        Directory.Delete(_keys, recursive: true);
-        Directory.Delete(_bin, recursive: true);
+        TempFolder.Delete(_dir);
+        TempFolder.Delete(_keys);
+        TempFolder.Delete(_bin);
     }
 
     [Fact]

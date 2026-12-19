@@ -21,7 +21,7 @@ public sealed partial class NewcomerDocsTests : IDisposable
 
     private readonly string _temp = Directory.CreateTempSubdirectory("aw-newcomer").FullName;
 
-    public void Dispose() => Directory.Delete(_temp, recursive: true);
+    public void Dispose() => TempFolder.Delete(_temp);
 
     [GeneratedRegex(@"```(?<lang>\w*)\n(?<body>.*?)```", RegexOptions.Singleline)]
     private static partial Regex Fence();

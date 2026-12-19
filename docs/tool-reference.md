@@ -16,7 +16,7 @@ Every MCP tool the server offers, by launch profile.
 | `operator` (`Server:Profile=operator`) | `workflow_summary`, `check_relations`, `get_role_tools`, `list_pending_plans`, `resolve_plan`, `resume_plans` | Whole-store reports, role audits, recovery of crashed plans |
 
 - A tool is registered only in its profile. An agent connection offers no operator tool, and an operator connection offers no agent tool. Calling an unregistered name is an MCP unknown-tool error.
-- Operator tools also check the caller's role against the workflow's top-level `operators:` list. Another role gets `role-denied`.
+- Operator tools also check the caller's role against the workflow's top-level `operators:` list. Another role gets `role-denied`. The starter presets `kanban` and getting-started name `human` as their operator.
 
   | `operators:` | Who may call operator tools |
   |---|---|
@@ -413,6 +413,8 @@ Violations:
 | `role-denied` | The role may not create this type |
 | `schema-invalid` | `output` is not an object, or the schema refused it |
 | a guard code | A guard refused it |
+
+A value that fits none of its accepted shapes is one problem listing them: `$.criteria[1]: fits none of its accepted shapes: Expected type(s): 'String' but actual is 'Number' | Expected type(s): 'Object' but actual is 'Number'`. A value that fits one shape adds no problem for the others.
 
 ### `check_file_scope`
 

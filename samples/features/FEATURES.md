@@ -66,7 +66,7 @@ Each feature has one sample that introduces it. A sample uses only features from
 
 | Sample | Use |
 |---|---|
-| `../getting-started.workflow.yaml` | two roles, dev then reviewer; the [getting started](../../docs/getting-started.md) walk-through |
+| `../getting-started.workflow.yaml` | dev and reviewer work, `human` reads the board; the [getting started](../../docs/getting-started.md) walk-through |
 | `../default.workflow.yaml` | realistic default: stories, tasks, review, ask, issues |
 | `../pr-flow.workflow.yaml` | dev-review landing through a pull request (needs `Commands:Path`) |
 | `../agentworkflow.workflow.yaml` | this repo's own workflow |

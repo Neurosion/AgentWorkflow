@@ -67,6 +67,29 @@ types:
         satisfies-dependencies: true
 ```
 
+<details>
+<summary>Whole file after step 1</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - human
+types:
+  story:
+    initial: open
+    states:
+      open:
+        actions:
+          finish:
+            roles: dev
+            to: done
+      done:
+        satisfies-dependencies: true
+```
+
+</details>
+
 ### 2. Actions and a shared rule
 
 - A move the file does not list is refused. Here there is no move from `in-progress` to `done`, so no one skips the review.
@@ -103,8 +126,53 @@ types:
           changes-requested:
             roles: human
             to: open
-      cancelled: {}
+      cancelled:
 ```
+
+<details>
+<summary>Whole file after step 2</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - human
+actions:
+  cancelled:
+    roles: human
+    to: cancelled
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+      in-progress:
+        actions:
+          submitted:
+            roles: dev
+            to: in-review
+      in-review:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      done:
+        satisfies-dependencies: true
+      cancelled:
+```
+
+</details>
 
 ### 3. A claim, a lease, an expiry
 
@@ -146,6 +214,67 @@ actions:
             to: open
             do: [lease-release]
 ```
+
+<details>
+<summary>Whole file after step 3</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - human
+actions:
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+      in-progress:
+        actions:
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+          release:             # the holder gives the claim back
+            uses: leave
+            roles: dev
+            to: open
+          expire:              # abandoned work returns
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      in-review:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      done:
+        satisfies-dependencies: true
+      cancelled:
+```
+
+</details>
 
 ### 4. A review with a round limit
 
@@ -199,6 +328,96 @@ actions:
 
 Written findings, each fixed before approval: [reference Output](workflow-reference.md#output) and `samples/features/17-review-and-findings.workflow.yaml`.
 
+<details>
+<summary>Whole file after step 4</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - reviewer
+  - human
+actions:
+  claim:
+    lease: true
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+      in-progress:
+        actions:
+          submitted:
+            uses: leave
+            roles: dev
+            to: in-review
+          release:             # the holder gives the claim back
+            uses: leave
+            roles: dev
+            to: open
+          expire:              # abandoned work returns
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      in-review:
+        actions:
+          claim:
+            roles: reviewer
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+            if:
+              iterations:
+                of: in-review
+                fewer-than: 3
+                reset-on: [stuck]
+          escalated:
+            uses: leave
+            roles: reviewer
+            to: stuck
+            if:
+              iterations:
+                of: in-review
+                at-least: 3
+                reset-on: [stuck]
+      stuck:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      done:
+        satisfies-dependencies: true
+      cancelled:
+```
+
+</details>
+
 ### 5. Child items
 
 - A submit files children with `output: {children: {items: {types: [task]}}}`.
@@ -237,6 +456,123 @@ Written findings, each fixed before approval: [reference Output](workflow-refere
             if:
               parent-in: in-progress
 ```
+
+<details>
+<summary>Whole file after step 5</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - reviewer
+  - human
+actions:
+  claim:
+    lease: true
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          claim:                 # claim in place, to plan
+            roles: dev
+          planned:
+            uses: leave
+            roles: dev
+            to: in-progress
+            output:
+              children:
+                items:
+                  types: [task]
+      in-progress:
+        actions:
+          tasks-done:
+            roles: system
+            on: child-settled
+            to: in-review
+            if:
+              children:
+                type: task
+                all-in:
+                  class: terminal
+                min: 1
+      in-review:
+        actions:
+          claim:
+            roles: reviewer
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+            if:
+              iterations:
+                of: in-review
+                fewer-than: 3
+                reset-on: [stuck]
+          escalated:
+            uses: leave
+            roles: reviewer
+            to: stuck
+            if:
+              iterations:
+                of: in-review
+                at-least: 3
+                reset-on: [stuck]
+      stuck:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      done:
+        satisfies-dependencies: true
+      cancelled:
+  task:
+    initial: open
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+            if:
+              parent-in: in-progress
+      in-progress:
+        actions:
+          finished:
+            uses: leave
+            roles: dev
+            to: done
+          expire:
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      done:
+        satisfies-dependencies: true
+```
+
+</details>
 
 ### 6. Asking a human
 
@@ -286,6 +622,187 @@ parts:
     title: Answer
 ```
 
+<details>
+<summary>Whole file after step 6</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - reviewer
+  - human
+label: title
+parts:
+  title:
+    type: string
+    minLength: 1
+    title: Title
+  answer:
+    type: string
+    contentMediaType: text/markdown    # stored as the Answer section
+    title: Answer
+actions:
+  claim:
+    lease: true
+  ask:
+    roles: claimers
+    to: awaiting-decision
+    if:
+      lease-claimed-by: true
+    output:
+      children:
+        items:
+          types: [decision]
+  resume:
+    roles: system
+    on: child-settled
+    to: return
+    if:
+      children:
+        type: decision
+        all-in:
+          class: terminal
+        min: 1
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          claim:                 # claim in place, to plan
+            roles: dev
+          ask:
+          planned:
+            uses: leave
+            roles: dev
+            to: in-progress
+            output:
+              children:
+                items:
+                  types: [task]
+      in-progress:
+        actions:
+          tasks-done:
+            roles: system
+            on: child-settled
+            to: in-review
+            if:
+              children:
+                type: task
+                all-in:
+                  class: terminal
+                min: 1
+      in-review:
+        actions:
+          claim:
+            roles: reviewer
+          ask:
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+            if:
+              iterations:
+                of: in-review
+                fewer-than: 3
+                reset-on: [stuck]
+          escalated:
+            uses: leave
+            roles: reviewer
+            to: stuck
+            if:
+              iterations:
+                of: in-review
+                at-least: 3
+                reset-on: [stuck]
+      stuck:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      awaiting-decision:
+        actions:
+          resume:
+      done:
+        satisfies-dependencies: true
+      cancelled:
+  task:
+    initial: open
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+            if:
+              parent-in: in-progress
+      in-progress:
+        actions:
+          finished:
+            uses: leave
+            roles: dev
+            to: done
+          expire:
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      done:
+        satisfies-dependencies: true
+  decision:
+    initial: open
+    states:
+      open:
+        actions:
+          answer:
+            roles: human
+            to: answered
+            output:
+              schema: schemas/answer.json
+      answered:
+        satisfies-dependencies: true
+```
+
+The `answer` action reads its output shape from a file. Save it as `schemas/answer.json` beside the workflow file; steps 7 and 8 keep using it:
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["answer"],
+  "properties": {
+    "answer": {
+      "type": "string",
+      "pattern": "\\S",
+      "description": "The answer to the decision's question."
+    }
+  }
+}
+```
+
+</details>
+
 ### 7. Dependencies
 
 A claim waits until each target is in a `satisfies-dependencies` state.
@@ -303,6 +820,180 @@ links:
         inputs:
           link: depends-on
 ```
+
+<details>
+<summary>Whole file after step 7</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - reviewer
+  - human
+label: title
+parts:
+  title:
+    type: string
+    minLength: 1
+    title: Title
+  answer:
+    type: string
+    contentMediaType: text/markdown    # stored as the Answer section
+    title: Answer
+actions:
+  claim:
+    lease: true
+  ask:
+    roles: claimers
+    to: awaiting-decision
+    if:
+      lease-claimed-by: true
+    output:
+      children:
+        items:
+          types: [decision]
+  resume:
+    roles: system
+    on: child-settled
+    to: return
+    if:
+      children:
+        type: decision
+        all-in:
+          class: terminal
+        min: 1
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+links:
+  - name: depends-on
+    sources: [story, task]
+    targets: [story, task]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if:
+      - command: deps-satisfied
+        inputs:
+          link: depends-on
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          claim:                 # claim in place, to plan
+            roles: dev
+          ask:
+          planned:
+            uses: leave
+            roles: dev
+            to: in-progress
+            output:
+              children:
+                items:
+                  types: [task]
+      in-progress:
+        actions:
+          tasks-done:
+            roles: system
+            on: child-settled
+            to: in-review
+            if:
+              children:
+                type: task
+                all-in:
+                  class: terminal
+                min: 1
+      in-review:
+        actions:
+          claim:
+            roles: reviewer
+          ask:
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+            if:
+              iterations:
+                of: in-review
+                fewer-than: 3
+                reset-on: [stuck]
+          escalated:
+            uses: leave
+            roles: reviewer
+            to: stuck
+            if:
+              iterations:
+                of: in-review
+                at-least: 3
+                reset-on: [stuck]
+      stuck:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      awaiting-decision:
+        actions:
+          resume:
+      done:
+        satisfies-dependencies: true
+      cancelled:
+  task:
+    initial: open
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+            if:
+              parent-in: in-progress
+      in-progress:
+        actions:
+          finished:
+            uses: leave
+            roles: dev
+            to: done
+          expire:
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      done:
+        satisfies-dependencies: true
+  decision:
+    initial: open
+    states:
+      open:
+        actions:
+          answer:
+            roles: human
+            to: answered
+            output:
+              schema: schemas/answer.json
+      answered:
+        satisfies-dependencies: true
+```
+
+</details>
 
 ### 8. A command
 
@@ -322,10 +1013,196 @@ finished:
     - command: merge-branch
       with:
         ref: "{branch}"
+  after:
+    - command: delete-branch
+      with:
+        ref: "{branch}"
 ```
 
 - Mark a command `read-only: true` only if it changes nothing. Dry runs and claim previews skip every other command and warn.
 - Catalog grammar: [reference Commands](workflow-reference.md#commands). Catalogs for tests, merges and PRs: `samples/commands.yaml`, `docs/command-examples.md` in the repository.
+
+<details>
+<summary>Whole file after step 8</summary>
+
+```yaml
+id: my-team
+roles:
+  - dev
+  - reviewer
+  - human
+label: title
+parts:
+  title:
+    type: string
+    minLength: 1
+    title: Title
+  answer:
+    type: string
+    contentMediaType: text/markdown    # stored as the Answer section
+    title: Answer
+actions:
+  claim:
+    lease: true
+  ask:
+    roles: claimers
+    to: awaiting-decision
+    if:
+      lease-claimed-by: true
+    output:
+      children:
+        items:
+          types: [decision]
+  resume:
+    roles: system
+    on: child-settled
+    to: return
+    if:
+      children:
+        type: decision
+        all-in:
+          class: terminal
+        min: 1
+  cancelled:
+    roles: human
+    to: cancelled
+    do: [lease-release]    # a human holds no lease, so no holder check
+  leave:
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
+links:
+  - name: depends-on
+    sources: [story, task]
+    targets: [story, task]
+    cardinality: many
+    cycles: false
+    inverse: required-by
+    if:
+      - command: deps-satisfied
+        inputs:
+          link: depends-on
+types:
+  story:
+    initial: open
+    shared:
+      - in: non-terminal
+        actions:
+          cancelled:
+    states:
+      open:
+        actions:
+          claim:                 # claim in place, to plan
+            roles: dev
+          ask:
+          planned:
+            uses: leave
+            roles: dev
+            to: in-progress
+            output:
+              children:
+                items:
+                  types: [task]
+      in-progress:
+        actions:
+          tasks-done:
+            roles: system
+            on: child-settled
+            to: in-review
+            if:
+              children:
+                type: task
+                all-in:
+                  class: terminal
+                min: 1
+      in-review:
+        actions:
+          claim:
+            roles: reviewer
+          ask:
+          approved:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+            if:
+              iterations:
+                of: in-review
+                fewer-than: 3
+                reset-on: [stuck]
+          escalated:
+            uses: leave
+            roles: reviewer
+            to: stuck
+            if:
+              iterations:
+                of: in-review
+                at-least: 3
+                reset-on: [stuck]
+      stuck:
+        actions:
+          approved:
+            roles: human
+            to: done
+          changes-requested:
+            roles: human
+            to: open
+      awaiting-decision:
+        actions:
+          resume:
+      done:
+        satisfies-dependencies: true
+      cancelled:
+  task:
+    initial: open
+    states:
+      open:
+        actions:
+          start:
+            roles: dev
+            to: in-progress
+            lease: PT2H
+            if:
+              parent-in: in-progress
+      in-progress:
+        actions:
+          finished:
+            uses: leave
+            roles: dev
+            to: done
+            before:
+              - command: merge-branch
+                with:
+                  ref: "{branch}"
+            after:
+              - command: delete-branch
+                with:
+                  ref: "{branch}"
+          expire:
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
+      done:
+        satisfies-dependencies: true
+  decision:
+    initial: open
+    states:
+      open:
+        actions:
+          answer:
+            roles: human
+            to: answered
+            output:
+              schema: schemas/answer.json
+      answered:
+        satisfies-dependencies: true
+```
+
+</details>
 
 ## Common mistakes
 
@@ -342,6 +1219,19 @@ finished:
 - `submit` needs an `output` object even when empty (`{}`).
 - An effect `fire` needs a `roles: system` action with that trigger in every selected state.
 - Unknown keys fail load. Use only keys from the reference.
+
+### `with:` and `inputs:`
+
+Both hand values to a command. They sit in different places.
+
+| Key | Where | Values |
+|---|---|---|
+| `with:` | A command step of an action: `before` or `after` | May hold `{placeholders}` such as `{branch}`. The catalog fills them in for each move. |
+| `inputs:` | A link's `if` check (step 7) | Fixed values given once for the link. A `{...}` stays literal text. |
+
+Why: `with:` runs for one move, which has a branch and an output to fill in; `inputs:` runs for every item the link joins, so its values cannot depend on one move.
+
+A `{placeholder}` the catalog does not know under `with:` fails validation as `unknown placeholder`. Under `inputs:` the text is passed as written: a `link:` input of `{branch}` is refused as a link kind that is not declared.
 
 ## Next
 

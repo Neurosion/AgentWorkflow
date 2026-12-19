@@ -26,7 +26,7 @@ public sealed partial class PromtoolDashboardTests : IDisposable
         return dir.FullName;
     }
 
-    public void Dispose() => Directory.Delete(_work, recursive: true);
+    public void Dispose() => TempFolder.Delete(_work);
 
     [Fact]
     public async Task Fixtures_hold_for_delta_form_newest_snapshot_per_item_variables_and_drift()

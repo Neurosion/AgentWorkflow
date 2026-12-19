@@ -70,7 +70,8 @@ public sealed class WorkflowSnapshotServiceTests : IDisposable
 
     private static async Task Until(Func<bool> done)
     {
-        for (var i = 0; i < 200 && !done(); i++)
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (!done() && DateTime.UtcNow < until)
         {
             await Task.Delay(10, Ct);
         }

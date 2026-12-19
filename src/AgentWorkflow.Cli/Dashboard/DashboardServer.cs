@@ -57,17 +57,42 @@ public sealed class DashboardServer : IDisposable
         throw new IOException($"No free port in {preferred}-{preferred + attempts - 1}.");
     }
 
+    // Connect is short so free ports cost little; once something accepted, a busy dashboard gets time to answer.
+    private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(5);
+
+    private static async Task<bool> AcceptsAsync(int port, TimeSpan bound, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(bound);
+        using var client = new System.Net.Sockets.TcpClient();
+        try
+        {
+            await client.ConnectAsync(IPAddress.Loopback, port, timeout.Token);
+            return true;
+        }
+        catch (Exception e) when (e is System.Net.Sockets.SocketException or OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return false;
+        }
+    }
+
     // A dashboard already serving `identity` (same project) on one of the candidate ports, so a second launch can reuse it.
     public static async Task<Uri?> FindRunningAsync(int preferred, string identity, HttpClient http, CancellationToken ct, int attempts = 20)
     {
         for (var port = preferred; port < preferred + attempts; port++)
         {
             var url = new Uri($"http://127.0.0.1:{port}/");
+            if (!await AcceptsAsync(port, ConnectTimeout, ct))
+            {
+                continue;
+            }
+
             try
             {
-                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                timeout.CancelAfter(TimeSpan.FromMilliseconds(500));
-                using var doc = JsonDocument.Parse(await http.GetStringAsync(new Uri(url, "api/id"), timeout.Token));
+                using var answer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                answer.CancelAfter(AnswerTimeout);
+                using var doc = JsonDocument.Parse(await http.GetStringAsync(new Uri(url, "api/id"), answer.Token));
                 if (doc.RootElement.TryGetProperty("id", out var id) && id.GetString() == identity)
                 {
                     return url;

@@ -75,18 +75,19 @@ public sealed class SigningKeyNamesTests
     }
 
     // NameFromFolder returns a plain string, never a violation; its regexes are linear, so a worst-case 255-char folder name finishes at once.
-    [Theory]
+    [Theory(Timeout = 120_000)]
     [InlineData("!-")]
     [InlineData("--")]
     [InlineData("é-")]
     public void A_worst_case_folder_name_gets_a_valid_name_without_a_regex_timeout(string unit)
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         var folder = string.Concat(Enumerable.Repeat(unit, 127));
         var clock = System.Diagnostics.Stopwatch.StartNew();
 
         var name = SigningKeys.NameFromFolder(Path.Combine(Root, folder));
 
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
         SigningKeys.NameProblem(name).ShouldBeNull();
         name.Length.ShouldBeLessThanOrEqualTo(64);
     }

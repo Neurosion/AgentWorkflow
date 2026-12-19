@@ -13,7 +13,7 @@ public sealed partial class RuntimeIdentifiersTests : IDisposable
 
     private readonly string _temp = Directory.CreateTempSubdirectory("aw-rids").FullName;
 
-    public void Dispose() => Directory.Delete(_temp, recursive: true);
+    public void Dispose() => TempFolder.Delete(_temp);
 
     [GeneratedRegex("<RuntimeIdentifiers>(.*?)</RuntimeIdentifiers>")]
     private static partial Regex RidsElement();

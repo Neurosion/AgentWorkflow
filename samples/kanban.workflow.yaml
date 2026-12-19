@@ -4,6 +4,7 @@
 # `root` ships the prefix CARD-; setup (US-147) puts the project prefix in front of it.
 id: Kanban
 roles: [human, agent]
+operators: [human]   # human reads the board (workflow_summary); agent works cards only
 
 actions:
   leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease

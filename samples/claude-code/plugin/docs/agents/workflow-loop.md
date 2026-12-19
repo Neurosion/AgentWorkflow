@@ -80,6 +80,7 @@ commit?: string /^[0-9a-f]{7,40}$/  # Commit hash of the work, once merged.
   - Human moves take no lease.
 - Output keys outside `requires.keys` are rejected. Blank strings are rejected.
 - A refused output is one `schema-invalid`: `Condition 'output-valid' is not met: ` followed by up to three problems joined by `; `, each `<path>: <problem>` (for example `$.commit: ...`).
+- A value that fits none of its accepted shapes is one problem listing them: `$.criteria[1]: fits none of its accepted shapes: Expected type(s): 'String' but actual is 'Number' | Expected type(s): 'Object' but actual is 'Number'`. A value that fits one shape adds no problem for the others.
 - An output that is not a JSON object is also `schema-invalid`. Send `{}` when the state takes none.
 - Trigger omitted: the server picks the matching `when`, else the forward move. Always name the trigger for `ask`, `answer` and moves that abandon an item (such as `obsoleted`).
 - Never fire a move that abandons an item unless told to.
@@ -100,7 +101,7 @@ A refusal returns `violations[{code, message, target}]` and writes nothing. Fix 
 
 ## Escalation
 
-The moves below exist only where your workflow declares them: check `moves`. Names are those of the `default` workflow. No such move: stop on that item and tell the human in your report.
+The moves below exist only where your workflow declares them: check `moves`. Names are those of the `default` preset (`aw setup --preset default`). No such move: stop on that item and tell the human in your report.
 
 - Out of scope, upstream defect, broken build, missing design:
 

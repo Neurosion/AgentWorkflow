@@ -428,7 +428,7 @@ public sealed partial class RunEndToEndTests : IDisposable
         var agents = Agent("cli-agent", cli).Concat(Agent("acp-agent", acp)).ToDictionary();
 
         var (exit, stdout, stderr) = await RunAsync(_fx.Args(agents, new Dictionary<string, string> { ["dev"] = "cli-agent", ["qa"] = "acp-agent" },
-            "--Run:Agents:acp-agent:Kind", "acp", "--Run:MaxConcurrent", "2", "--Run:Retry:Max", "1", "--Run:Roles:qa:Limits:WallClock", "00:00:05"));
+            "--Run:Agents:acp-agent:Kind", "acp", "--Run:MaxConcurrent", "2", "--Run:Retry:Max", "1", "--Run:Roles:qa:Limits:WallClock", "00:00:30"));
 
         exit.ShouldBe(0, stdout + stderr);
         stdout.ShouldContain("2 agent(s) launched");

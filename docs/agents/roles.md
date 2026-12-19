@@ -17,7 +17,7 @@ Your workflow declares the roles, item types, states, moves and output fields. R
 - Moves and their output: pass `include: ["moves"]` on `claim_next`, `submit` or `get_item`. A move's name is its `trigger`. Send only the keys its `requires.shape` allows.
 - A move that is not permitted lists why in `blockers` (`get_item`).
 - A side move (`side: true`) leaves the state unchanged, for example a correction to text an earlier stage wrote. `get_item` lists the ones open to you.
-- Moves your role does not hold are refused `role-denied`. Never use another role's token.
+- A move refused `role-denied` is held by another role and would pass its guard for you. `no-action`: no move of that name is open to you in this state. Never use another role's token.
 - `get_workflow` shows the whole definition to definition readers only; `view=creates` lists what you may create.
 - A relation kind the workflow's `links:` does not declare is refused.
 - Redrafting a list whose entries carry ids (acceptance criteria): send the whole list. Each kept entry is `{id, text}` and keeps its id; an id you removed earlier may be sent again and is restored; an entry without an id (plain string or `{text}`) is new and gets the next id, never one used before; an id the item never held is refused `unknown-id`; entries left out are dropped.

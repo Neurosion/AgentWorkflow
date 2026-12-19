@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using AgentWorkflow.Tests.Architecture;
 using Shouldly;
+using YamlDotNet.RepresentationModel;
 
 namespace AgentWorkflow.Tests.Samples;
 
@@ -13,7 +14,7 @@ public sealed partial class GlossaryTermsTests
     // Phrases where an avoided word names something that is not the row's idea.
     private static readonly string[] OtherSenses = ["file lock"];
 
-    private sealed record Row(string[] Terms, string Meaning, string[] Avoid);
+    private sealed record Row(string[] Terms, string Meaning, string Yaml, string[] Avoid);
 
     [Fact]
     public void TC_T1_no_user_doc_uses_a_name_the_glossary_says_to_avoid()
@@ -61,12 +62,97 @@ public sealed partial class GlossaryTermsTests
         contradicted.ShouldBeEmpty();
     }
 
+    public static TheoryData<string> WorkflowTerms() =>
+        ["trigger", "part", "context", "guard", "operator", "preset", "side move", "definition reader"];
+
+    [Theory]
+    [MemberData(nameof(WorkflowTerms))]
+    public void Glossary_defines_each_workflow_term(string term)
+    {
+        var rows = Rows().Where(r => r.Terms.Contains(term, StringComparer.OrdinalIgnoreCase)).ToList();
+
+        rows.Count.ShouldBe(1);
+        rows[0].Meaning.ShouldNotBeNullOrWhiteSpace();
+        rows[0].Yaml.ShouldContain("`");
+    }
+
+    [Fact]
+    public void Glossary_term_rows_are_unique()
+    {
+        var repeated = Rows().SelectMany(r => r.Terms).GroupBy(t => t.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToList();
+
+        repeated.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Avoid_word_that_is_a_preset_type_names_its_exception()
+    {
+        var unnamed = UnnamedExceptions(Rows(), PresetTypes());
+
+        PresetTypes().Values.SelectMany(t => t).ShouldContain("card");
+        unnamed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Avoid_check_bites()
+    {
+        List<Row> rows = [new(["Work item"], "One piece of work.", "`types`", ["card", "ticket"])];
+        var presets = new Dictionary<string, string[]> { ["kanban"] = ["card"] };
+
+        var unnamed = UnnamedExceptions(rows, presets);
+
+        unnamed.ShouldBe(["card"]);
+    }
+
+    [Fact]
+    public void Side_move_row_matches_the_tool_contract()
+    {
+        var meaning = Rows().Single(r => r.Terms.Contains("Side move", StringComparer.OrdinalIgnoreCase)).Meaning;
+
+        meaning.ShouldContain("`to`");
+        meaning.ShouldContain("unchanged");
+        meaning.ShouldNotContain("writes nothing");
+        meaning.ShouldNotContain("without writing");
+    }
+
+    // An Avoid word that is a type name in a shipped preset has to be named, with that preset, in the Meaning of its row.
+    private static List<string> UnnamedExceptions(List<Row> rows, Dictionary<string, string[]> presetTypes)
+    {
+        var unnamed = rows
+            .SelectMany(r => r.Avoid.Where(word => presetTypes.Any(p => p.Value.Contains(word)
+                && !(r.Meaning.Contains($"`{word}`", StringComparison.Ordinal) && r.Meaning.Contains($"`{p.Key}`", StringComparison.Ordinal)))))
+            .ToList();
+
+        return unnamed;
+    }
+
+    // Preset name (file name before `.workflow.yaml`) to the type names under its `types:` key.
+    private static Dictionary<string, string[]> PresetTypes()
+    {
+        var project = XDocument.Load(Path.Combine(SourceTree.ProjectDir("AgentWorkflow.Cli"), "AgentWorkflow.Cli.csproj"));
+        var files = project.Descendants("Presets").Single().Attribute("Include")!.Value
+            .Split(';')
+            .Select(p => p.Replace('\\', '/').Replace("../../", ""))
+            .Where(p => p.EndsWith(".workflow.yaml", StringComparison.Ordinal));
+
+        var result = new Dictionary<string, string[]>();
+        foreach (var file in files)
+        {
+            var stream = new YamlStream();
+            stream.Load(new StringReader(Read(file)));
+            var types = (YamlMappingNode)((YamlMappingNode)stream.Documents[0].RootNode)["types"];
+            result[Path.GetFileName(file).Replace(".workflow.yaml", "", StringComparison.Ordinal)] = [.. types.Children.Keys.Select(k => ((YamlScalarNode)k).Value!)];
+        }
+
+        return result;
+    }
+
     private static List<Row> Rows()
     {
         var table = Read(Glossary).ReplaceLineEndings("\n").Split('\n').Where(l => l.StartsWith('|')).Select(Cells).ToList();
         table[0].ShouldBe(["Word", "Meaning", "In YAML or tools", "Avoid"]);
 
-        var rows = table.Skip(2).Select(c => new Row(Names(c[0]), c[1], c[3].Length == 0 ? [] : Names(c[3]))).ToList();
+        var rows = table.Skip(2).Select(c => new Row(Names(c[0]), c[1], c[2], c[3].Length == 0 ? [] : Names(c[3]))).ToList();
 
         return rows;
     }

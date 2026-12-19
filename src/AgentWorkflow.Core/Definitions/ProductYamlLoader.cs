@@ -1210,8 +1210,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
     }
 
     // A catalog command name, or {command, with, as}. `as` names the run-bag key that receives the command's result, so a later step reads it as "$name".
-    // `with` values pass through as literal inputs; "{...}" placeholders are not lowered.
-    // `with` values may hold {placeholders} when the command comes from a catalog (IExpandsPlaceholders); the catalog expands them at run time.
+    // `with` values pass through as inputs; "{...}" placeholders are not lowered here. A catalog command (IExpandsPlaceholders) expands them at run time.
     // A value using {output.<key>} gets the submitted output as an extra `output` input for that.
     // part-has / part-add / part-set get what the named part's declaration says; the scope commands get the type's file-scope part.
     private List<YNode> HookCalls(YNode? node, string path, string type, World world)
@@ -1346,7 +1345,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         }
         var isCreate = state == WorkflowEvents.NewState;
         var roles = Req(body, "roles", path) is YScalar s ? new YSeq([s]) : Req(body, "roles", path);
-        // A side action never writes the item: no move, no lease, no steps. `when-blocked` (store outage) has no meaning here.
+        // A side action acts in place: no move, no lease, no steps. `when-blocked` (store outage) has no meaning here.
         if (Opt(body, "side") is { } sideNode && Bool(sideNode, Join(path, "side")))
         {
             foreach (var bad in new[] { "to", "lease", "return-to", "do" }.Where(body.Items.ContainsKey))

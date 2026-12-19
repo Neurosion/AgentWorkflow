@@ -1,5 +1,6 @@
 id: Reviewed
-roles: [dev, reviewer]
+roles: [dev, reviewer, human]
+operators: [human]                                       # human takes no work; reads the board (workflow_summary)
 
 actions:
   leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease

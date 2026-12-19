@@ -98,7 +98,7 @@ public class CommandSideEffectsFitnessTests
             refused.Violation.Message.ShouldContain("make-marker");
             allowed.IsOk.ShouldBeTrue(allowed.Violation?.Message);
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally { TempFolder.Delete(dir); }
     }
 
     // A side-effecting command in `before` and `do` loads, yet a preview of the move never runs it.
@@ -126,6 +126,6 @@ public class CommandSideEffectsFitnessTests
             r.Value.Warnings.Count(w => w.StartsWith("do-skipped: 'make-marker'", StringComparison.Ordinal)).ShouldBe(1);
             Directory.Exists(Path.Combine(dir, "marker")).ShouldBeFalse();
         }
-        finally { Directory.Delete(dir, recursive: true); }
+        finally { TempFolder.Delete(dir); }
     }
 }

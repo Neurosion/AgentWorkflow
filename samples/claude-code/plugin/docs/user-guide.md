@@ -147,7 +147,7 @@ aw list --env-file .agentworkflow/local.env --Identity:Role human
 
 ## Day-to-day
 
-Reports come from the operator connection: a second server started with `Server:Profile=operator` (env `Server__Profile=operator`, same settings otherwise), used with a token for a role in the workflow's `operators:` list. Without `operators:`, the roles that hold no claim (such as `human`) qualify. Operator tools and launch profiles: [tool reference](tool-reference.md#two-launch-profiles).
+Reports come from the operator connection: a second server started with `Server:Profile=operator` (env `Server__Profile=operator`, same settings otherwise), used with a token for a role in the workflow's `operators:` list. Without `operators:`, the roles that hold no claim qualify. Both starter presets, `kanban` and getting-started, declare `operators: [human]`, so use a `human` token on the operator connection. Operator tools and launch profiles: [tool reference](tool-reference.md#two-launch-profiles).
 
 | I want | Call | Notes |
 |---|---|---|

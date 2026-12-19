@@ -552,7 +552,7 @@ Ask the agent in plain words. It picks the tool.
 | "What can I do with this work item?" | `get_item` (`include: ["moves"]`) | Lists the allowed moves and what blocks the others |
 | "Move it to review" | `submit` | Makes the move, or refuses with reasons |
 | "Show the workflow" | `get_workflow(view=diagram)` | Draws the workflow |
-| "Show me the board" | `workflow_summary` (operator profile) | Counts per state, who holds what, recent moves |
+| "Show me the board" | `workflow_summary` (operator profile, `human` token) | Counts per state, who holds what, recent moves |
 
 A workflow can also let an agent ask a human a question or report an issue: [feature samples](samples/features/FEATURES.md). Every tool: [tool reference](docs/tool-reference.md).
 
@@ -591,7 +591,7 @@ More: [glossary](docs/glossary.md).
 
 ## Status
 
-Early prerelease.
+Beta.
 
 - Try it on a scratch project first.
 - Run one agent session per role. Several roles in one session is untested.

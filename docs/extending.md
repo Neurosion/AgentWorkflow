@@ -66,7 +66,7 @@ Then:
 Each tool is one entry in `src/AgentWorkflow.Cli/clients.json` (embedded): config path and servers key, `env` mode (`file`: the entry holds only `--env-file`), instructions file (`importBlock` set: an `@` import, otherwise a marked block), skills and docs dirs, detect paths and next-step text.
 
 - Support a new tool by adding an entry and a `SetupCommandTests` case. No code change.
-- `--env-file` is read for every verb by `HostBuilders` in `src/AgentWorkflow.Composition`, just below real env vars.
+- `--env-file` is read for every verb by `HostBuilders` in `src/AgentWorkflow.Composition`. It ranks above real env vars; only command-line options rank higher.
 
 ## Call log
 

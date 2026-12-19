@@ -302,4 +302,20 @@ public class OutputSchemaKeywordTests
         _ = await Problems(Dict(("type", "t")), schema); // accepted: not refused as invalid-schema
         (await Problems(Dict(("bogus", 1L)), Dict(("const", Dict(("bogus", 1L)))))).ShouldBeEmpty();
     }
+
+    // Error filtering once rescanned every error per error (cubic): 400 wrong entries took ~30s. The bound is generous; only a regression to superlinear scans exceeds it.
+    private const int WrongEntries = 1000;
+
+    [Fact(Timeout = 60_000)]
+    public async Task ManyEntriesFittingNoShape_AreReportedOneLineEachWithoutStalling()
+    {
+        var schema = Dict(("type", "object"), ("properties", Dict(("criteria", Dict(("type", "array"), ("items", Dict(("anyOf", L(Dict(("type", "string")), Dict(("type", "object")))))))))));
+        var wrong = Enumerable.Range(0, WrongEntries).Select(i => (object?)(long)i).ToList();
+
+        var problems = await Task.Run(() => Problems(Dict(("criteria", wrong)), schema), TestContext.Current.CancellationToken);
+
+        problems.Count.ShouldBe(WrongEntries);
+        problems[0].ShouldBe("$.criteria[0]: fits none of its accepted shapes: Expected type(s): 'String' but actual is 'Number' | Expected type(s): 'Object' but actual is 'Number'");
+        problems[^1].ShouldStartWith($"$.criteria[{WrongEntries - 1}]: fits none of its accepted shapes:");
+    }
 }

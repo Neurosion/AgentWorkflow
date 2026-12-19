@@ -25,17 +25,18 @@ dotnet src/AgentWorkflow.Mcp/bin/Release/net10.0/AgentWorkflow.Mcp.dll
 ```
 
 - Instead of env vars, put the settings in a `KEY=VALUE` file and pass `--env-file <path>`. `setup` writes `.agentworkflow/local.env` for this.
-- A key in the env file overrides the real env var of the same name. Without `--env-file`, env vars apply.
+- Precedence, highest first: command-line options, `--env-file` (a later file wins), real env vars, `appsettings`. A key in the env file overrides the real env var of the same name. Without `--env-file`, env vars apply.
 
 ### Mint a token
 
 One server process serves every agent. The token carries role and actor.
 
 ```sh
-dotnet src/AgentWorkflow.Cli/bin/Release/net10.0/AgentWorkflow.Cli.dll mint-token --workflow default --role dev --actor dev-1
+dotnet src/AgentWorkflow.Cli/bin/Release/net10.0/AgentWorkflow.Cli.dll mint-token --workflow default --role dev --actor dev-1 --env-file .agentworkflow/local.env
 ```
 
-- Key lookup: the private key next to the public key named in `--env-file .agentworkflow/local.env`. Override with `--private-key <file>` or `--keys-dir <dir>`.
+- Key lookup: the private key next to the public key (`Session__PublicKeyPath`) that `--env-file .agentworkflow/local.env` sets, so run it from the project root. Only with no public key set does it fall back to `<keys-dir>/<workflow>.private.pem` (`default.private.pem` here), which `setup` does not write. Override with `--private-key <file>` or `--keys-dir <dir>`.
+- The key is passphrase-encrypted: the command asks on the console (headless: [configuration](configuration.md)).
 - Connection identity: pass the output to the server as `Identity__Credential`. The tools then list no `token`.
 - To test the packaged tool instead, use [Local pack](#local-pack). It builds into a local feed, so a running server never locks the build.
 

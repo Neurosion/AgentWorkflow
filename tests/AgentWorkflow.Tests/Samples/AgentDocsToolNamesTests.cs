@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using AgentWorkflow.Application.Tools;
 using AgentWorkflow.Tests.Architecture;
 using ModelContextProtocol.Server;
@@ -129,13 +130,34 @@ public partial class AgentDocsToolNamesTests
         text.ShouldContain("check only: validates output against the stage's output schema and guards");
     }
 
+    // The docs the tool ships: the CLI project's AgentDocs item, copied to the plugin by CopyDocsToPlugin.
+    private static List<string> ShippedFiles()
+    {
+        var project = XDocument.Load(System.IO.Path.Combine(SourceTree.ProjectDir("AgentWorkflow.Cli"), "AgentWorkflow.Cli.csproj"));
+        var files = project.Descendants("AgentDocs").Single().Attribute("Include")!.Value
+            .Split(';')
+            .Select(p => System.IO.Path.GetFileName(p.Replace('\\', '/')));
+
+        return [.. files];
+    }
+
+    public static TheoryData<string> ShippedDocs() => [.. ShippedFiles()];
+
     [Theory]
-    [InlineData("agent-block.md")]
-    [InlineData("agent-instructions.md")]
-    [InlineData("tool-reference.md")]
-    [InlineData("build-a-workflow.md")]
+    [MemberData(nameof(ShippedDocs))]
     public void The_plugin_copy_equals_the_source_doc(string file) =>
         Doc($"samples/claude-code/plugin/docs/{file}").ReplaceLineEndings().ShouldBe(Doc($"docs/{file}").ReplaceLineEndings());
+
+    [Fact]
+    public void The_shipped_doc_list_is_complete_and_every_file_exists()
+    {
+        var files = ShippedFiles();
+
+        files.Count.ShouldBeGreaterThanOrEqualTo(9);
+        files.ShouldContain("glossary.md");
+        files.ShouldContain("build-a-workflow.md");
+        files.ShouldAllBe(f => File.Exists(Path($"docs/{f}")) && File.Exists(Path($"samples/claude-code/plugin/docs/{f}")));
+    }
 
     // Every guide the block links is shipped (AgentGuides in the csproj, embedded for setup, copied to the plugin).
     [Fact]

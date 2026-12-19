@@ -213,6 +213,23 @@ public sealed class PartsTests
         v.Message.ShouldContain("convert-workflow.ps1");
     }
 
+    // ---- value shapes (the anyOf a shorthand part compiles to) ----
+
+    [Fact]
+    public async Task A_written_value_in_neither_shape_of_a_part_is_one_collapsed_problem_and_one_in_a_shape_is_stored()
+    {
+        const string shapes = "estimate: {anyOf: [{type: string}, {type: object}]}";
+        var (engine, store) = World(Combined(Doc(shapes).Replace("value: 2", "value: x")));
+
+        var refused = await engine.Fire(Fire("t", "big"), Ct);
+        var accepted = await engine.Fire(Fire("t", "small"), Ct);
+
+        refused.Violation!.Code.ShouldBe("invalid-part");
+        refused.Violation.Message.ShouldBe("$.estimate: fits none of its accepted shapes: Expected type(s): 'String' but actual is 'Number' | Expected type(s): 'Object' but actual is 'Number'");
+        accepted.IsOk.ShouldBeTrue($"{accepted.Violation?.Code}: {accepted.Violation?.Message}");
+        (await store.Get("t", Ct))!.Fields["estimate"].ShouldBe("x");
+    }
+
     // ---- run time ----
 
     [Fact]

@@ -4,7 +4,7 @@ One word per idea, used the same way in every page. The "In YAML or tools" cell 
 
 | Word | Meaning | In YAML or tools | Avoid |
 |---|---|---|---|
-| Work item | One piece of work, such as a story, a task or a review. The file store keeps each work item as one JSON file; Obsidian keeps it as a note. Item for short. | `types`, `get_item` | card, ticket |
+| Work item | One piece of work, such as a story, a task or a review. The file store keeps each work item as one JSON file; Obsidian keeps it as a note. Item for short. The `kanban` preset is the exception: it names its work item type `card`. | `types`, `get_item` | card, ticket |
 | Type | A kind of work item, such as `story` or `task`. Each type has its own states and actions. | `types` | |
 | Parent, child | A work item can sit under another, such as tasks under a story. | `parent`, `children` | sub-item |
 | State | Where a work item is now, such as `open`, `in-review` or `done`. | `states`, `get_item`, `query_work_items` (`status` field) | column |
@@ -25,3 +25,11 @@ One word per idea, used the same way in every page. The "In YAML or tools" cell 
 | Decision | In the sample workflows: a work item that asks a human a question. The asking work item waits until it is answered. | `decision` type, `ask` | |
 | Flag | In the sample workflows: a work item that reports a problem without stopping work. | `flag` type, `report-issue` | |
 | MCP | Model Context Protocol: the standard way AI tools connect to outside tools. AgentWorkflow is an MCP server. | | |
+| Trigger | The name of the action a `submit` fires. Pass it when more than one action could apply. | `trigger` argument of `submit`, `moves` | |
+| Part | A named piece of a work item's content, such as `description` or `commit`. `get_item` returns the short ones; `get_context` reads the long ones. | `parts`, `get_context` | |
+| Context | The parts of a work item and of its parent that a role may read at one state. | `context`, `get_context` | |
+| Guard | A check under `if:` that an action must pass. A refused move names every guard that failed. | `if`, `lease-free` | |
+| Operator | A role that may use the operator tools, which report on the whole store. | `operators`, `Server:Profile=operator`, `workflow_summary` | |
+| Preset | A workflow file shipped with the tool, installed by `aw setup`: `kanban` or `default`. | `--preset`, `samples/default.workflow.yaml` | |
+| Side move | An action with `side: true` and no `to`. It leaves the item's state unchanged, as `report-issue` does when it files a flag. | `side`, `report-issue` | |
+| Definition reader | A role that may read the whole workflow definition with `get_workflow`. | `definition-readers`, `get_workflow` | |

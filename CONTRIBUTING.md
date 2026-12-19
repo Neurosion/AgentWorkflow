@@ -8,6 +8,8 @@ Code rules: [CLAUDE.md](CLAUDE.md). Setup, build and test (warnings are errors):
 
 Every change belongs to a work item (a story, a task) with an id like `PROJ-050` or `PROJ-050-T6`. No id yet: file the work item first.
 
+No access to the work-item store (outside contributors)? Open an issue or a pull request without an id. A maintainer files the work item and adds its id to the commits.
+
 ## Branches
 
 - Branch off `main`. Name it `<type>/<work-item-id>-<slug>`, for example `feat/PROJ-050-docs`.
@@ -33,7 +35,7 @@ Every change belongs to a work item (a story, a task) with an id like `PROJ-050`
 
 Project references: [architecture.md](docs/architecture.md#architecture).
 
-- Fitness tests in `tests/AgentWorkflow.Tests/Architecture/` fail `dotnet test` when a change breaks a layer rule. List: [architecture.md](docs/architecture.md#fitness-tests).
+- Fitness tests in `tests/AgentWorkflow.Tests/Architecture/` fail `dotnet test` when a change breaks a layer rule. The table in [architecture.md](docs/architecture.md#fitness-tests) names the main checks; the folder holds the full set.
 - Other code rules (process as data, store writes, `Outcome<T>`, command allowlist, test stack): [CLAUDE.md](CLAUDE.md#rules).
 
 ## Where docs live

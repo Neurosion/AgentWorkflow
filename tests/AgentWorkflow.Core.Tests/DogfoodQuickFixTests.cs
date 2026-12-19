@@ -29,12 +29,7 @@ public sealed class DogfoodQuickFixTests : IDisposable
 
     private string Calls => Path.Combine(_root, "calls.log");
 
-    public void Dispose()
-    {
-        if (!Directory.Exists(_root)) return;
-        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-        Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => SampleRepo.DeleteRoot(_root);
 
     private static string Samples()
     {
@@ -81,6 +76,8 @@ public sealed class DogfoodQuickFixTests : IDisposable
         Git(Repo, "config", "user.email", "t@example.com");
         Git(Repo, "config", "commit.gpgsign", "false");
         ReviewCheckoutCleanupTests.CopyCleanupKit(Repo);
+        Git(Repo, "rev-list", "--count", "HEAD").ShouldBe("1", "the cleanup kit commit failed");
+        Git(Repo, "status", "--porcelain").ShouldBeEmpty("the cleanup kit left files uncommitted");
 
         var clock = new FixedClock();
         var catalog = SampleRepo.Catalog(host ?? new HostLayout(Repo), text => edit is null ? Stubbed(text) : edit(Stubbed(text)));

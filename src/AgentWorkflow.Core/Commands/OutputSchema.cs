@@ -97,7 +97,7 @@ internal static class OutputSchema
     {
         var result = new JsonValidator(ToJson(schema), Options).Validate(ToJson(value), ListAll);
         if (result.IsValid) return [];
-        var failures = (result.ValidationErrors ?? [])
+        var failures = Live(result.ValidationErrors ?? [])
             .Select(e => new SchemaFailure(e.InstanceLocation.ToString() ?? "", e.Keyword ?? "", e.RelativeKeywordLocation?.ToString() ?? "", e.ErrorMessage ?? ""))
             .ToList();
         return failures.Count > 0 ? failures : [new SchemaFailure("", "", "", "value does not match the schema.")];
@@ -244,13 +244,120 @@ internal static class OutputSchema
     {
         var problems = new List<string>();
         if (result.IsValid) return problems;
-        foreach (var e in result.ValidationErrors ?? [])
+        var errors = new ErrorIndex(Live(result.ValidationErrors ?? []));
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in errors.All)
         {
-            var line = $"{PathOf(e.InstanceLocation.ToString())}: {e.ErrorMessage}";
-            if (!problems.Contains(line)) problems.Add(line);
+            if (Branch.Of(e) is { } branch && errors.Failed(branch) is not null) continue;
+            var line = Collapsed(errors, e) ?? $"{PathOf(e.InstanceLocation.ToString())}: {e.ErrorMessage}";
+            if (seen.Add(line)) problems.Add(line);
         }
         if (problems.Count == 0) problems.Add("$: value does not match the schema.");
         return problems;
+    }
+
+    // Where an error sits inside an anyOf/oneOf branch: the keyword path of the combinator, its branch number and the instance the error is about.
+    private readonly record struct Branch(string Combinator, string Instance)
+    {
+        public static Branch? Of(ValidationError e) => All(e).Cast<Branch?>().FirstOrDefault();
+
+        // Every anyOf/oneOf branch the error sits in, outermost first.
+        public static IEnumerable<Branch> All(ValidationError e)
+        {
+            var segments = (e.RelativeKeywordLocation?.ToString() ?? "").Split('/');
+            for (var i = 1; i < segments.Length - 1; i++)
+                if (segments[i] is "anyOf" or "oneOf" && segments[i + 1].Length > 0 && segments[i + 1].All(char.IsAsciiDigit))
+                    yield return new Branch(string.Join('/', segments[..(i + 1)]), e.InstanceLocation.ToString() ?? "");
+        }
+    }
+
+    private static bool IsCombinator(ValidationError e) => e.Keyword is "anyOf" or "oneOf";
+
+    // The errors of one call, indexed once so each lookup is a dictionary hit instead of a rescan of every error.
+    private sealed class ErrorIndex
+    {
+        private readonly Dictionary<(string Keyword, string Instance), ValidationError> failed = new();
+        private readonly Dictionary<string, List<ValidationError>> combinatorsAt = new(StringComparer.Ordinal);
+        private readonly Dictionary<ValidationError, List<ValidationError>> inside = new();
+
+        public ErrorIndex(IReadOnlyList<ValidationError> errors)
+        {
+            All = errors;
+            foreach (var c in errors.Where(IsCombinator))
+            {
+                var instance = c.InstanceLocation.ToString() ?? "";
+                failed.TryAdd((c.RelativeKeywordLocation?.ToString() ?? "", instance), c);
+                if (!combinatorsAt.TryGetValue(instance, out var at)) combinatorsAt[instance] = at = [];
+                at.Add(c);
+            }
+            foreach (var e in errors)
+            {
+                if (Branch.Of(e) is not { } branch || Failed(branch) is not { } owner) continue;
+                if (!inside.TryGetValue(owner, out var list)) inside[owner] = list = [];
+                list.Add(e);
+            }
+        }
+
+        public IReadOnlyList<ValidationError> All { get; }
+
+        // The library's own error for the combinator a branch error belongs to, or null when that combinator passed (the branch was just not the one taken).
+        // Several failed instances share one keyword path (array items): the deepest instance containing the error is its combinator.
+        public ValidationError? Failed(Branch branch)
+        {
+            var instance = branch.Instance;
+            while (true)
+            {
+                if (failed.TryGetValue((branch.Combinator, instance), out var found)) return found;
+                if (instance.Length == 0) return null;
+                var cut = instance.LastIndexOf('/');
+                instance = cut < 0 ? "" : instance[..cut];
+            }
+        }
+
+        public IReadOnlyList<ValidationError> CombinatorsAt(string instance) =>
+            combinatorsAt.TryGetValue(instance, out var list) ? list : [];
+
+        public IReadOnlyList<ValidationError> Inside(ValidationError combinator) =>
+            inside.TryGetValue(combinator, out var list) ? list : [];
+    }
+
+    // Errors that describe the value: those raised inside a branch of any enclosing combinator that passed are dropped.
+    private static List<ValidationError> Live(IEnumerable<ValidationError> all)
+    {
+        var index = new ErrorIndex(all.ToList());
+        var live = index.All.Where(e => Branch.All(e).All(branch => index.Failed(branch) is not null)).ToList();
+        return live;
+    }
+
+    // One line for a value that fits none of its accepted shapes: the value once, each shape once. Every failed combinator on the same
+    // value (a field schema and its part's schema both offer shapes) adds its shapes to that line, so the value is never named twice.
+    // Null when e is not a failed combinator with branch errors (a oneOf that matched twice has none: the library's own line stands).
+    private static string? Collapsed(ErrorIndex errors, ValidationError e)
+    {
+        if (!IsCombinator(e)) return null;
+        var scope = e.InstanceLocation.ToString() ?? "";
+        var shapes = new List<string>();
+        foreach (var combinator in errors.CombinatorsAt(scope).Where(c => !(Branch.Of(c) is { } outer && errors.Failed(outer) is not null)))
+            shapes.AddRange(ShapesOf(errors, combinator));
+        return shapes.Count == 0 ? null : $"{PathOf(scope)}: fits none of its accepted shapes: {string.Join(" | ", shapes.Distinct())}";
+    }
+
+    // The first error of each branch of a failed combinator, in branch order, with its path relative to the combinator's value.
+    private static List<string> ShapesOf(ErrorIndex errors, ValidationError combinator)
+    {
+        var keyword = combinator.RelativeKeywordLocation?.ToString() ?? "";
+        var scope = combinator.InstanceLocation.ToString() ?? "";
+        var shapes = new SortedDictionary<int, string>();
+        foreach (var inner in errors.Inside(combinator))
+        {
+            if (ReferenceEquals(inner, combinator)) continue;
+            var number = int.Parse(inner.RelativeKeywordLocation!.ToString()![(keyword.Length + 1)..].Split('/')[0], CultureInfo.InvariantCulture);
+            if (shapes.ContainsKey(number)) continue;
+            var relative = PathOf((inner.InstanceLocation.ToString() ?? "")[scope.Length..]);
+            var where = relative == "$" ? "" : relative.TrimStart('$').TrimStart('.') + ": ";
+            shapes[number] = where + inner.ErrorMessage;
+        }
+        return [.. shapes.Values];
     }
 
     // JSON pointer -> "$.a.b[0]"

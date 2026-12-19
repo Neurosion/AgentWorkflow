@@ -26,7 +26,7 @@ public sealed class CliAgentAdapterTests : IDisposable
 
     public CliAgentAdapterTests() => Directory.CreateDirectory(_root);
 
-    public void Dispose() => Directory.Delete(_root, true);
+    public void Dispose() => TempFolder.Delete(_root);
 
     private string Out(string name) => Path.Combine(_root, name);
 

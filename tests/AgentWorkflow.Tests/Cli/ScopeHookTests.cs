@@ -20,7 +20,7 @@ public sealed class ScopeHookTests : IDisposable
     // The name `dotnet tool install` leaves on this OS.
     private static string Installed => OperatingSystem.IsWindows() ? "aw.cmd" : "aw";
 
-    public void Dispose() => Directory.Delete(_bin, recursive: true);
+    public void Dispose() => TempFolder.Delete(_bin);
 
     [Fact]
     public void Command_resolves_aw_then_aw_cmd_and_fails_closed_on_both_branches()

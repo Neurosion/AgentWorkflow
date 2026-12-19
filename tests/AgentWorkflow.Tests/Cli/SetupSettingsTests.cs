@@ -26,7 +26,7 @@ public sealed class SetupSettingsTests : IDisposable
         [ToolProfiles.ProfileKey] = "the second server entry exists to be the operator one",
     };
 
-    public void Dispose() => Directory.Delete(_root, recursive: true);
+    public void Dispose() => TempFolder.Delete(_root);
 
     [Fact]
     public void TC_S1_setup_names_the_cli_package_where_it_tells_the_user_to_mint()

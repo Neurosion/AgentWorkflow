@@ -55,7 +55,8 @@ Save this as `workflows/default.workflow.yaml`. The clone has it at `samples/get
 
 ```yaml
 id: Reviewed
-roles: [dev, reviewer]
+roles: [dev, reviewer, human]
+operators: [human]                                       # human takes no work; reads the board (workflow_summary)
 
 actions:
   leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
@@ -102,7 +103,8 @@ It prints `OK <file>`, or one line per problem with its place in the file. A `wa
 
 | Line | Meaning |
 |---|---|
-| `roles: [dev, reviewer]` | The two jobs. Each agent acts as one. |
+| `roles: [dev, reviewer, human]` | The two jobs, plus `human`. Each agent acts as `dev` or `reviewer`; `human` takes no work. |
+| `operators: [human]` | `human` reads the board with `workflow_summary` on the operator connection. It claims and creates nothing, so it may also call `get_workflow`. |
 | `task` | The only work item type. A `dev` creates tasks with `create_item`. Ids are `DEMO-1`, `DEMO-2`, ... |
 | `start ... lease: PT2H` | The dev claims the task for 2 hours. `PT2H` is an ISO 8601 duration: `PT30M` is 30 minutes, `P1D` is 1 day. |
 | `review: {roles: reviewer, lease: PT1H}` | The reviewer claims the task. No `to`, so the state stays the same. |
@@ -341,7 +343,7 @@ Tell the reviewer: **"Claim the next work item and review it."**
 - Had the reviewer claimed before the dev submitted, the reply would be `no-ready-task`.
 - `changes-requested` sends `DEMO-1` back to `open`.
 
-Ask either agent **"Show me DEMO-1"**. It calls `get_item` and reports state `done` with three moves in its history. For a board view, connect the `workflow-operator` server and call `workflow_summary`.
+Ask either agent **"Show me DEMO-1"**. It calls `get_item` and reports state `done` with three moves in its history. For a board view, mint a `human` token (`aw mint-token --env-file .agentworkflow/local.env --workflow default --role human --actor human-1`), connect the `workflow-operator` server with it and call `workflow_summary`. `human` is the operator of this preset.
 
 ## 8. Let `aw run` start the agents (optional)
 

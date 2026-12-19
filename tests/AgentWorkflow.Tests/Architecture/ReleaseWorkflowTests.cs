@@ -21,7 +21,7 @@ public sealed class ReleaseWorkflowTests : IDisposable
             File.SetAttributes(file, FileAttributes.Normal);
         }
 
-        Directory.Delete(_repo, recursive: true);
+        TempFolder.Delete(_repo);
     }
 
     private static List<Dictionary<object, object>> ReleaseSteps()

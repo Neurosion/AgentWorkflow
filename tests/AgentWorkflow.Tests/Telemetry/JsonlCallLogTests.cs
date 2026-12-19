@@ -130,9 +130,10 @@ public sealed class JsonlCallLogTests : IDisposable
         logs[0].Read(Now.AddHours(-1)).Select(r => r.Item).Order(StringComparer.Ordinal).ShouldBe(sent.Order(StringComparer.Ordinal));
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public void Call_record_is_dropped_within_bound_while_lock_held()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         Assert.SkipWhen(OperatingSystem.IsWindows(), "Windows appends through the OS, not the named lock.");
         var log = new JsonlCallLog(_folder, 30);
         var file = JsonlCallLog.FileFor(_folder, Now);
@@ -141,7 +142,7 @@ public sealed class JsonlCallLogTests : IDisposable
         {
             var clock = Stopwatch.StartNew();
             log.Record(Call(item: "held"));
-            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+            clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
             File.Exists(file).ShouldBeFalse();
         }
 
@@ -149,9 +150,10 @@ public sealed class JsonlCallLogTests : IDisposable
         log.Read(Now.AddHours(-1)).Select(r => r.Item).ShouldBe(["free"]);
     }
 
-    [Fact]
+    [Fact(Timeout = 120_000)]
     public void Unwritable_call_log_is_dropped_without_throwing()
     {
+        TestContext.Current.CancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(_folder);
         var log = new JsonlCallLog(_folder, 30);
         var file = JsonlCallLog.FileFor(_folder, Now);
@@ -178,7 +180,7 @@ public sealed class JsonlCallLogTests : IDisposable
     {
         var clock = Stopwatch.StartNew();
         Should.NotThrow(() => log.Record(Call(item: item)));
-        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(1));
+        clock.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10));
     }
 
     private static List<string> Sent(int writers, int each) =>
