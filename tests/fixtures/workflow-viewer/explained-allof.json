@@ -1,0 +1,95 @@
+{
+  "format": "agentworkflow.workflow-export",
+  "formatVersion": 1,
+  "workflow": {
+    "id": "Explained"
+  },
+  "roles": [
+    "x"
+  ],
+  "parts": [
+    {
+      "name": "note",
+      "title": "Note",
+      "description": "Free text for review.",
+      "schema": {
+        "type": "string"
+      }
+    }
+  ],
+  "types": [
+    {
+      "name": "card",
+      "initial": "doing",
+      "fileScope": false,
+      "description": "A unit of work.",
+      "states": [
+        {
+          "name": "doing",
+          "terminal": false,
+          "description": "Someone is working on it.",
+          "moves": [
+            {
+              "trigger": "finish",
+              "to": "done",
+              "roles": [
+                "x"
+              ],
+              "description": "The work is finished.",
+              "output": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "nested": {
+                      "allOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "title": "Nested title",
+                          "description": "Nested description."
+                        }
+                      ]
+                    },
+                    "topwins": {
+                      "title": "Top title",
+                      "allOf": [
+                        {
+                          "title": "Ignored title",
+                          "description": "Nested wins here."
+                        }
+                      ]
+                    },
+                    "firstwins": {
+                      "allOf": [
+                        {
+                          "title": "First title"
+                        },
+                        {
+                          "title": "Second title",
+                          "description": "Second description."
+                        }
+                      ]
+                    }
+                  }
+                },
+                "binds": [
+                  {
+                    "property": "nested",
+                    "part": "note",
+                    "mode": "replace"
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "done",
+          "terminal": true,
+          "moves": []
+        }
+      ]
+    }
+  ]
+}

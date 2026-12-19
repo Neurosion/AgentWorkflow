@@ -1,0 +1,25 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "workflow": { "id": "Three" }, "roles": ["x"], "parts": [],
+  "types": [
+    {
+      "name": "first", "initial": "a", "fileScope": false,
+      "states": [
+        { "name": "a", "terminal": false, "moves": [{ "trigger": "go", "to": "b", "roles": ["x"] }] },
+        {
+          "name": "b", "terminal": false,
+          "moves": [
+            { "roles": "oops", "trigger": "one" },
+            { "trigger": "two", "roles": "oops" }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "second", "initial": "a", "fileScope": false,
+      "states": [
+        { "name": "a", "terminal": false, "moves": [{ "roles": "oops", "trigger": "three" }] }
+      ]
+    }
+  ]
+}

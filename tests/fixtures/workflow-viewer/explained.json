@@ -1,0 +1,25 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "workflow": { "id": "Explained" }, "roles": ["x"],
+  "parts": [{ "name": "note", "title": "Note", "description": "Free text for review.", "schema": { "type": "string" } }],
+  "types": [
+    {
+      "name": "card", "initial": "doing", "fileScope": false, "description": "A unit of work.",
+      "states": [
+        {
+          "name": "doing", "terminal": false, "description": "Someone is working on it.",
+          "moves": [
+            {
+              "trigger": "finish", "to": "done", "roles": ["x"], "description": "The work is finished.",
+              "output": {
+                "schema": { "type": "object", "properties": { "note": { "type": "string", "title": "Note field", "description": "What happened." } } },
+                "binds": [{ "property": "note", "part": "note", "mode": "replace" }]
+              }
+            }
+          ]
+        },
+        { "name": "done", "terminal": true, "moves": [] }
+      ]
+    }
+  ]
+}

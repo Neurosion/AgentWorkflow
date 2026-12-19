@@ -180,6 +180,7 @@ Any validator for JSON Schema draft 2020-12 accepts the file against `schemas/ag
 
 ## See also
 
+- [Workflow viewer](workflow-viewer.md): open an export in a browser, load it by address and share a view.
 - [Build a workflow](build-a-workflow.md): validate, diagram and export while drafting.
 - [CLI reference](cli-reference.md#export-workflow): usage line.
 - [Workflow reference](workflow-reference.md): the YAML the export is built from.

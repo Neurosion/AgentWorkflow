@@ -1,0 +1,16 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "workflow": { "id": "Minimal" },
+  "roles": ["x"],
+  "parts": [{ "name": "note", "schema": { "type": "string" } }],
+  "types": [
+    {
+      "name": "card", "initial": "a", "fileScope": false,
+      "states": [
+        { "name": "a", "terminal": false, "moves": [{ "trigger": "go", "to": "b", "roles": ["x"] }] },
+        { "name": "b", "terminal": false, "moves": [{ "trigger": "stay", "roles": ["x"] }] },
+        { "name": "c", "terminal": true, "moves": [] }
+      ]
+    }
+  ]
+}

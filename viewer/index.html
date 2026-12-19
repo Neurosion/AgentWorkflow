@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow viewer</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="bar">
+    <h1>Workflow viewer</h1>
+    <button type="button" id="open" class="btn">Open file</button>
+    <input type="file" id="file" class="hidden" accept=".json,application/json" aria-label="Workflow export file">
+    <input type="text" id="address" class="address" placeholder="https://example.org/kanban.json" aria-label="Export address" spellcheck="false" autocomplete="off">
+    <button type="button" id="load" class="btn">Load</button>
+    <button type="button" id="copy" class="btn">Copy link</button>
+  </header>
+  <p id="share" class="note" role="status" hidden></p>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <section id="error" class="error" role="alert" hidden></section>
+  <main id="view" hidden>
+    <div class="summary"><strong id="wf-id"></strong> <span id="wf-roles"></span></div>
+    <nav id="tabs" class="tabs" aria-label="Item types"></nav>
+    <p id="type-description" class="description" hidden></p>
+    <div class="split">
+      <div class="diagram-wrap">
+        <svg id="diagram" class="diagram" role="group" aria-label="State diagram"></svg>
+      </div>
+      <aside id="panel" class="panel" aria-live="polite"></aside>
+    </div>
+  </main>
+  <p id="empty" class="empty">Open an export file, drop it here, or enter the address of one. Create an export with <code>aw export-workflow</code>.</p>
+  <script src="export-model.js"></script>
+  <script src="viewer-load.js"></script>
+  <script src="viewer.js"></script>
+</body>
+</html>

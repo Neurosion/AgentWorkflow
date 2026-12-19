@@ -1,0 +1,26 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "workflow": { "id": "<img src=x onerror=alert(1)>" },
+  "roles": ["<img src=x onerror=alert(1)>"],
+  "parts": [{ "name": "<img src=x onerror=alert(1)>", "title": "<img src=x onerror=alert(1)>", "description": "<img src=x onerror=alert(1)>", "schema": {} }],
+  "types": [
+    {
+      "name": "constructor", "initial": "<img src=x onerror=alert(1)>", "fileScope": false, "description": "<img src=x onerror=alert(1)>",
+      "states": [
+        {
+          "name": "<img src=x onerror=alert(1)>", "terminal": false, "description": "<img src=x onerror=alert(1)>",
+          "moves": [
+            {
+              "trigger": "<img src=x onerror=alert(1)>", "to": "__proto__", "roles": ["<img src=x onerror=alert(1)>"], "description": "<img src=x onerror=alert(1)>",
+              "output": {
+                "schema": { "type": "object", "properties": { "<img src=x onerror=alert(1)>": { "title": "<img src=x onerror=alert(1)>", "description": "<img src=x onerror=alert(1)>" } } },
+                "binds": [{ "property": "p", "part": "<img src=x onerror=alert(1)>", "mode": "replace" }]
+              }
+            }
+          ]
+        },
+        { "name": "__proto__", "terminal": true, "moves": [] }
+      ]
+    }
+  ]
+}

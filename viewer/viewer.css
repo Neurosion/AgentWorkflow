@@ -1,0 +1,42 @@
+:root { color-scheme: light dark; --line: #8886; --accent: #2563eb; --bg-box: #8881; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, sans-serif; }
+.hidden { display: none; }
+[hidden] { display: none !important; }
+.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+.bar h1 { font-size: 16px; margin: 0 8px 0 0; }
+.address { flex: 1 1 280px; min-width: 200px; padding: 5px 8px; }
+.btn { padding: 5px 12px; cursor: pointer; }
+.btn:disabled { cursor: not-allowed; }
+.note, .notice, .empty { margin: 8px 16px; }
+.notice { padding: 6px 10px; border-left: 3px solid var(--accent); background: var(--bg-box); }
+.error { margin: 12px 16px; padding: 10px 12px; border-left: 3px solid #dc2626; background: #dc262614; white-space: pre-wrap; overflow-wrap: anywhere; }
+body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
+.summary { margin: 10px 16px 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 16px 0; }
+.tab { padding: 4px 12px; cursor: pointer; border: 1px solid var(--line); background: none; color: inherit; }
+.tab.selected { background: var(--accent); color: #fff; border-color: var(--accent); }
+.description { margin: 6px 16px 0; color: #888; overflow-wrap: anywhere; }
+.split { display: flex; flex-wrap: wrap; gap: 16px; padding: 12px 16px; align-items: flex-start; }
+.diagram-wrap { flex: 0 1 auto; max-width: 100%; overflow: auto; }
+.panel { flex: 1 1 320px; min-width: 260px; overflow-wrap: anywhere; }
+.diagram .box { fill: var(--bg-box); stroke: currentColor; stroke-width: 1.5; }
+.diagram .inner { fill: none; stroke: currentColor; stroke-width: 1; }
+.diagram .node { cursor: pointer; }
+.diagram .node.selected .box { stroke: var(--accent); stroke-width: 3; }
+.diagram .node:focus { outline: none; }
+.diagram .node:focus .box { stroke: var(--accent); stroke-width: 3; }
+.diagram .label { fill: currentColor; font-size: 13px; text-anchor: middle; dominant-baseline: central; }
+.diagram .edge { fill: none; stroke: #888; stroke-width: 1.3; }
+.diagram .arrow { fill: #888; }
+.diagram .edge-label { fill: currentColor; font-size: 11px; cursor: pointer; }
+.diagram .edge-label.right { text-anchor: start; }
+.diagram .edge-label.left { text-anchor: end; }
+.diagram .initial-mark { fill: currentColor; font-size: 10px; text-anchor: middle; }
+.panel h2 { font-size: 16px; margin: 0 0 4px; }
+.tag { display: inline-block; margin-right: 4px; padding: 0 6px; border: 1px solid var(--line); font-size: 12px; }
+.move { margin: 12px 0; padding-left: 10px; border-left: 3px solid var(--line); }
+.move h3 { font-size: 14px; margin: 0; }
+.move p, .move ul { margin: 2px 0; }
+.move ul { padding-left: 18px; }
+.muted { color: #888; }

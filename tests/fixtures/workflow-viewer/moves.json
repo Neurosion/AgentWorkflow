@@ -1,0 +1,28 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "workflow": { "id": "Moves" }, "roles": ["x"], "parts": [],
+  "types": [
+    {
+      "name": "t", "initial": "s", "fileScope": false,
+      "states": [
+        {
+          "name": "s", "terminal": false,
+          "moves": [
+            { "trigger": "stay", "roles": ["x"] },
+            { "trigger": "back", "returns": true, "roles": ["x"] },
+            { "trigger": "child-done", "on": "child-done", "to": "s", "roles": ["system"] },
+            { "trigger": "take", "to": "s", "roles": ["x"], "claim": { "lease": "7200s" } },
+            {
+              "trigger": "steps", "to": "s", "roles": ["x"],
+              "guards": [{ "name": "g1", "inputs": { "actor": "$actor" } }],
+              "before": [{ "name": "b1" }, { "name": "b2" }],
+              "do": [{ "name": "transition", "inputs": { "to": "s" } }],
+              "after": [{ "name": "a1", "inputs": { "k": "v" } }]
+            },
+            { "trigger": "file", "to": "s", "roles": ["x"], "output": { "files": ["task"] } }
+          ]
+        }
+      ]
+    }
+  ]
+}

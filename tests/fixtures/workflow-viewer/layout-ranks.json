@@ -1,0 +1,70 @@
+{
+  "format": "agentworkflow.workflow-export",
+  "formatVersion": 1,
+  "workflow": {
+    "id": "Ranks"
+  },
+  "roles": [
+    "x"
+  ],
+  "parts": [],
+  "types": [
+    {
+      "name": "t",
+      "initial": "a",
+      "fileScope": false,
+      "states": [
+        {
+          "name": "a",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "ab",
+              "to": "b",
+              "roles": [
+                "x"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "d",
+          "terminal": true,
+          "moves": []
+        },
+        {
+          "name": "c",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "ca",
+              "to": "a",
+              "roles": [
+                "x"
+              ]
+            }
+          ]
+        },
+        {
+          "name": "b",
+          "terminal": false,
+          "moves": [
+            {
+              "trigger": "bc",
+              "to": "c",
+              "roles": [
+                "x"
+              ]
+            },
+            {
+              "trigger": "stay",
+              "roles": [
+                "x"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
