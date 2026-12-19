@@ -36,6 +36,38 @@ public sealed partial class DocsAgreementTests
     }
 
     [Fact]
+    public void Workflow_loop_guide_names_which_default()
+    {
+        var unnamed = UnnamedDefaults(Read("docs/agents/workflow-loop.md"));
+
+        unnamed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Workflow_loop_default_is_readable_alone()
+    {
+        var lines = Read("docs/agents/workflow-loop.md").ReplaceLineEndings("\n").Split('\n')
+            .Where(l => DefaultMention().IsMatch(l))
+            .ToList();
+
+        lines.ShouldNotBeEmpty();
+        lines.ShouldAllBe(l => l.Contains("aw setup --preset default", StringComparison.Ordinal)
+            && !l.Contains("samples/", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Workflow_loop_non_workflow_defaults_are_ignored()
+    {
+        var text = Read("docs/agents/workflow-loop.md");
+        var lines = text.ReplaceLineEndings("\n").Split('\n')
+            .Where(l => l.Contains("default parts", StringComparison.Ordinal) || l.Contains("`get_item` defaults", StringComparison.Ordinal))
+            .ToList();
+
+        lines.ShouldNotBeEmpty();
+        UnnamedDefaults(string.Join('\n', lines)).ShouldBeEmpty();
+    }
+
+    [Fact]
     public void Default_check_bites_on_the_old_wording_and_skips_unrelated_default()
     {
         UnnamedDefaults("Use `ask` in the `default` workflow, one decision.").Count.ShouldBe(1);

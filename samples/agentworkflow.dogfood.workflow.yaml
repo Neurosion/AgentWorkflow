@@ -108,7 +108,7 @@ actions:
   review-revised:
     if: {lease-free: true}
     output: {schema: schemas/review-revise.json}
-  # Ranks a top-level item for claiming: lower is claimed sooner, null clears it. A side move: state and lease stay, and a live lease held by another actor does not refuse it.
+  # Ranks a top-level item for claiming: lower is claimed sooner, null clears it. Flagged `side` in `moves` (no `to`, no return, no side keyword declared): state and lease stay, and a live lease held by another actor does not refuse it.
   priority-set:
     roles: [architect, human]
     output: {schema: schemas/priority-set.json}
@@ -440,7 +440,7 @@ types:
             on: child-settled
             to: in-review
             if: {children: {type: task, all-in: [done, obsolete], min: 1}}
-          # The architect adds tasks to a running story. A side action: the story, its lease and in-flight tasks stay untouched.
+          # The architect adds tasks to a running story. No `to`, so the story's state and lease stay and in-flight tasks are not changed; it files tasks and is flagged `side` in `moves`, with no side keyword declared.
           # link-targets: each depends-on must be a task of this story that can still be done.
           scope-changed:
             roles: architect

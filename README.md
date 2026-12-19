@@ -79,24 +79,39 @@ Each section below covers one problem, in the order the story meets it.
 | A reviewer skips an acceptance criterion | [Reviews cover every acceptance criterion](#6-reviews-cover-every-acceptance-criterion) |
 | Nobody can tell who did what | [Move history](#7-move-history) |
 
+The examples follow one style:
+
+- JSON objects with 2 or more keys: one key per line. Objects with 0 or 1 key may stay inline.
+- JSON arrays: inline only when every element is a plain scalar. Arrays of objects: one element per line.
+- YAML maps: block style.
+- YAML lists: inline only when every element is a plain scalar. Lists holding maps: block style.
+- Elision: `# ...` and `...` mark lines left out.
+
 ---
 
 ### 1. Output must match a schema
 
-The rule: defining a story needs a description and at least one acceptance criterion.
+Defining a story in `backlog` needs a description and at least one acceptance criterion. `output.schema` on the `defined` move names the schema the analyst's output must match. The server refuses an output missing either one and saves nothing.
 
 The analyst creates the story and claims it.
 
 The analyst calls `create_item`:
 
 ```json
-{ "type": "story", "output": { "title": "Lock accounts after failed logins" } }
+{
+  "type": "story",
+  "output": { "title": "Lock accounts after failed logins" }
+}
 ```
 
 The server replies:
 
 ```json
-{ "id": "STORY-1", "type": "story", "state": "backlog" }
+{
+  "id": "STORY-1",
+  "type": "story",
+  "state": "backlog"
+}
 ```
 
 The analyst calls `claim_next`:
@@ -108,7 +123,10 @@ The analyst calls `claim_next`:
 The server replies:
 
 ```json
-{ "item": "STORY-1", "state": "backlog" }
+{
+  "item": "STORY-1",
+  "state": "backlog"
+}
 ```
 
 The workflow limits the `defined` move to the analyst and names an output schema:
@@ -134,7 +152,11 @@ backlog:
   "required": ["description", "criteria"],
   "properties": {
     "description": { "type": "string" },
-    "criteria": { "type": "array", "minItems": 1, "items": { "type": "string" } }
+    "criteria": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string" }
+    }
   },
   "additionalProperties": false
 }
@@ -185,7 +207,10 @@ The analyst calls `submit`:
 The server replies:
 
 ```json
-{ "item": "STORY-1", "state": "ready" }
+{
+  "item": "STORY-1",
+  "state": "ready"
+}
 ```
 
 A field the schema does not list is refused too.
@@ -194,7 +219,7 @@ A field the schema does not list is refused too.
 
 ### 2. Context limited to the current step
 
-The rule: the dev who claims a `ready` story reads its description and criteria.
+The dev who claims a story in `ready` reads its description and acceptance criteria. `context.parts` on the `ready` state lists the parts the server sends with that claim, and it sends no other parts.
 
 ```yaml
 ready:
@@ -232,7 +257,7 @@ The claim reply carries what the step needs. Open review findings are added when
 
 ### 3. Claims and leases
 
-The rule: a claim takes a lease for 2 hours.
+Every claim, in any state and by any role, holds the work item for 2 hours. `lease: PT2H` on the `claim` action makes the server refuse every other agent's claim of that item. The refusal lasts until the lease expires or the holder releases it.
 
 ```yaml
 actions:
@@ -262,7 +287,7 @@ The server refuses:
 
 ### 4. Pre-move checks
 
-The rule: sending a story to review runs lint, build and tests first.
+A dev in `ready` can send a story to review only after the lint, build and run-tests commands pass. `before: [lint, build, run-tests]` on the `submitted` move makes the server run those commands first. If one fails, the server refuses the move and saves nothing.
 
 ```yaml
 ready:
@@ -281,7 +306,11 @@ The dev says the work is done. `run-tests` fails.
 The dev calls `submit`:
 
 ```json
-{ "item": "STORY-1", "trigger": "submitted", "output": {} }
+{
+  "item": "STORY-1",
+  "trigger": "submitted",
+  "output": {}
+}
 ```
 
 The server refuses:
@@ -299,20 +328,27 @@ Nothing is saved. The commands come from a catalog you control: [command example
 The dev calls `submit`:
 
 ```json
-{ "item": "STORY-1", "trigger": "submitted", "output": {} }
+{
+  "item": "STORY-1",
+  "trigger": "submitted",
+  "output": {}
+}
 ```
 
 The server replies:
 
 ```json
-{ "item": "STORY-1", "state": "in-review" }
+{
+  "item": "STORY-1",
+  "state": "in-review"
+}
 ```
 
 ---
 
 ### 5. Role permissions
 
-The rule: only a reviewer can approve.
+Only a reviewer should be able to approve a work item in the `in-review` state. `roles: [reviewer]` on the `approved` move makes the server refuse that move from any other role.
 
 ```yaml
 in-review:
@@ -331,7 +367,12 @@ The dev calls `submit`:
 {
   "item": "STORY-1",
   "trigger": "approved",
-  "output": { "outcome": "clean", "met": ["AC1", "AC2"], "unmet": [], "findings": [] }
+  "output": {
+    "outcome": "clean",
+    "met": ["AC1", "AC2"],
+    "unmet": [],
+    "findings": []
+  }
 }
 ```
 
@@ -340,7 +381,10 @@ The server refuses:
 ```json
 {
   "violations": [
-    { "code": "no-action", "message": "No action for 'submit' in state 'in-review'." }
+    {
+      "code": "no-action",
+      "message": "No action for 'submit' in state 'in-review'."
+    }
   ]
 }
 ```
@@ -351,7 +395,7 @@ Only the `reviewer` role has `approved`, so the dev has no such move here. Retry
 
 ### 6. Reviews cover every acceptance criterion
 
-The rule: the reviewer marks each acceptance criterion met or unmet. Only a clean review reaches `done`.
+In `in-review`, the reviewer must mark every acceptance criterion as met or unmet. `output.review.covers` makes the server refuse a review that skips a criterion. `when.outcome` on `approved` and `changes-requested` lets only a `clean` review reach `done`.
 
 ```yaml
 in-review:
@@ -388,7 +432,10 @@ The reviewer calls `claim_next`:
 The server replies:
 
 ```json
-{ "item": "STORY-1", "state": "in-review" }
+{
+  "item": "STORY-1",
+  "state": "in-review"
+}
 ```
 
 The reviewer skips `AC2`.
@@ -399,7 +446,12 @@ The reviewer calls `submit`:
 {
   "item": "STORY-1",
   "trigger": "approved",
-  "output": { "outcome": "clean", "met": ["AC1"], "unmet": [], "findings": [] }
+  "output": {
+    "outcome": "clean",
+    "met": ["AC1"],
+    "unmet": [],
+    "findings": []
+  }
 }
 ```
 
@@ -434,7 +486,10 @@ The reviewer calls `submit`:
 The server replies:
 
 ```json
-{ "item": "STORY-1", "state": "ready" }
+{
+  "item": "STORY-1",
+  "state": "ready"
+}
 ```
 
 The next dev's claim includes the finding.
@@ -458,7 +513,10 @@ The dev-2 calls `claim_next`:
         "outcome": "findings",
         "by": "reviewer",
         "findings": [
-          { "title": "AC2", "text": "The lock never expires." }
+          {
+            "title": "AC2",
+            "text": "The lock never expires."
+          }
         ]
       }
     ]
@@ -477,7 +535,10 @@ The server checks that every criterion is accounted for; whether a `met` mark is
 Anyone calls `get_item`:
 
 ```json
-{ "item": "STORY-1", "include": ["history"] }
+{
+  "item": "STORY-1",
+  "include": ["history"]
+}
 ```
 
 <details>
@@ -487,8 +548,22 @@ Anyone calls `get_item`:
 {
   "id": "STORY-1",
   "history": [
-    { "from": "backlog", "to": "backlog", "role": "analyst", "actor": "analyst-1", "at": "...", "trigger": "story:backlog/claim" },
-    { "from": "backlog", "to": "ready", "role": "analyst", "actor": "analyst-1", "at": "...", "trigger": "story:backlog/defined" }
+    {
+      "from": "backlog",
+      "to": "backlog",
+      "role": "analyst",
+      "actor": "analyst-1",
+      "at": "...",
+      "trigger": "story:backlog/claim"
+    },
+    {
+      "from": "backlog",
+      "to": "ready",
+      "role": "analyst",
+      "actor": "analyst-1",
+      "at": "...",
+      "trigger": "story:backlog/defined"
+    }
   ]
 }
 ```

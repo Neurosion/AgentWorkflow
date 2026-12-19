@@ -1,4 +1,4 @@
-# Feature: report on an item without moving it. An action with no `to` files children and leaves the item, its state and its lease alone,
+# Feature: report on an item without moving it. This action has no `to`, so the item's state stays; it writes only children and has no `if`,
 # so it needs no holder check and stays open whatever the item's state or lease. Roles need not hold a claim.
 # Keys shown: no `to`, roles: everyone, shared, output.children, output.schema, output.link-targets (same-parent, satisfiable).
 # Agent: submit trigger `report-issue` with output {items: [{type: flag, title: "<problem>", description: "<details>"}]}.
@@ -12,7 +12,7 @@ actions:
   leave: {if: {lease-claimed-by: true}, do: [lease-release]}
   report-issue:
     roles: everyone
-    output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}   # no `to`: the item is never written
+    output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}   # no `to`: the state stays; this action writes only children
 
 label: title
 parts:

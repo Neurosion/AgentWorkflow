@@ -169,7 +169,7 @@ types:
 | Lease | `{owner, expires, claimed}`. Default duration 1h. An expired lease is claimable by anyone. |
 | Readiness | The item is in the right state for the caller's claim role, is not assigned to another role, has no foreign live lease, and passes the claim's `if` guards (`parent-in`, a link's `deps-satisfied`). `claim_next` and `query_work_items ready=true` skip items that fail. |
 | Claim order | One queue per role and actor, merging every claim route of the role: items you hold under a live lease first (a claim renews them), priority (effective: a child uses its top-level parent's, its own field is ignored; lower first, unset last), `created-at` (oldest first; an item created before the stamp existed comes before every stamped one), item id. A role with no claim route has an empty queue: `no-ready-task`, and `query_work_items ready=true` lists nothing. `claim_next`, `query_work_items ready=true` and the run loop read the same queue. |
-| Side action | `side: true`: acts in place, with no move and no lease. Declares no `to`, `lease`, `return-to` or `do`. `get_item` marks every move without a `to` as `side: true`, declared or not, so in-place writing moves such as `tags-added` and `priority-set` show it too. |
+| Side action | `side: true`: an action that stays in place. Loading refuses `to`, `lease`, `return-to` and `do` on it, and leaves it out of shared `for:` entries, link `if` gates, the lease-leak check and the holder-guard check. Its output is not restricted: it may write parts and file children. It needs a lease only if its own `if` names `lease-claimed-by`. Tools flag a move `side` when it leaves the state and does not return, with or without the keyword, so in-place moves such as `definition-revised` and `priority-set` show it too ([glossary](glossary.md)). |
 | Assignment | `assign` (humans) pins an item to a role that can claim the type. Other roles' claims are refused until an action runs `unassign`. |
 | File scope | A type with `file-scope: <part>` carries globs in that part (an array of strings). The PreToolUse hook blocks edits outside the actor's live file-scoped lease. |
 
@@ -313,7 +313,7 @@ An action is a move. It says who (`roles`, required), where (`to`), under which 
 | `effects` | Writes on other items ([Effects](#effects)). |
 | `do` | Steps after the move: `lease-release`, `lease-take`, `assign`, `unassign`. |
 | `before`, `after` | Commands ([Commands](#commands)). |
-| `side` | In place: no move, no lease; `to`, `lease`, `return-to` and `do` are refused. |
+| `side` | Marks a side action ([Concepts](#concepts)): `to`, `lease`, `return-to` and `do` are refused, and shared `for:` entries, link `if` gates, the lease-leak check and the holder-guard check skip it. Output is not restricted. `side: true` with an explicit `to: null` is refused; `side: false` with `to` is an ordinary move. |
 | `as` | Per-role variant of the lease: `as: {dev: {lease: PT30M}}`. |
 | `when-blocked` | Accepted and ignored. |
 
@@ -373,7 +373,7 @@ A `for` entry takes these keys beside `in`.
 
 | Key | Meaning |
 |---|---|
-| `for` | `moves` (actions with `to`), `leaving` (actions that leave the state) or `actions` (every action but a side action). |
+| `for` | `moves` (actions with `to`), `leaving` (actions that leave the state) or `actions` (every action but a `side: true` action; an in-place action without the keyword is reached). A `side: true` action has no `to`, so `moves` and `leaving` never match it. |
 | `roles` | Only actions whose every role is listed. |
 | `except` | Actions to skip: a trigger or `state/trigger`. |
 | `if` | Guards added before the action's own. |

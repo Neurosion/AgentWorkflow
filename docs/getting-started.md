@@ -13,6 +13,8 @@ A workflow with four states and these moves:
 | `in-review` | `review` (claim) | reviewer | `in-review` |
 | `in-review` | `approve` | reviewer | `done` |
 | `in-review` | `changes-requested` | reviewer | `open` |
+| `in-progress` | `release` | dev | `open` |
+| `in-review` | `release` | reviewer | `in-review` |
 | `in-progress` | `expire` (lease runs out) | system | `open` |
 
 There is no move from `in-progress` to `done`, so no agent can skip the review.
@@ -59,36 +61,75 @@ roles: [dev, reviewer, human]
 operators: [human]                                       # human takes no work; reads the board (workflow_summary)
 
 actions:
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
+  leave:                                                 # only the holder moves on; the move frees the lease
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
 
 label: title
 parts:
-  title: {type: string, pattern: "\\S", title: Title}
-  description: {type: string, contentMediaType: text/plain, title: Description}
+  title:
+    type: string
+    pattern: "\\S"
+    title: Title
+  description:
+    type: string
+    contentMediaType: text/plain
+    title: Description
 
 types:
   task:
-    root: {id-prefix: DEMO-}                                 # ids DEMO-1, DEMO-2, ...
+    root:
+      id-prefix: DEMO-                                   # ids DEMO-1, DEMO-2, ...
     create:
-      roles: [dev]                                           # who may create a task with create_item
-      output: {schema: schemas/getting-started.task-create.json}         # the call carries a title and a description
+      roles: [dev]                                       # who may create a task with create_item
+      output:
+        schema: schemas/getting-started.task-create.json # the call carries a title and a description
     initial: open
     states:
       open:
         actions:
-          start: {roles: dev, to: in-progress, lease: PT2H}   # the dev claims it for 2 hours
+          start:                                         # the dev claims it for 2 hours
+            roles: dev
+            to: in-progress
+            lease: PT2H
       in-progress:
-        context: {parts: [description]}                  # what the dev reads after claiming
+        context:                                         # what the dev reads after claiming
+          parts: [description]
         actions:
-          ready-for-review: {uses: leave, roles: dev, to: in-review}
-          expire: {roles: system, on: lease-expired, to: open, do: [lease-release]}   # abandoned? back to open
+          ready-for-review:
+            uses: leave
+            roles: dev
+            to: in-review
+          release:
+            uses: leave
+            roles: dev
+            to: open
+          expire:                                        # abandoned? back to open
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
       in-review:
-        context: {parts: [description]}                  # what the reviewer reads after claiming
+        context:                                         # what the reviewer reads after claiming
+          parts: [description]
         actions:
-          review: {roles: reviewer, lease: PT1H}             # no `to`: the reviewer claims it in place
-          approve: {uses: leave, roles: reviewer, to: done}
-          changes-requested: {uses: leave, roles: reviewer, to: open}
-      done: {satisfies-dependencies: true}                  # no way out: finished; work items waiting on it may start
+          review:                                        # no `to`: the reviewer claims it in place
+            roles: reviewer
+            lease: PT1H
+          approve:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+          release:
+            uses: leave
+            roles: reviewer
+      done:                                              # no way out: finished; work items waiting on it may start
+        satisfies-dependencies: true
 ```
 
 Copy the schema it names from the clone: `samples/schemas/getting-started.task-create.json` to `workflows/schemas/getting-started.task-create.json`.
@@ -107,8 +148,9 @@ It prints `OK <file>`, or one line per problem with its place in the file. A `wa
 | `operators: [human]` | `human` reads the board with `workflow_summary` on the operator connection. It claims and creates nothing, so it may also call `get_workflow`. |
 | `task` | The only work item type. A `dev` creates tasks with `create_item`. Ids are `DEMO-1`, `DEMO-2`, ... |
 | `start ... lease: PT2H` | The dev claims the task for 2 hours. `PT2H` is an ISO 8601 duration: `PT30M` is 30 minutes, `P1D` is 1 day. |
-| `review: {roles: reviewer, lease: PT1H}` | The reviewer claims the task. No `to`, so the state stays the same. |
+| `review ... lease: PT1H` | The reviewer claims the task. No `to`, so the state stays the same. |
 | `expire ... on: lease-expired` | When the dev's lease runs out, the task goes back to `open`. |
+| `release` | The holder gives the task up without finishing. The launcher fires it when an agent exits while holding a task, so the task is free to claim again. From `in-progress` the task goes back to `open`; from `in-review` it stays there. |
 | `leave` | Only the lease holder can make the move, and the move frees the lease. Actions reuse it with `uses: leave`. |
 | `context` | What the claim holder reads. |
 | `done` | The end. No action leaves it. |
@@ -196,7 +238,11 @@ aw mint-token --env-file .agentworkflow/local.env --workflow default --role revi
 **The server replies:**
 
 ```json
-{ "id": "DEMO-1", "type": "task", "state": "open" }
+{
+  "id": "DEMO-1",
+  "type": "task",
+  "state": "open"
+}
 ```
 
 An `invalid-token` error means the token is missing, mistyped or expired.
@@ -219,10 +265,15 @@ Tell the dev: **"Claim the next work item, do it, then send it for review."** Re
   "state": "in-progress",
   "leaseExpires": "...",
   "moves": [
-    { "trigger": "ready-for-review", "to": "in-review" }
+    {
+      "trigger": "ready-for-review",
+      "to": "in-review"
+    }
   ],
   "context": {
-    "parts": { "description": "Add a page that says hello." }
+    "parts": {
+      "description": "Add a page that says hello."
+    }
   }
 }
 ```
@@ -236,7 +287,11 @@ The dev does the work, then sends it for review.
 **The dev calls** `submit`:
 
 ```json
-{ "item": "DEMO-1", "trigger": "ready-for-review", "output": {} }
+{
+  "item": "DEMO-1",
+  "trigger": "ready-for-review",
+  "output": {}
+}
 ```
 
 **The server replies:**
@@ -246,7 +301,11 @@ The dev does the work, then sends it for review.
   "item": "DEMO-1",
   "state": "in-review",
   "steps": [
-    { "item": "DEMO-1", "from": "in-progress", "to": "in-review" }
+    {
+      "item": "DEMO-1",
+      "from": "in-progress",
+      "to": "in-review"
+    }
   ]
 }
 ```
@@ -256,17 +315,20 @@ The move also frees the dev's lease.
 **No AI tool?** Run the same calls with `aw`. Save the task as `task.json`:
 
 ```json
-{ "title": "Write a hello-world page", "description": "Add a page that says hello." }
+{
+  "title": "Write a hello-world page",
+  "description": "Add a page that says hello."
+}
 ```
 
 Make a credential file for the dev, then pass it as a second `--env-file`. Later files override earlier ones. `'@task.json'` reads the value from the file; keep the quotes.
 
 ```sh
-aw mint dev --format env --env-file .agentworkflow/local.env > dev.env
+aw mint dev --format env --env-file .agentworkflow/local.env > .agentworkflow/dev.env
 
-aw create task --output '@task.json' --env-file .agentworkflow/local.env --env-file dev.env
-aw claim --env-file .agentworkflow/local.env --env-file dev.env
-aw submit DEMO-1 --output '{}' --trigger ready-for-review --env-file .agentworkflow/local.env --env-file dev.env
+aw create task --output '@task.json' --env-file .agentworkflow/local.env --env-file .agentworkflow/dev.env
+aw claim --env-file .agentworkflow/local.env --env-file .agentworkflow/dev.env
+aw submit DEMO-1 --output '{}' --trigger ready-for-review --env-file .agentworkflow/local.env --env-file .agentworkflow/dev.env
 ```
 
 | Verb | Does |
@@ -283,7 +345,11 @@ Tell the dev: **"Approve DEMO-1."**
 **The dev calls** `submit`:
 
 ```json
-{ "item": "DEMO-1", "trigger": "approve", "output": {} }
+{
+  "item": "DEMO-1",
+  "trigger": "approve",
+  "output": {}
+}
 ```
 
 **The server refuses:**
@@ -291,7 +357,10 @@ Tell the dev: **"Approve DEMO-1."**
 ```json
 {
   "violations": [
-    { "code": "no-action", "message": "No action for 'submit' in state 'in-review'." }
+    {
+      "code": "no-action",
+      "message": "No action for 'submit' in state 'in-review'."
+    }
   ]
 }
 ```
@@ -316,8 +385,14 @@ Tell the reviewer: **"Claim the next work item and review it."**
   "item": "DEMO-1",
   "state": "in-review",
   "moves": [
-    { "trigger": "approve", "to": "done" },
-    { "trigger": "changes-requested", "to": "open" }
+    {
+      "trigger": "approve",
+      "to": "done"
+    },
+    {
+      "trigger": "changes-requested",
+      "to": "open"
+    }
   ]
 }
 ```
@@ -325,7 +400,11 @@ Tell the reviewer: **"Claim the next work item and review it."**
 **The reviewer calls** `submit`:
 
 ```json
-{ "item": "DEMO-1", "trigger": "approve", "output": {} }
+{
+  "item": "DEMO-1",
+  "trigger": "approve",
+  "output": {}
+}
 ```
 
 **The server replies:**
@@ -335,7 +414,11 @@ Tell the reviewer: **"Claim the next work item and review it."**
   "item": "DEMO-1",
   "state": "done",
   "steps": [
-    { "item": "DEMO-1", "from": "in-review", "to": "done" }
+    {
+      "item": "DEMO-1",
+      "from": "in-review",
+      "to": "done"
+    }
   ]
 }
 ```
@@ -343,7 +426,7 @@ Tell the reviewer: **"Claim the next work item and review it."**
 - Had the reviewer claimed before the dev submitted, the reply would be `no-ready-task`.
 - `changes-requested` sends `DEMO-1` back to `open`.
 
-Ask either agent **"Show me DEMO-1"**. It calls `get_item` and reports state `done` with three moves in its history. For a board view, mint a `human` token (`aw mint-token --env-file .agentworkflow/local.env --workflow default --role human --actor human-1`), connect the `workflow-operator` server with it and call `workflow_summary`. `human` is the operator of this preset.
+Ask either agent **"Show me DEMO-1"**. It calls `get_item` and reports state `done` with four entries in its history: `start`, `ready-for-review`, `review`, `approve`. For a board view, mint a `human` token (`aw mint-token --env-file .agentworkflow/local.env --workflow default --role human --actor human-1`), connect the `workflow-operator` server with it and call `workflow_summary`. `human` is the operator of this preset.
 
 ## 8. Let `aw run` start the agents (optional)
 

@@ -25,7 +25,7 @@ Claim, work, submit. Tools only; never the note files. Index: the Workflow block
    - `requires` and `blockers` are omitted when empty. `blockers` is absent on a permitted move.
    - `keys` lists only the keys the move's output schema accepts.
    - `entryTypes` and `entryFields`: the types an `items`/`children` list may file, and the fields one entry may carry.
-   - A side action has `to: null` and `side: true`.
+   - A side move has no `to` (it is pruned when null) and `side: true`: the state stays, and it may still write the item.
    - `reconcile{blocking, warnings}` is item-wide: any `blocking` entry makes every move `permitted: false`.
    - Claim results leave out `blockers`. `get_item` shows why a move is stopped.
 4. Do the work. Code: only `fileScope` paths ([shell-and-scope.md](shell-and-scope.md)).

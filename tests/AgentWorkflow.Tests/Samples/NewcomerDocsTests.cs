@@ -26,7 +26,7 @@ public sealed partial class NewcomerDocsTests : IDisposable
     [GeneratedRegex(@"```(?<lang>\w*)\n(?<body>.*?)```", RegexOptions.Singleline)]
     private static partial Regex Fence();
 
-    [GeneratedRegex(@"output: \{schema: (?<path>[^}\s]+)\}")]
+    [GeneratedRegex(@"output:\r?\n\s+schema: (?<path>\S+)")]
     private static partial Regex SchemaRef();
 
     [GeneratedRegex(@"dotnet pack AgentWorkflow/(?<project>\S+)")]
@@ -67,6 +67,64 @@ public sealed partial class NewcomerDocsTests : IDisposable
         {
             example.ShouldContain(key);
         }
+    }
+
+    private static string WithoutStringsAndComments(string line) =>
+        Regex.Replace(Regex.Replace(line, @"\s#.*$", ""), "\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*'", "");
+
+    private static bool HasFlowMap(string yamlLine) => WithoutStringsAndComments(yamlLine).Contains('{');
+
+    // TC-L1
+    [Fact]
+    public void GettingStartedExample_HasNoFlowMaps()
+    {
+        HasFlowMap("  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on").ShouldBeTrue("the scanner must flag the old line");
+        HasFlowMap("roles: [dev, reviewer, human]").ShouldBeFalse();
+        HasFlowMap("  title: {type: string, pattern: \"\\\\S\"}").ShouldBeTrue();
+
+        var example = Blocks(Read(GettingStarted), "yaml").ShouldHaveSingleItem();
+        example.Split('\n').Where(HasFlowMap).ShouldBeEmpty();
+        Read("samples/getting-started.workflow.yaml").Split('\n').Where(HasFlowMap).ShouldBeEmpty();
+    }
+
+    private static int KeysOnLine(string jsonLine) => Regex.Matches(jsonLine, "\"(?:[^\"\\\\]|\\\\.)*\"\\s*:").Count;
+
+    // TC-L3
+    [Fact]
+    public void GettingStarted_Json_HasOneKeyPerLine()
+    {
+        KeysOnLine("{ \"item\": \"DEMO-1\", \"trigger\": \"approve\", \"output\": {} }").ShouldBe(3, "the scanner must flag the old line");
+        KeysOnLine("{ \"include\": [\"moves\"] }").ShouldBe(1);
+        KeysOnLine("{}").ShouldBe(0);
+
+        var lines = Blocks(Read(GettingStarted), "json").SelectMany(b => b.Split('\n')).ToList();
+        lines.ShouldNotBeEmpty();
+        lines.Where(l => KeysOnLine(l) > 1).ShouldBeEmpty();
+    }
+
+    [GeneratedRegex(@"(?:>\s*|--env-file\s+)(?<path>[^\s'""]+\.env)\b")]
+    private static partial Regex TokenFile();
+
+    // TC-F3
+    [Fact]
+    public void GettingStarted_TokenFiles_SitUnderAgentworkflowFolder()
+    {
+        TokenFile().Matches("aw mint dev --format env > dev.env").Select(m => m.Groups["path"].Value).ShouldBe(["dev.env"], "the scanner must flag the old line");
+
+        var paths = Blocks(Read(GettingStarted), "sh").SelectMany(b => b.Split('\n'))
+            .Where(l => l.Contains("aw ")).SelectMany(l => TokenFile().Matches(l).Select(m => m.Groups["path"].Value)).ToList();
+        paths.ShouldNotBeEmpty();
+        paths.Where(p => !p.StartsWith(".agentworkflow/", StringComparison.Ordinal)).ShouldBeEmpty();
+    }
+
+    // TC-L5
+    [Fact]
+    public void LineMeaningTable_HasNoFlowMapsAndNamesRelease()
+    {
+        var table = Read(GettingStarted).Split("| Line | Meaning |\n")[1].Split("\n\n")[0].Split('\n').Where(l => l.StartsWith("| `")).ToList();
+
+        table.ShouldContain(r => r.StartsWith("| `release`"));
+        table.Where(r => r.Split('|')[1].Contains('{')).ShouldBeEmpty();
     }
 
     // TC-N5

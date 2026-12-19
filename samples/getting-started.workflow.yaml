@@ -3,33 +3,72 @@ roles: [dev, reviewer, human]
 operators: [human]                                       # human takes no work; reads the board (workflow_summary)
 
 actions:
-  leave: {if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease
+  leave:                                                 # only the holder moves on; the move frees the lease
+    if:
+      lease-claimed-by: true
+    do: [lease-release]
 
 label: title
 parts:
-  title: {type: string, pattern: "\\S", title: Title}
-  description: {type: string, contentMediaType: text/plain, title: Description}
+  title:
+    type: string
+    pattern: "\\S"
+    title: Title
+  description:
+    type: string
+    contentMediaType: text/plain
+    title: Description
 
 types:
   task:
-    root: {id-prefix: DEMO-}                                 # ids DEMO-1, DEMO-2, ...
+    root:
+      id-prefix: DEMO-                                   # ids DEMO-1, DEMO-2, ...
     create:
-      roles: [dev]                                           # who may create a task with create_item
-      output: {schema: schemas/getting-started.task-create.json}         # the call carries a title and a description
+      roles: [dev]                                       # who may create a task with create_item
+      output:
+        schema: schemas/getting-started.task-create.json # the call carries a title and a description
     initial: open
     states:
       open:
         actions:
-          start: {roles: dev, to: in-progress, lease: PT2H}   # the dev claims it for 2 hours
+          start:                                         # the dev claims it for 2 hours
+            roles: dev
+            to: in-progress
+            lease: PT2H
       in-progress:
-        context: {parts: [description]}                  # what the dev reads after claiming
+        context:                                         # what the dev reads after claiming
+          parts: [description]
         actions:
-          ready-for-review: {uses: leave, roles: dev, to: in-review}
-          expire: {roles: system, on: lease-expired, to: open, do: [lease-release]}   # abandoned? back to open
+          ready-for-review:
+            uses: leave
+            roles: dev
+            to: in-review
+          release:
+            uses: leave
+            roles: dev
+            to: open
+          expire:                                        # abandoned? back to open
+            roles: system
+            on: lease-expired
+            to: open
+            do: [lease-release]
       in-review:
-        context: {parts: [description]}                  # what the reviewer reads after claiming
+        context:                                         # what the reviewer reads after claiming
+          parts: [description]
         actions:
-          review: {roles: reviewer, lease: PT1H}             # no `to`: the reviewer claims it in place
-          approve: {uses: leave, roles: reviewer, to: done}
-          changes-requested: {uses: leave, roles: reviewer, to: open}
-      done: {satisfies-dependencies: true}                  # no way out: finished; work items waiting on it may start
+          review:                                        # no `to`: the reviewer claims it in place
+            roles: reviewer
+            lease: PT1H
+          approve:
+            uses: leave
+            roles: reviewer
+            to: done
+          changes-requested:
+            uses: leave
+            roles: reviewer
+            to: open
+          release:
+            uses: leave
+            roles: reviewer
+      done:                                              # no way out: finished; work items waiting on it may start
+        satisfies-dependencies: true

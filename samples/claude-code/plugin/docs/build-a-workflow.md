@@ -39,13 +39,13 @@ Each step adds to the same file. A finished example: `samples/default.workflow.y
 Rules that hold throughout:
 
 - Use only the roles the user named. One role may both claim and review, so do not add a role unasked.
-- Every action needs `roles`.
+- Every action needs [`roles`](workflow-reference.md#actions).
 - A state with no action that moves out is terminal and needs nothing declared.
-- At least one state needs `satisfies-dependencies: true`.
+- At least one state needs [`satisfies-dependencies: true`](workflow-reference.md#states).
 - A move changes the state and nothing else.
-- Leases are explicit. A claim has `lease`. Every way out of a claimed state checks `lease-claimed-by` and runs `lease-release`.
+- Leases are explicit. A claim has [`lease`](workflow-reference.md#leases). Every way out of a claimed state checks [`lease-claimed-by`](workflow-reference.md#guards) and runs [`lease-release`](workflow-reference.md#leases).
 - A bare action name (`cancelled:`) is the top-level template as is. `claim: {roles: dev}` inherits the template's `lease`.
-- A state you claim in place needs its own exits, each `uses: leave`.
+- A state you claim in place needs its own exits, each [`uses: leave`](workflow-reference.md#templates).
 - A human-only state with no claim needs no `lease-release`.
 
 ### 1. Roles, a type, states
