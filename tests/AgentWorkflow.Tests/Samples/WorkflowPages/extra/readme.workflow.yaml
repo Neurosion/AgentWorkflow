@@ -1,0 +1,18 @@
+id: Readme
+roles: [dev, human]
+
+types:
+  story:
+    initial: open
+    states:
+      open:
+        actions:
+          finish: {roles: dev, to: done}
+      done: {}
+  flag:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: human, to: closed}
+      closed: {}

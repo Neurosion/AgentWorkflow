@@ -1,0 +1,11 @@
+id: Beta
+roles: [dev]
+
+types:
+  task:
+    initial: open
+    states:
+      open:
+        actions:
+          close: {roles: dev, to: closed}
+      closed: {}

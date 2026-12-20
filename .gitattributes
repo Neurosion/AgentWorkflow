@@ -8,3 +8,5 @@
 *.ico binary
 *.pdf binary
 *.ps1 text eol=lf
+
+docs/workflows/** text eol=lf

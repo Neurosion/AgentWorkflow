@@ -1,0 +1,19 @@
+id: Alpha
+roles: [human, agent]
+operators: [human]
+
+actions:
+  leave: {description: "The holder moves on and frees the lease.", if: {lease-claimed-by: true}, do: [lease-release]}
+
+types:
+  card:
+    initial: todo
+    states:
+      todo:
+        actions:
+          start: {roles: [agent, human], to: doing, lease: PT2H}
+      doing:
+        actions:
+          finish: {uses: leave, roles: [agent, human], to: done}
+          expire: {roles: system, on: lease-expired, to: todo, do: [lease-release]}
+      done: {satisfies-dependencies: true}

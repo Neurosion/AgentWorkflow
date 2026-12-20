@@ -66,6 +66,49 @@ Sample launch commands are unpinned (`dnx AgentWorkflow.Mcp --prerelease` takes 
 - Commit the copies. Never edit them by hand.
 - No plugin version to bump. `samples/claude-code/plugin/.claude-plugin/plugin.json` has no `version`, so each commit is a new plugin version. `.claude-plugin/marketplace.json` serves the plugin from that folder.
 
+## Workflow pages
+
+`scripts/build-workflow-pages.ps1` turns every shipped workflow (`samples/*.workflow.yaml` and `samples/features/*.workflow.yaml`) into a repository page and a site entry. Rerun it after any change to a sample workflow or to the viewer.
+
+```sh
+pwsh scripts/build-workflow-pages.ps1
+pwsh scripts/build-workflow-pages.ps1 -Aw dotnet,src/AgentWorkflow.Cli/bin/Release/net10.0/AgentWorkflow.Cli.dll
+```
+
+- Per workflow it runs `aw export-workflow` and `aw diagram --layout split`.
+- Without `-Aw` it uses `$env:AW`, and without that it builds the Release CLI once.
+- Repository pages: `docs/workflows/<sample path minus .yaml>.md` (`kanban.workflow.md`, `features/01-minimal.workflow.md`). The site JSON uses the path minus `.workflow.yaml` (`workflows/kanban.json`). `docs/workflows/README.md` indexes them. GitHub renders their Mermaid. Commit them; never edit them by hand.
+- Site: `artifacts/site` holds `workflows/index.html` (one entry per workflow), the export JSON files, a byte copy of the viewer and a root page that redirects to `workflows/`.
+- Parameters: `-SiteUrl` (default `https://neurosion.github.io/AgentWorkflow/`) is the address in each page's viewer link; `-Viewer` (default `viewer/`) is the viewer folder copied into the site; `-Samples`, `-Commands`, `-PagesOut` and `-SiteOut` move the inputs and outputs.
+- Output is deterministic: two runs give identical bytes.
+
+### All or nothing
+
+- The script builds everything in `artifacts/workflow-pages.staging`, then swaps it into `docs/workflows` and `artifacts/site`. The folder is shared, so never run the script while `dotnet test` runs in the same worktree.
+- A workflow that fails to export or diagram stops the run with exit code 1. The message `build-workflow-pages: <sample path>: <aw output>` names the file, and no output changes.
+- A successful run deletes pages and site files of samples that no longer exist.
+
+### Drift test
+
+`WorkflowPagesDriftTests` reruns the script on the real samples into a scratch folder and compares it with the committed `docs/workflows`. A failure means a sample or the viewer changed without a rerun: run the script and commit the changed pages. The failure lists the missing, extra and differing files. CI repeats the check with `git diff --exit-code -- docs/workflows`.
+
+### Check locally over http
+
+The viewer loads a workflow from an address, so a page opened from disk (`file://`) loads nothing.
+
+```sh
+pwsh scripts/build-workflow-pages.ps1
+python -m http.server 8000 --directory artifacts/site
+```
+
+Open `http://localhost:8000/workflows/` and select each entry. It opens the viewer with that workflow loaded, with no file picker and no error in the browser console.
+
+### Publishing
+
+- The site is `https://neurosion.github.io/AgentWorkflow/`. A job in `.github/workflows/ci.yml` deploys `artifacts/site` on each push to `main`, after the build and tests pass.
+- Enable Pages only after AGENTWF-US-484 (viewer hardening) lands, because a public viewer fetches any `?url=` address. A human sets Settings > Pages > Source to GitHub Actions.
+- Until Pages is enabled, the viewer links in the repository pages and the site address do not work.
+
 ## Publishing to the public repo
 
 The public repo's `main` tracks the local branch public-release, a history-free root. Local `main` carries private history, so never merge it there. `scripts/sync-public.ps1` publishes `main`'s tree as one new commit on public-release.
