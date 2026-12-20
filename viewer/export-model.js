@@ -5,6 +5,7 @@
 
   const FORMAT = 'agentworkflow.workflow-export';
   const VERSION = 1;
+  const MAX_STATES = 1000;
   const FORMAT_PROBLEM = 'not a workflow export: format must be ' + FORMAT + '.';
 
   const BOX_W = 160;
@@ -247,7 +248,26 @@
     }
     const problems = validate(doc);
     if (problems.length > 0) return failure(source, withCount(problems));
+    const states = doc.types.reduce((sum, type) => sum + type.states.length, 0);
+    if (states > MAX_STATES) return failure(source, 'too many states: ' + states + ' (this viewer shows at most ' + MAX_STATES + ').');
     return { ok: true, workflow: normalize(doc) };
+  }
+
+  // Picks the type and state a share link names; an unknown name falls back and is noted, never an error.
+  // -> { type, state, notice }; notice is '' when nothing needs saying.
+  function choose(workflow, wantType, wantState) {
+    const notes = [];
+    let type = wantType ? workflow.types.find((t) => t.name === wantType) : undefined;
+    const known = type !== undefined;
+    if (wantType && !known) notes.push('type ' + wantType + ' not in this workflow');
+    if (!known) type = workflow.types[0];
+    let state = type.initial;
+    if (wantState) {
+      if (wantType && !known) notes.push('state ' + wantState + ' not applied');
+      else if (type.states.some((s) => s.name === wantState)) state = wantState;
+      else notes.push('state ' + wantState + ' not in type ' + type.name);
+    }
+    return { type: type.name, state, notice: notes.join('. ') };
   }
 
   const find = (list, name) => list.find((item) => item.name === name);
@@ -338,5 +358,5 @@
     return { width, height, nodes, edges };
   }
 
-  globalThis.AwExport = { parse, validate, stateDetail, layout };
+  globalThis.AwExport = { parse, validate, stateDetail, layout, choose };
 })();

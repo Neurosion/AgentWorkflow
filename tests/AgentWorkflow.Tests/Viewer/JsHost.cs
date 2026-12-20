@@ -1,6 +1,8 @@
+using System.Text;
 using System.Text.Json;
 using AgentWorkflow.Tests.Architecture;
 using Jint;
+using Jint.Native;
 
 namespace AgentWorkflow.Tests.Viewer;
 
@@ -12,6 +14,7 @@ internal sealed class JsHost
     public JsHost(params string[] scripts)
     {
         InstallUrlShim();
+        InstallTextShims();
         foreach (var script in scripts.Length == 0 ? ["export-model.js"] : scripts)
         {
             _engine.Execute(File.ReadAllText(Path.Combine(SourceTree.Root, "viewer", script)), script);
@@ -35,6 +38,37 @@ internal sealed class JsHost
             delete globalThis.__parseUrl;
             """);
     }
+
+    // Jint has no TextDecoder/TextEncoder: these shims are platform stand-ins backed by .NET UTF-8, with no size logic.
+    // decode strips one leading BOM and turns invalid bytes into U+FFFD, as the browser default does.
+    private void InstallTextShims()
+    {
+        _engine.SetValue("__decodeUtf8", new Func<JsValue, string>(DecodeUtf8));
+        _engine.SetValue("__encodeUtf8", new Func<string, string>(EncodeUtf8));
+        _engine.Execute("""
+            (function (decodeUtf8, encodeUtf8) {
+              globalThis.TextDecoder = function TextDecoder(label) {
+                if (label !== undefined && String(label).toLowerCase() !== 'utf-8') throw new RangeError('unsupported label');
+                this.decode = function (bytes) { return decodeUtf8(bytes); };
+              };
+              globalThis.TextEncoder = function TextEncoder() {
+                this.encode = function (text) { return Uint8Array.from(JSON.parse(encodeUtf8(String(text)))); };
+              };
+            })(__decodeUtf8, __encodeUtf8);
+            delete globalThis.__decodeUtf8;
+            delete globalThis.__encodeUtf8;
+            """);
+    }
+
+    private static string DecodeUtf8(JsValue bytes)
+    {
+        var raw = bytes.AsUint8Array();
+        var start = raw.Length >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF ? 3 : 0;
+        var result = Encoding.UTF8.GetString(raw, start, raw.Length - start);
+        return result;
+    }
+
+    private static string EncodeUtf8(string text) => JsonSerializer.Serialize(Encoding.UTF8.GetBytes(text).Select(b => (int)b));
 
     private static string? ParseUrl(string input, string? baseHref)
     {

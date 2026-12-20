@@ -15,20 +15,63 @@ public sealed class ViewerLoadTests
     private const string SizeProblem = "larger than 5 MB.";
     private const string ReadProblem = "the content could not be read.";
     private const int Cap = 5242880;
+    private const int Chunk = 65536;
+    private const string Address = "https://example.org/k.json";
 
+    // The fake stream never looks at the cap: it hands out chunks until its source ends and records what the viewer did.
     private const string Prelude = """
         var calls = [];
         var textCalls = 0;
-        function resp(status, statusText, headers, body) {
+        var stats = { getReaderCalls: 0, reads: 0, readsAfterCancel: 0, pulled: 0, readerCancelled: false, bodyCancelled: false };
+        var enc = new TextEncoder();
+        function bytes() { return Uint8Array.from(Array.prototype.slice.call(arguments)); }
+        // Chunks of `size` bytes cycling `pattern` for `middle` bytes, after an optional head chunk and before an optional tail chunk; built lazily from one buffer.
+        function filled(middle, size, pattern, head, tail) {
+          var full = new Uint8Array(size);
+          for (var j = 0; j < size; j++) full[j] = pattern[j % pattern.length];
+          var lead = head ? 1 : 0;
+          var n = Math.ceil(middle / size);
+          return function (i) {
+            if (head && i === 0) return head;
+            var k = i - lead;
+            if (k < n) return k === n - 1 && middle % size !== 0 ? full.subarray(0, middle % size) : full;
+            if (tail && k === n) return tail;
+            return null;
+          };
+        }
+        // source: an array of Uint8Array chunks, or a function(i) giving chunk i or null at the end.
+        function stream(source, opts) {
+          opts = opts || {};
+          var i = 0;
+          var next = typeof source === 'function' ? source : function (k) { return k < source.length ? source[k] : null; };
+          var reader = {
+            read: function () {
+              stats.reads++;
+              if (stats.readerCancelled) stats.readsAfterCancel++;
+              if (opts.failAfter === i) return Promise.reject(new Error('x'));
+              var chunk = next(i);
+              if (chunk === null) return Promise.resolve({ done: true, value: undefined });
+              i++;
+              stats.pulled += chunk.byteLength;
+              return Promise.resolve({ done: false, value: chunk });
+            },
+            cancel: function () { stats.readerCancelled = true; return opts.cancelRejects ? Promise.reject(new Error('c')) : Promise.resolve(); }
+          };
+          return {
+            getReader: function () { stats.getReaderCalls++; return reader; },
+            cancel: function () { stats.bodyCancelled = true; return opts.cancelRejects ? Promise.reject(new Error('c')) : Promise.resolve(); }
+          };
+        }
+        // body: a string (one UTF-8 chunk), null (no body), or a chunk source for stream().
+        function resp(status, statusText, headers, body, opts) {
           return {
             status: status, statusText: statusText,
             headers: { get: function (n) { var k = String(n).toLowerCase(); for (var h in headers) { if (h.toLowerCase() === k) return headers[h]; } return null; } },
-            text: function () { textCalls++; return Promise.resolve(body); }
+            body: body === null ? null : stream(typeof body === 'string' ? [enc.encode(body)] : body, opts),
+            text: function () { throw new Error('text() used'); }
           };
         }
-        function unreadable(status) {
-          return { status: status, statusText: 'OK', headers: { get: function () { return null; } }, text: function () { return Promise.reject(new Error('x')); } };
-        }
+        function unreadable(status) { return resp(status, 'OK', {}, [], { failAfter: 0 }); }
         function fake(r) {
           return function (url, init) { calls.push({ url: url, init: init }); return r instanceof Error ? Promise.reject(r) : Promise.resolve(r); };
         }
@@ -58,6 +101,10 @@ public sealed class ViewerLoadTests
     private static int Calls(JsHost host) => host.Eval("calls.length").GetInt32();
 
     private static int TextCalls(JsHost host) => host.Eval("textCalls").GetInt32();
+
+    private static long Stat(JsHost host, string name) => host.Eval($"stats.{name}").GetInt64();
+
+    private static bool Flag(JsHost host, string name) => host.Eval($"stats.{name}").GetBoolean();
 
     private const string Ok200 = "resp(200, 'OK', {}, '{}')";
 
@@ -222,7 +269,7 @@ public sealed class ViewerLoadTests
 
         Ok(result).ShouldBeFalse();
         Problem(result).ShouldBe(expected);
-        TextCalls(host).ShouldBe(0);
+        Stat(host, "getReaderCalls").ShouldBe(0);
     }
 
     // TC26
@@ -230,7 +277,7 @@ public sealed class ViewerLoadTests
     public void Status_204_passes_and_its_empty_body_is_not_JSON()
     {
         var host = Host();
-        var fetched = Fetch(host, "https://example.org/k.json", "resp(204, '', {}, '')");
+        var fetched = Fetch(host, "https://example.org/k.json", "resp(204, '', {}, null)");
 
         Ok(fetched).ShouldBeTrue();
         fetched.GetProperty("text").GetString().ShouldBe("");
@@ -238,15 +285,21 @@ public sealed class ViewerLoadTests
         Problem(parsed).ShouldStartWith("not JSON: ");
     }
 
-    // TC27
-    [Fact]
-    public void Content_length_over_the_cap_is_refused_without_reading_the_body()
+    // TC27 / TC46
+    [Theory]
+    [InlineData("6000000")]
+    [InlineData("5242881")]
+    public void Content_length_over_the_cap_is_refused_without_reading_the_body(string length)
     {
         var host = Host();
-        var result = Fetch(host, "https://example.org/k.json", $"resp(200, 'OK', {{ 'Content-Length': '{Cap + 1}' }}, '{{}}')");
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{ 'Content-Length': '{length}' }}, filled(6000000, {Chunk}, [0x20]))");
 
+        Ok(result).ShouldBeFalse();
         Problem(result).ShouldBe(SizeProblem);
-        TextCalls(host).ShouldBe(0);
+        Source(result).ShouldBe(Address);
+        Stat(host, "getReaderCalls").ShouldBe(0);
+        Stat(host, "pulled").ShouldBe(0);
+        Flag(host, "bodyCancelled").ShouldBeTrue();
     }
 
     // TC27
@@ -256,40 +309,27 @@ public sealed class ViewerLoadTests
     public void Content_length_at_the_cap_or_unreadable_is_accepted(string length)
     {
         var host = Host();
-        var result = Fetch(host, "https://example.org/k.json", $"resp(200, 'OK', {{ 'content-length': '{length}' }}, '{{}}')");
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{ 'content-length': '{length}' }}, '{{}}')");
 
         Ok(result).ShouldBeTrue();
-        TextCalls(host).ShouldBe(1);
+        Stat(host, "getReaderCalls").ShouldBe(1);
+        Flag(host, "readerCancelled").ShouldBeFalse();
     }
 
     // TC28
     [Theory]
-    [InlineData(Cap, true)]
-    [InlineData(Cap + 1, false)]
-    public void Body_length_is_checked_against_the_cap(int chars, bool accepted)
+    [InlineData(Cap, true, null)]
+    [InlineData(Cap + 1, false, null)]
+    [InlineData(Cap, true, "100")]
+    [InlineData(Cap + 1, false, "100")]
+    public void Body_length_is_checked_against_the_cap(int size, bool accepted, string? declared)
     {
         var host = Host();
-        var plain = Fetch(host, "https://example.org/k.json", $"resp(200, 'OK', {{}}, 'a'.repeat({chars}))");
-        var lying = Fetch(host, "https://example.org/k.json", $"resp(200, 'OK', {{ 'Content-Length': '100' }}, 'a'.repeat({chars}))");
+        var headers = declared is null ? "{}" : $"{{ 'Content-Length': '{declared}' }}";
+        var result = Fetch(host, Address, $"resp(200, 'OK', {headers}, filled({size}, {Chunk}, [0x61]))");
 
-        Ok(plain).ShouldBe(accepted);
-        Ok(lying).ShouldBe(accepted);
-        if (!accepted) Problem(plain).ShouldBe(SizeProblem);
-    }
-
-    // TC28
-    [Fact]
-    public void Body_counts_utf16_units_but_header_counts_bytes()
-    {
-        var host = Host();
-        var noHeader = Fetch(host, "https://example.org/k.json", "resp(200, 'OK', {}, '\\u20ac'.repeat(2000000))");
-        var before = TextCalls(host);
-        var header = Fetch(host, "https://example.org/k.json", "resp(200, 'OK', { 'Content-Length': '6000000' }, '\\u20ac'.repeat(2000000))");
-
-        Ok(noHeader).ShouldBeTrue();
-        Ok(header).ShouldBeFalse();
-        Problem(header).ShouldBe(SizeProblem);
-        TextCalls(host).ShouldBe(before);
+        Ok(result).ShouldBe(accepted);
+        if (!accepted) Problem(result).ShouldBe(SizeProblem);
     }
 
     // TC28
@@ -297,9 +337,276 @@ public sealed class ViewerLoadTests
     public void Custom_cap_applies_to_the_body()
     {
         var host = Host();
-        var result = Fetch(host, "https://example.org/k.json", "resp(200, 'OK', {}, 'a'.repeat(11))", max: "10");
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, 'a'.repeat(11))", max: "10");
 
         Problem(result).ShouldBe(SizeProblem);
+    }
+
+    // TC45
+    [Fact]
+    public void Stream_without_a_declared_size_stops_one_chunk_past_the_cap()
+    {
+        var host = Host();
+        var result = Fetch(host, "https://example.org/big.json", $"resp(200, 'OK', {{}}, filled(8388608, {Chunk}, [0x20]))");
+
+        Ok(result).ShouldBeFalse();
+        Problem(result).ShouldBe(SizeProblem);
+        Source(result).ShouldBe("https://example.org/big.json");
+        Stat(host, "pulled").ShouldBe(Cap + Chunk);
+        Stat(host, "reads").ShouldBe(81);
+        Flag(host, "readerCancelled").ShouldBeTrue();
+        Stat(host, "readsAfterCancel").ShouldBe(0);
+    }
+
+    // TC47
+    [Fact]
+    public void Two_byte_characters_are_counted_in_bytes_when_fetched()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{}}, filled(5400000, {Chunk}, [0xC3, 0xA9]))");
+
+        Problem(result).ShouldBe(SizeProblem);
+        Stat(host, "pulled").ShouldBeLessThanOrEqualTo(Cap + Chunk);
+        Flag(host, "readerCancelled").ShouldBeTrue();
+    }
+
+    // TC47
+    [Fact]
+    public void Two_byte_characters_are_counted_in_bytes_when_picked()
+    {
+        var host = Host();
+        var result = host.EvalAsync("AwLoad.readFile(file('e.json', 5400000, '\\u00e9'))");
+
+        Problem(result).ShouldBe(SizeProblem);
+        TextCalls(host).ShouldBe(0);
+    }
+
+    // TC47
+    [Fact]
+    public void Two_byte_characters_filling_the_cap_exactly_are_accepted()
+    {
+        var host = Host();
+        var result = host.EvalAsync($$"""
+            AwLoad.fetchText({{Q(Address)}}, {{Q(Base)}}, fake(resp(200, 'OK', {}, filled({{Cap}}, {{Chunk}}, [0xC3, 0xA9]))))
+              .then(function (r) { return { ok: r.ok, length: r.text.length, same: r.text === '\u00e9'.repeat({{Cap / 2}}) }; })
+            """);
+
+        result.GetProperty("ok").GetBoolean().ShouldBeTrue();
+        result.GetProperty("length").GetInt32().ShouldBe(Cap / 2);
+        result.GetProperty("same").GetBoolean().ShouldBeTrue();
+    }
+
+    // TC47
+    [Fact]
+    public void One_byte_past_the_cap_after_two_byte_characters_is_refused()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{}}, filled({Cap}, {Chunk}, [0xC3, 0xA9], null, bytes(0x61)))");
+
+        Problem(result).ShouldBe(SizeProblem);
+        Flag(host, "readerCancelled").ShouldBeTrue();
+    }
+
+    // TC48
+    [Theory]
+    [InlineData(Cap, "declared", true)]
+    [InlineData(Cap, "none", true)]
+    [InlineData(Cap, "picked", true)]
+    [InlineData(Cap + 1, "declared", false)]
+    [InlineData(Cap + 1, "none", false)]
+    [InlineData(Cap + 1, "picked", false)]
+    public void An_export_at_the_cap_loads_and_one_byte_more_is_refused_on_every_path(int size, string path, bool accepted)
+    {
+        var text = WorkflowExportTests.Export(Path.Combine(SourceTree.Root, "samples", "kanban.workflow.yaml"));
+        var head = Encoding.UTF8.GetByteCount(text);
+        var host = Host();
+        host.Run($"var head = enc.encode({Q(text)}); var padded = {Q(text)} + ' '.repeat({size - head});");
+        var load = path switch
+        {
+            "declared" => $"AwLoad.fetchText({Q(Address)}, {Q(Base)}, fake(resp(200, 'OK', {{ 'Content-Length': '{size}' }}, filled({size - head}, {Chunk}, [0x20], head))))",
+            "none" => $"AwLoad.fetchText({Q(Address)}, {Q(Base)}, fake(resp(200, 'OK', {{}}, filled({size - head}, {Chunk}, [0x20], head))))",
+            _ => $"AwLoad.readFile(file('k.json', {size}, padded))",
+        };
+
+        var result = host.EvalAsync($$"""
+            {{load}}.then(function (r) {
+              return { ok: r.ok, same: r.ok && r.text === padded, parsed: r.ok && AwExport.parse(r.text, r.source).ok, problem: r.ok ? null : r.error.problem };
+            })
+            """);
+
+        result.GetProperty("ok").GetBoolean().ShouldBe(accepted);
+        if (accepted)
+        {
+            result.GetProperty("same").GetBoolean().ShouldBeTrue();
+            result.GetProperty("parsed").GetBoolean().ShouldBeTrue();
+            return;
+        }
+
+        result.GetProperty("problem").GetString().ShouldBe(SizeProblem);
+        switch (path)
+        {
+            case "declared": Stat(host, "getReaderCalls").ShouldBe(0); break;
+            case "none": Flag(host, "readerCancelled").ShouldBeTrue(); break;
+            default: TextCalls(host).ShouldBe(0); break;
+        }
+    }
+
+    // TC49
+    [Theory]
+    [InlineData("[bytes(0x22, 0xC3), bytes(0xA9, 0x22)]", "\"\u00e9\"", 3)]
+    [InlineData("[bytes(0xE2), bytes(0x82, 0xAC)]", "\u20ac", 1)]
+    [InlineData("[bytes(0xF0), bytes(0x9F, 0x98), bytes(0x80)]", "\ud83d\ude00", 2)]
+    public void Multibyte_characters_split_across_chunks_decode_whole(string chunks, string expected, int length)
+    {
+        var host = Host();
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{}}, {chunks})");
+
+        Ok(result).ShouldBeTrue();
+        var text = result.GetProperty("text").GetString()!;
+        text.ShouldBe(expected);
+        text.Length.ShouldBe(length);
+        text.ShouldNotContain('\uFFFD');
+    }
+
+    // TC50
+    [Fact]
+    public void A_single_chunk_over_the_cap_is_refused_after_one_read()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, [new Uint8Array(6000000)])");
+
+        Problem(result).ShouldBe(SizeProblem);
+        Stat(host, "reads").ShouldBe(1);
+        Flag(host, "readerCancelled").ShouldBeTrue();
+    }
+
+    // TC51
+    [Fact]
+    public void Exactly_the_cap_in_chunks_is_read_to_the_end_without_cancel()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{}}, filled({Cap}, {Chunk}, [0x20]))");
+
+        Ok(result).ShouldBeTrue();
+        result.GetProperty("text").GetString()!.Length.ShouldBe(Cap);
+        Flag(host, "readerCancelled").ShouldBeFalse();
+        Stat(host, "reads").ShouldBe(81);
+    }
+
+    // TC51
+    [Fact]
+    public void One_byte_more_than_the_cap_in_chunks_is_cancelled()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, $"resp(200, 'OK', {{}}, filled({Cap}, {Chunk}, [0x20], null, bytes(0x20)))");
+
+        Problem(result).ShouldBe(SizeProblem);
+        Flag(host, "readerCancelled").ShouldBeTrue();
+        Stat(host, "readsAfterCancel").ShouldBe(0);
+    }
+
+    // TC53
+    [Fact]
+    public void A_read_that_fails_midway_gives_the_read_problem()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, [bytes(0x7B), bytes(0x7D), bytes(0x20)], { failAfter: 2 })");
+
+        Ok(result).ShouldBeFalse();
+        Problem(result).ShouldBe(ReadProblem);
+        Source(result).ShouldBe(Address);
+    }
+
+    // TC54
+    [Theory]
+    [InlineData("declared")]
+    [InlineData("stream")]
+    public void A_cancel_that_rejects_does_not_change_the_result(string path)
+    {
+        var host = Host();
+        var response = path == "declared"
+            ? "resp(200, 'OK', { 'Content-Length': '6000000' }, [bytes(0x7B)], { cancelRejects: true })"
+            : $"resp(200, 'OK', {{}}, filled(6000000, {Chunk}, [0x20]), {{ cancelRejects: true }})";
+        var result = Fetch(host, Address, response);
+
+        Problem(result).ShouldBe(SizeProblem);
+    }
+
+    // TC55
+    [Fact]
+    public void A_null_body_reads_as_empty_text()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, null)");
+
+        Ok(result).ShouldBeTrue();
+        result.GetProperty("text").GetString().ShouldBe("");
+    }
+
+    // TC55
+    [Fact]
+    public void A_null_body_with_a_declared_size_over_the_cap_is_refused()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', { 'Content-Length': '6000000' }, null)");
+
+        Problem(result).ShouldBe(SizeProblem);
+    }
+
+    // TC56
+    [Fact]
+    public void A_leading_byte_order_mark_is_dropped_and_invalid_bytes_are_replaced()
+    {
+        var host = Host();
+        var bom = Fetch(host, Address, "resp(200, 'OK', {}, [bytes(0xEF, 0xBB, 0xBF, 0x7B, 0x7D)])");
+        var invalid = Fetch(Host(), Address, "resp(200, 'OK', {}, [bytes(0x61, 0xFF, 0x62)])");
+
+        bom.GetProperty("text").GetString().ShouldBe("{}");
+        invalid.GetProperty("text").GetString().ShouldBe("a\uFFFDb");
+    }
+
+    // TC56
+    [Fact]
+    public void Zero_length_chunks_are_ignored()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, [new Uint8Array(0), bytes(0x7B), new Uint8Array(0), bytes(0x7D)])");
+
+        result.GetProperty("text").GetString().ShouldBe("{}");
+    }
+
+    // TC56
+    [Fact]
+    public void A_custom_cap_stops_within_one_chunk()
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, [bytes(1, 2, 3, 4), bytes(1, 2, 3, 4), bytes(1, 2, 3)])", max: "10");
+
+        Problem(result).ShouldBe(SizeProblem);
+        Stat(host, "pulled").ShouldBeLessThanOrEqualTo(14);
+        Stat(host, "readsAfterCancel").ShouldBe(0);
+    }
+
+    // TC56
+    [Theory]
+    [InlineData(5, true)]
+    [InlineData(4, false)]
+    public void The_byte_order_mark_counts_toward_the_cap(int max, bool accepted)
+    {
+        var host = Host();
+        var result = Fetch(host, Address, "resp(200, 'OK', {}, [bytes(0xEF, 0xBB, 0xBF, 0x7B, 0x7D)])", max: max.ToString());
+
+        Ok(result).ShouldBe(accepted);
+    }
+
+    // TC57
+    [Fact]
+    public void The_source_never_calls_text_on_a_response()
+    {
+        var source = File.ReadAllText(Path.Combine(SourceTree.Root, "viewer", "viewer-load.js"));
+
+        source.ShouldNotContain("response.text(");
+        source.ShouldContain("file.text()");
     }
 
     // TC29

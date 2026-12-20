@@ -477,4 +477,162 @@ public sealed class ExportModelTests
         host.Eval("AwExport.stateDetail(w, 'constructor', '__proto__') !== null").GetBoolean().ShouldBeTrue();
         host.Eval("Object.getOwnPropertyNames(Object.prototype).join()").GetString().ShouldBe(before);
     }
+
+    // An export with one type per entry of `counts`; each type holds that many states, the first is initial.
+    private static string ExportWithStates(params int[] counts)
+    {
+        var types = counts.Select((count, t) => new JsonObject
+        {
+            ["name"] = t == 0 ? "card" : t == 1 ? "task" : $"type{t}",
+            ["initial"] = "s0",
+            ["states"] = new JsonArray([.. Enumerable.Range(0, count).Select(i => (JsonNode)new JsonObject
+            {
+                ["name"] = $"s{i}",
+                ["terminal"] = false,
+                ["moves"] = new JsonArray(),
+            })]),
+        });
+        var doc = Node("minimal.json");
+        doc["types"] = new JsonArray([.. types]);
+        return doc.ToJsonString();
+    }
+
+    private static string CapMessage(int n) => $"too many states: {n} (this viewer shows at most 1000).";
+
+    // TC58
+    [Fact]
+    public void Export_over_the_state_cap_is_refused_before_any_layout()
+    {
+        var host = new JsHost();
+        host.Run("globalThis.calls = 0; const real = AwExport.layout; AwExport.layout = function () { calls++; return real.apply(this, arguments); };");
+
+        var result = host.Parse(ExportWithStates(600, 401), "kanban.json");
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("source").GetString().ShouldBe("kanban.json");
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(CapMessage(1001));
+        result.TryGetProperty("workflow", out _).ShouldBeFalse();
+        host.Eval("calls").GetInt32().ShouldBe(0);
+    }
+
+    // TC59
+    [Fact]
+    public void Export_at_the_state_cap_is_accepted_and_laid_out_in_full()
+    {
+        var host = Loaded(ExportWithStates(600, 400));
+
+        host.Eval("r.ok").GetBoolean().ShouldBeTrue();
+        host.Eval("AwExport.layout(w.types[0]).nodes.length").GetInt32().ShouldBe(600);
+        host.Eval("AwExport.layout(w.types[1]).nodes.length").GetInt32().ShouldBe(400);
+        host.Eval("w.types.reduce((n, t) => n + AwExport.layout(t).nodes.length, 0)").GetInt32().ShouldBe(1000);
+    }
+
+    // TC60
+    [Theory]
+    [InlineData(1001, new[] { 1001 })]
+    [InlineData(1001, new[] { 500, 499, 2 })]
+    [InlineData(5000, new[] { 5000 })]
+    public void State_cap_counts_across_all_types(int total, int[] counts)
+    {
+        var result = new JsHost().Parse(ExportWithStates(counts));
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(CapMessage(total));
+    }
+
+    // TC60 (boundary)
+    [Fact]
+    public void Three_types_adding_up_to_the_cap_are_accepted()
+    {
+        new JsHost().Parse(ExportWithStates(500, 499, 1)).GetProperty("ok").GetBoolean().ShouldBeTrue();
+    }
+
+    // TC61
+    [Fact]
+    public void Shape_problem_wins_over_the_state_cap()
+    {
+        var doc = JsonNode.Parse(ExportWithStates(1001))!;
+        doc["types"]![0]!["initial"] = "missing";
+
+        var result = new JsHost().Parse(doc.ToJsonString());
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe("types[0].initial: state missing is not in type card.");
+    }
+
+    // TC62
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("string")]
+    [InlineData("null")]
+    [InlineData("true")]
+    public void Non_numeric_format_version_gets_the_must_be_a_number_message(string row)
+    {
+        var doc = Node("minimal.json");
+        switch (row)
+        {
+            case "missing": doc.AsObject().Remove("formatVersion"); break;
+            case "string": doc["formatVersion"] = "1"; break;
+            case "null": doc["formatVersion"] = null; break;
+            default: doc["formatVersion"] = true; break;
+        }
+
+        var result = new JsHost().Parse(doc.ToJsonString());
+
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe("not a workflow export: formatVersion must be the number 1.");
+    }
+
+    private static JsHost ChooseHost()
+    {
+        var host = new JsHost();
+        var doc = Node("minimal.json");
+        doc["types"] = new JsonArray(
+            Type("card", "todo", "todo", "doing"),
+            Type("task", "open", "open"));
+        host.Run($"globalThis.w = AwExport.parse({JsHost.Literal(doc.ToJsonString())}, 'x.json').workflow;");
+        return host;
+
+        static JsonNode Type(string name, string initial, params string[] states) => new JsonObject
+        {
+            ["name"] = name,
+            ["initial"] = initial,
+            ["states"] = new JsonArray([.. states.Select(s => (JsonNode)new JsonObject { ["name"] = s, ["terminal"] = false, ["moves"] = new JsonArray() })]),
+        };
+    }
+
+    // TC63
+    [Theory]
+    [InlineData("'nope'", "'doing'", "card", "todo", "type nope not in this workflow. state doing not applied")]
+    [InlineData("'nope'", "undefined", "card", "todo", "type nope not in this workflow")]
+    [InlineData("'card'", "'zzz'", "card", "todo", "state zzz not in type card")]
+    [InlineData("'task'", "undefined", "task", "open", "")]
+    [InlineData("'card'", "'doing'", "card", "doing", "")]
+    [InlineData("undefined", "'doing'", "card", "doing", "")]
+    [InlineData("undefined", "'zzz'", "card", "todo", "state zzz not in type card")]
+    [InlineData("''", "''", "card", "todo", "")]
+    [InlineData("null", "null", "card", "todo", "")]
+    [InlineData("'__proto__'", "'x'", "card", "todo", "type __proto__ not in this workflow. state x not applied")]
+    [InlineData("'constructor'", "'x'", "card", "todo", "type constructor not in this workflow. state x not applied")]
+    public void Choose_picks_type_and_state_and_words_the_notice(string wantType, string wantState, string type, string state, string notice)
+    {
+        var chosen = ChooseHost().Eval($"AwExport.choose(w, {wantType}, {wantState})");
+
+        chosen.GetProperty("type").GetString().ShouldBe(type);
+        chosen.GetProperty("state").GetString().ShouldBe(state);
+        chosen.GetProperty("notice").GetString().ShouldBe(notice);
+    }
+
+    // TC64
+    [Fact]
+    public void Share_link_choice_goes_through_AwExport_choose()
+    {
+        var source = File.ReadAllText(Path.Combine(SourceTree.Root, "viewer", "viewer.js"));
+
+        source.ShouldContain("AwExport.choose(");
+        source.ShouldNotContain("function select(");
+        source.ShouldContain("chosen.notice");
+        source.ShouldNotContain("chosen.notes");
+        new JsHost().Eval("Object.keys(AwExport)").EnumerateArray().Select(k => k.GetString()).Order(StringComparer.Ordinal)
+            .ShouldBe(["choose", "layout", "parse", "stateDetail", "validate"]);
+    }
 }

@@ -1,5 +1,8 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using AgentWorkflow.Tests.Architecture;
+using AgentWorkflow.Tests.Viewer;
 using Shouldly;
 
 namespace AgentWorkflow.Tests.Docs;
@@ -8,6 +11,9 @@ namespace AgentWorkflow.Tests.Docs;
 public sealed class WorkflowViewerDocsTests
 {
     private const string SharedText = "A picked file has no web address to share. Host the file and load it by address to share the view.";
+
+    private const string FormatVersionMessage = "not a workflow export: formatVersion must be the number 1.";
+    private const string CapRowKey = "too many states: <n> (this viewer shows at most 1000).";
 
     private static string Read(string relative) => File.ReadAllText(Path.Combine(SourceTree.Root, relative)).Replace("\r\n", "\n", StringComparison.Ordinal);
 
@@ -61,6 +67,8 @@ public sealed class WorkflowViewerDocsTests
             "the content could not be read.",
             "not a workflow export: format must be agentworkflow.workflow-export.",
             "export format version 2 is not supported (this viewer reads 1).",
+            FormatVersionMessage,
+            CapRowKey,
             "the server answered <status> <text>.",
             "not JSON: <parser message>.",
             "types: no item types to show.",
@@ -106,9 +114,106 @@ public sealed class WorkflowViewerDocsTests
             "the content could not be read.",
             "types: no item types to show.",
             "Could not load ",
+            "not a workflow export: formatVersion must be the number ",
+            "too many states: ",
+            " (this viewer shows at most ",
+            "not in this workflow",
+            "not applied",
         })
         {
             viewer.ShouldContain(text);
         }
+    }
+
+    // The table row whose first cell is the given message.
+    private static string Row(string message)
+    {
+        var rows = Guide.Split('\n').Where(l => l.StartsWith($"| `{message}` |", StringComparison.Ordinal)).ToList();
+        rows.Count.ShouldBe(1, $"row '{message}'");
+        return rows[0];
+    }
+
+    // A valid export whose types hold the given numbers of states; the first state of each type is initial.
+    private static string ExportWithStates(string formatVersion, params int[] counts)
+    {
+        var doc = JsonNode.Parse(Read("tests/fixtures/workflow-viewer/minimal.json"))!;
+        doc["formatVersion"] = JsonNode.Parse(formatVersion);
+        doc["types"] = new JsonArray([.. counts.Select((count, t) => (JsonNode)new JsonObject
+        {
+            ["name"] = $"type{t}",
+            ["initial"] = "s0",
+            ["fileScope"] = false,
+            ["states"] = new JsonArray([.. Enumerable.Range(0, count).Select(i => (JsonNode)new JsonObject
+            {
+                ["name"] = $"s{i}",
+                ["terminal"] = false,
+                ["moves"] = new JsonArray(),
+            })]),
+        })]);
+        return doc.ToJsonString();
+    }
+
+    private static JsonElement Parse(string export) => new JsHost().Parse(export);
+
+    // TC67
+    [Fact]
+    public void Framing_section_says_embedding_is_accepted_and_why_the_page_cannot_forbid_it()
+    {
+        var section = Section(Guide, "Framing");
+
+        section.ShouldContain("Other sites can embed the viewer page in a frame. This is accepted.");
+        section.ShouldContain("GitHub Pages, which hosts the page, cannot send a header that forbids framing");
+        section.ShouldContain("the frame-ancestors directive is ignored in a content security policy set by a meta tag");
+        section.ShouldContain("The page holds no secrets and no action that changes anything");
+    }
+
+    // TC68
+    [Fact]
+    public void Format_version_row_matches_the_message_the_viewer_gives_for_a_text_version()
+    {
+        var row = Row(FormatVersionMessage);
+
+        row.ShouldContain("missing or is not a number");
+        row.ShouldContain("`\"1\"`");
+        var result = Parse(ExportWithStates("\"1\"", 1));
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(FormatVersionMessage);
+    }
+
+    // TC69
+    [Fact]
+    public void Size_row_names_the_byte_limit_the_declared_size_rule_and_the_stop_rule_in_no_other_unit()
+    {
+        var row = Row("larger than 5 MB.");
+
+        row.ShouldContain("5,242,880 bytes");
+        row.ShouldContain("When the server declares a size over the limit, the body is not read.");
+        row.ShouldContain("Otherwise reading stops once the limit is passed.");
+        row.ShouldNotContain("It is not read.");
+        Guide.Split('\n').Where(l => l.Contains("5 MB", StringComparison.Ordinal) || l.Contains("5,242,880", StringComparison.Ordinal))
+            .ShouldAllBe(l => !l.Contains("character", StringComparison.OrdinalIgnoreCase));
+    }
+
+    // TC70
+    [Fact]
+    public void State_cap_row_matches_the_message_the_viewer_gives_for_1001_states()
+    {
+        var row = Row(CapRowKey);
+
+        row.ShouldContain("more than 1,000 states, counted across all types");
+        row.ShouldContain("Nothing is drawn.");
+        var result = Parse(ExportWithStates("1", 600, 401));
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(CapRowKey.Replace("<n>", "1001", StringComparison.Ordinal));
+    }
+
+    // TC71
+    [Fact]
+    public void Share_a_view_says_an_unknown_type_is_named_and_its_state_is_not_applied()
+    {
+        var section = Section(Guide, "Share a view");
+
+        section.ShouldContain("An unknown `type` shows the first type with its initial state, and the notice names the type; a `state` given with it is not applied, and the notice says so.");
+        section.ShouldNotContain("shows the first type or the type's initial state and says which name it did not find");
     }
 }

@@ -35,12 +35,49 @@
     return 'the server answered ' + response.status + text + '.';
   }
 
-  // The body text counts UTF-16 units, so a multi-byte body is measured by its length, not its bytes.
+  // Cancels without throwing: a failed cancel must not change the outcome.
+  function cancelQuietly(target) {
+    try {
+      return Promise.resolve(target.cancel()).then(() => undefined, () => undefined);
+    } catch (e) {
+      return Promise.resolve();
+    }
+  }
+
+  function joined(parts, total) {
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const part of parts) {
+      bytes.set(part, at);
+      at += part.byteLength;
+    }
+    return bytes;
+  }
+
+  // Reads chunks until the stream ends; the first chunk that takes the count past maxBytes cancels the reader and yields null.
+  function readCapped(reader, maxBytes) {
+    const parts = [];
+    let total = 0;
+    const step = () => reader.read().then((chunk) => {
+      if (chunk.done) return joined(parts, total);
+      total += chunk.value.byteLength;
+      if (total > maxBytes) return cancelQuietly(reader).then(() => null);
+      parts.push(chunk.value);
+      return step();
+    });
+    return step();
+  }
+
+  // Content-Length counts bytes, and so does the stream: over the cap the body is cancelled, not read to the end.
   function readBody(response, source, maxBytes) {
     const declared = declaredBytes(response);
-    if (declared !== null && declared > maxBytes) return Promise.resolve(fail(source, SIZE_PROBLEM));
-    return response.text().then(
-      (text) => (text.length > maxBytes ? fail(source, SIZE_PROBLEM) : done(text, source)),
+    if (declared !== null && declared > maxBytes) {
+      const cancelled = response.body ? cancelQuietly(response.body) : Promise.resolve();
+      return cancelled.then(() => fail(source, SIZE_PROBLEM));
+    }
+    if (!response.body) return Promise.resolve(done('', source));
+    return Promise.resolve().then(() => readCapped(response.body.getReader(), maxBytes)).then(
+      (bytes) => (bytes === null ? fail(source, SIZE_PROBLEM) : done(new TextDecoder('utf-8').decode(bytes), source)),
       () => fail(source, READ_PROBLEM));
   }
 

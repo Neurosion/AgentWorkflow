@@ -52,13 +52,17 @@ Selecting a type or a state updates the viewer's own web address, for example:
 viewer/index.html?url=https://example.org/kanban.json&type=card&state=doing
 ```
 
-`Copy link` copies that address. Opened in another browser window it loads the same workflow with the same type and state selected. A `type` or `state` that the workflow does not have is not an error: the viewer shows the first type or the type's initial state and says which name it did not find.
+`Copy link` copies that address. Opened in another browser window it loads the same workflow with the same type and state selected. A `type` or `state` that the workflow does not have is not an error. An unknown `type` shows the first type with its initial state, and the notice names the type; a `state` given with it is not applied, and the notice says so. An unknown `state` for a known type shows that type's initial state, and the notice names the state.
 
 A picked or dropped file has no web address. The address loses its `url` parameter and `Copy link` is disabled. The viewer shows: `A picked file has no web address to share. Host the file and load it by address to share the view.`
 
 ## Open shared links with care
 
 Opening a link that holds `?url=` makes your browser fetch the address chosen by whoever shared the link. Open links only from people you trust. The viewer sends no cookies and no referrer, makes one request with no retry, and stops at 5 MB. The fetched text is shown as text only.
+
+## Framing
+
+Other sites can embed the viewer page in a frame. This is accepted. GitHub Pages, which hosts the page, cannot send a header that forbids framing, and a policy set inside the page cannot forbid it either: the frame-ancestors directive is ignored in a content security policy set by a meta tag. The page holds no secrets and no action that changes anything, so a framed copy exposes nothing a direct visit does not.
 
 ## When a load fails
 
@@ -69,13 +73,15 @@ A failed load never leaves a half-shown workflow. The previous view is cleared a
 | `only http and https addresses can be loaded.` | The address uses another scheme, such as `ftp:`, `data:`, `file:` or `javascript:`. |
 | `the address could not be fetched (offline, or the site does not allow cross-origin reads).` | The request failed: no network, the host does not allow cross-origin reads, or an http address was requested from an https page. |
 | `the server answered <status> <text>.` | The server answered outside 200 to 299, for example `the server answered 404 Not Found.` When the server sends no status text the message is `the server answered 404.` |
-| `larger than 5 MB.` | The file or the response is over 5 MB. It is not read. |
+| `larger than 5 MB.` | The file or the response is over 5 MB, counted in bytes: the limit is 5,242,880 bytes. When the server declares a size over the limit, the body is not read. Otherwise reading stops once the limit is passed. A picked file is checked by its size. |
 | `the content could not be read.` | The browser could not read the file or the response body. |
 | `not JSON: <parser message>.` | The text is not JSON. |
 | `not a workflow export: format must be agentworkflow.workflow-export.` | The `format` key is missing or has another value. |
-| `export format version 2 is not supported (this viewer reads 1).` | The `formatVersion` is not `1`. |
+| `not a workflow export: formatVersion must be the number 1.` | The `formatVersion` key is missing or is not a number, for example the text `"1"`. |
+| `export format version 2 is not supported (this viewer reads 1).` | The `formatVersion` is a number other than `1`. |
 | `<json path>: <problem>` | The shape is wrong. The path names the first problem, for example `types[0].states[1].moves[0].roles: expected a list of names.` When there are more, the message ends with a count, such as `(2 more problems)`. |
 | `types[0].initial: state dne is not in type card.` | An `initial` or a move `to` names a state its type does not have. The same message form covers a move: `types[0].states[0].moves[0].to: state dne is not in type card.` |
+| `too many states: <n> (this viewer shows at most 1000).` | The export holds more than 1,000 states, counted across all types. Nothing is drawn. `<n>` is the count, for example `1001`. |
 | `types: no item types to show.` | The export holds `types: []`. The format allows an empty list, but the viewer has nothing to draw. |
 
 The viewer ignores keys it does not know, so a newer export with extra keys still loads.

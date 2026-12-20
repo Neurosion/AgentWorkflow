@@ -215,24 +215,9 @@
     for (const move of detail.moves) panel.appendChild(drawMove(move));
   }
 
-  // Picks the type and state a share link names; an unknown name falls back and is noted, never an error.
-  function select(workflow, wantType, wantState) {
-    const notes = [];
-    let type = wantType ? workflow.types.find((t) => t.name === wantType) : undefined;
-    const known = type !== undefined;
-    if (wantType && !known) notes.push('type ' + wantType + ' not in this workflow');
-    if (!known) type = workflow.types[0];
-    let state = type.initial;
-    if (wantState && (known || !wantType)) {
-      if (type.states.some((s) => s.name === wantState)) state = wantState;
-      else notes.push('state ' + wantState + ' not in type ' + type.name);
-    }
-    return { type: type.name, state, notes };
-  }
-
   function showWorkflow(workflow, address, wanted) {
     clear();
-    const chosen = select(workflow, wanted.type, wanted.state);
+    const chosen = AwExport.choose(workflow, wanted.type, wanted.state);
     view.workflow = workflow;
     view.address = address;
     view.type = chosen.type;
@@ -240,7 +225,7 @@
     $('wf-id').textContent = workflow.id;
     $('wf-roles').textContent = 'roles: ' + workflow.roles.join(', ');
     say('error', '');
-    say('notice', chosen.notes.join('. '));
+    say('notice', chosen.notice);
     show($('view'), true);
     drawTabs();
     drawType();

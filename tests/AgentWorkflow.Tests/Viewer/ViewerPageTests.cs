@@ -8,7 +8,7 @@ namespace AgentWorkflow.Tests.Viewer;
 // Scans only the viewer folder; other .html files in the repo are not its concern.
 public sealed class ViewerPageTests
 {
-    private const string Csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'";
+    private const string Csp = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'";
     private const string ShareText = "A picked file has no web address to share. Host the file and load it by address to share the view.";
     private const string Placeholder = "https://example.org/kanban.json";
 
@@ -65,6 +65,27 @@ public sealed class ViewerPageTests
         refs.ShouldAllBe(r => !r.Contains(':') && !r.StartsWith('/') && File.Exists(Path.Combine(ViewerDir, r)));
         Regex.IsMatch("<p style=\"x\">", @"\sstyle\s*=").ShouldBeTrue();
         Regex.IsMatch("<b onclick=\"f()\">", @"\son[a-z]+\s*=").ShouldBeTrue();
+    }
+
+    // TC65
+    [Fact]
+    public void Csp_text_holds_no_data_address()
+    {
+        Csp.ShouldNotContain("data:");
+        Viewer("index.html").ShouldNotContain("data:", Case.Insensitive);
+    }
+
+    // TC66
+    [Fact]
+    public void Page_and_style_sheets_name_no_data_address()
+    {
+        var dataUse = new Regex(@"(url\(|\bsrc\s*=|\bhref\s*=)\s*[""']?\s*data:", RegexOptions.IgnoreCase);
+        var files = Files().Where(f => f.Name.EndsWith(".html", StringComparison.Ordinal) || f.Name.EndsWith(".css", StringComparison.Ordinal)).ToList();
+
+        dataUse.IsMatch("a { background: url(\"data:image/png;base64,x\") }").ShouldBeTrue();
+        dataUse.IsMatch("<img src='DATA:x'>").ShouldBeTrue();
+        files.Select(f => f.Name).ShouldBe(["viewer/index.html", "viewer/viewer.css"]);
+        files.Where(f => dataUse.IsMatch(f.Text)).ShouldBeEmpty();
     }
 
     // TC34
