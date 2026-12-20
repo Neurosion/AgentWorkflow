@@ -2,7 +2,9 @@
 
 AgentWorkflow keeps a team of AI agents on your process. You write the process once as a workflow file. AgentWorkflow then checks every work-item move an agent makes against it: who may claim a work item, which moves are allowed, and what must pass before work counts as done.
 
-[![CI](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml/badge.svg)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
+[![linux](https://img.shields.io/github/check-runs/Neurosion/AgentWorkflow/main?nameFilter=build-and-test%20%28ubuntu-latest%29&label=linux)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
+[![windows](https://img.shields.io/github/check-runs/Neurosion/AgentWorkflow/main?nameFilter=build-and-test%20%28windows-latest%29&label=windows)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
+[![macos](https://img.shields.io/github/check-runs/Neurosion/AgentWorkflow/main?nameFilter=build-and-test%20%28macos-latest%29&label=macos)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
 [![Latest release](https://img.shields.io/github/v/release/Neurosion/AgentWorkflow?include_prereleases)](https://github.com/Neurosion/AgentWorkflow/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
