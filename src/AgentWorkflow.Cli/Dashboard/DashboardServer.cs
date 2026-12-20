@@ -61,10 +61,10 @@ public sealed class DashboardServer : IDisposable
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(500);
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(5);
 
-    private static async Task<bool> AcceptsAsync(int port, TimeSpan bound, CancellationToken ct)
+    private static async Task<bool> AcceptsAsync(int port, TimeSpan bound, TimeProvider time, CancellationToken ct)
     {
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(bound);
+        using var limit = new CancellationTokenSource(bound, time);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
         using var client = new System.Net.Sockets.TcpClient();
         try
         {
@@ -78,20 +78,21 @@ public sealed class DashboardServer : IDisposable
     }
 
     // A dashboard already serving `identity` (same project) on one of the candidate ports, so a second launch can reuse it.
-    public static async Task<Uri?> FindRunningAsync(int preferred, string identity, HttpClient http, CancellationToken ct, int attempts = 20)
+    public static async Task<Uri?> FindRunningAsync(int preferred, string identity, HttpClient http, CancellationToken ct, int attempts = 20, TimeProvider? time = null)
     {
+        time ??= TimeProvider.System;
         for (var port = preferred; port < preferred + attempts; port++)
         {
             var url = new Uri($"http://127.0.0.1:{port}/");
-            if (!await AcceptsAsync(port, ConnectTimeout, ct))
+            if (!await AcceptsAsync(port, ConnectTimeout, time, ct))
             {
                 continue;
             }
 
             try
             {
-                using var answer = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                answer.CancelAfter(AnswerTimeout);
+                using var limit = new CancellationTokenSource(AnswerTimeout, time);
+                using var answer = CancellationTokenSource.CreateLinkedTokenSource(ct, limit.Token);
                 using var doc = JsonDocument.Parse(await http.GetStringAsync(new Uri(url, "api/id"), answer.Token));
                 if (doc.RootElement.TryGetProperty("id", out var id) && id.GetString() == identity)
                 {
