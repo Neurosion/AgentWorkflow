@@ -8,7 +8,7 @@
 
   <ItemGroup>
     <PackageReference Include="LateApexEarlySpeed.Json.Schema" Version="4.2.2" />
-    <PackageReference Include="YamlDotNet" Version="18.1.0" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Microsoft.Extensions.FileSystemGlobbing" Version="10.0.12" />
   </ItemGroup>
 
