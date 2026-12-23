@@ -91,7 +91,7 @@ Example: select a state, pick a part chip, press `Focus`. `Esc` restores the zoo
 One region for each type, all on one map, so the whole workflow is visible at once. A region shows `starts <state>` and `ends <states>` while closed.
 
 - **Open and close regions.** Select a region's bar (Enter or Space with the keyboard) to open or close it. The map lays itself out again with only the open regions. `Expand all` and `Collapse all` do every region at once.
-- **States.** One box for each state. The initial state is marked, a terminal state has a double border. Role marks on a box show which roles act in that state. Select a box (Enter or Space), or double-click it to select and `Focus`.
+- **States.** One box for each state. The initial state is tagged `start`. A terminal state has a dashed border and the tag `end`. Role marks on a box show which roles act in that state. Select a box (Enter or Space), or double-click it to select and `Focus`.
 - **Pan.** Drag the background. A click on the background without a drag clears the dimming; a drag keeps it.
 - **Zoom.** `+`, `−` and `Fit`.
 - **Lines.** Moves between states are lines; several moves with the same route draw once. See below.

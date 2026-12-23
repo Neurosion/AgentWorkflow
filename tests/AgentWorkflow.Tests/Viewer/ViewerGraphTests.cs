@@ -410,4 +410,79 @@ public sealed class ViewerGraphTests
 
         literals.Intersect(names).ShouldBeEmpty();
     }
+
+    private static string Act(string trigger, string? to, string roles, string binds = "") =>
+        $$$"""{"trigger":{{{JsHost.Literal(trigger)}}}{{{(to is null ? "" : $",\"to\":{JsHost.Literal(to)}")}}},"returns":false,"roles":[{{{roles}}}],"binds":[{{{binds}}}],"files":[],"reads":[],"calls":{"guards":[],"do":[]}}""";
+
+    private static string ActingWorkflow() => $$"""{"id":"w","roles":["ba","dev"],"types":[{{Ty("story", "backlog",
+        St("backlog", false,
+            Act("drafted", "defined", "\"ba\""),
+            Act("tags-added", null, "\"ba\"", "\"tags\""),
+            Act("release", null, "\"ba\",\"dev\""),
+            Act("ask-note", null, "\"dev\"")),
+        St("defined", false, Act("release", null, "\"ba\",\"dev\""), Act("finish", "done", "\"ba\"")),
+        St("done", true))}}]}""";
+
+    // C6
+    [Fact]
+    public void The_shared_rule_picks_the_moves_that_act()
+    {
+        var host = Host(ActingWorkflow());
+
+        Strings(host.Eval("(() => { const t = wf.types[0]; return AwGraph.actingIn(AwGraph.analyze(t), t.states[0]).map(String); })()")).ShouldBe(["0", "1"]);
+    }
+
+    // C7
+    [Fact]
+    public void The_graph_lights_the_moves_the_shared_rule_picks()
+    {
+        var host = Host(ActingWorkflow());
+
+        Strings(host.Eval("[...AwGraph.lit(wf, { roles: ['ba'] }).moves].filter(k => k.startsWith('story/backlog/')).sort()")).ShouldBe(["story/backlog/0", "story/backlog/1"]);
+        Strings(host.Eval("[...AwGraph.lit(wf, { roles: ['dev'] }).moves].filter(k => k.startsWith('story/backlog/'))")).ShouldBeEmpty();
+    }
+
+    // C9
+    [Fact]
+    public void The_shared_rule_handles_edge_inputs()
+    {
+        string Acting(params string[] states) => string.Join(",", Host($$"""{"id":"w","roles":["r"],"types":[{{Ty("t", "a", states)}}]}""")
+            .Eval("(() => { const t = wf.types[0]; return t.states.map(s => AwGraph.actingIn(AwGraph.analyze(t), s).join('+')).join('|'); })()").GetString()!);
+
+        Acting(St("a", false)).ShouldBe("");
+        Acting(St("a", false, Act("x", null, "\"r\"", ""))).ShouldBe("");
+        Acting(St("a", false, Act("x", null, "\"r\"", "1,null"))).ShouldBe("");
+        Acting(St("a", false, Act("x", "b", "\"r\""), Act("y", null, "\"r\"", "\"p\""))).ShouldBe("0+1");
+        Acting(St("a", false, Act("x", "e", "\"r\"")), St("b", false, Act("x", "e", "\"r\"")), St("e", true)).ShouldBe("||");
+    }
+
+    // C10
+    [Fact]
+    public void The_graph_lights_exactly_the_shared_rule_on_every_sample()
+    {
+        var problems = new List<string>();
+        foreach (var sample in Directory.GetFiles(Path.Combine(SourceTree.Root, "samples"), "*.workflow.yaml"))
+        {
+            var host = new JsHost("export-model.js", "viewer-graph.js");
+            host.Run($"globalThis.wf = AwExport.parse({JsHost.Literal(AgentWorkflow.Tests.Flows.WorkflowExportTests.Export(sample))}, 'x.json').workflow;");
+            var bad = host.Eval("""
+                (() => {
+                  const lit = AwGraph.lit(wf, { roles: wf.roles }).moves;
+                  const out = [];
+                  for (const t of wf.types) {
+                    const analysis = AwGraph.analyze(t);
+                    for (const s of t.states) {
+                      const acting = AwGraph.actingIn(analysis, s).filter(i => s.moves[i].roles.some(r => wf.roles.includes(r))).map(String).join();
+                      const lit2 = s.moves.map((m, i) => i).filter(i => lit.has(t.name + '/' + s.name + '/' + i)).map(String).join();
+                      if (acting !== lit2) out.push(t.name + '/' + s.name);
+                    }
+                  }
+                  return out;
+                })()
+                """);
+            problems.AddRange(bad.EnumerateArray().Select(e => Path.GetFileName(sample) + ":" + e.GetString()));
+        }
+
+        problems.ShouldBeEmpty();
+    }
 }

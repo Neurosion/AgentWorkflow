@@ -59,15 +59,12 @@
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   };
 
-  // Roles acting in a state: a move there takes the item somewhere or writes a part; moves every open state offers do not count.
-  function actorsOf(workflow, type, analysis, state) {
-    const kinds = analysis.kinds.get(state.name);
+  // Roles acting in a state, in workflow role order.
+  function actorsOf(workflow, analysis, state) {
     const acting = new Set();
-    state.moves.forEach((move, index) => {
-      if (kinds[index] === 'universal') return;
-      if (move.to === undefined && !(Array.isArray(move.binds) && move.binds.length > 0)) return;
-      for (const role of Array.isArray(move.roles) ? move.roles : []) acting.add(role);
-    });
+    for (const index of globalThis.AwGraph.actingIn(analysis, state)) {
+      for (const role of Array.isArray(state.moves[index].roles) ? state.moves[index].roles : []) acting.add(role);
+    }
     return workflow.roles.filter((role) => acting.has(role));
   }
 
@@ -76,7 +73,7 @@
     for (const type of workflow.types) {
       if (typeName && type.name !== typeName) continue;
       const analysis = globalThis.AwGraph.analyze(type);
-      for (const state of type.states) for (const role of actorsOf(workflow, type, analysis, state)) found.add(role);
+      for (const state of type.states) for (const role of actorsOf(workflow, analysis, state)) found.add(role);
     }
     return workflow.roles.filter((role) => found.has(role));
   }
@@ -177,7 +174,7 @@
     if (state.terminal || type.initial === state.name) {
       group.append(make('text', { class: 'tag', x: node.x + node.width - 6, y: node.y + 13 }, state.terminal ? 'end' : 'start'));
     }
-    actorsOf(view.workflow, type, analyses.get(type.name), state).forEach((role, i) => {
+    actorsOf(view.workflow, analyses.get(type.name), state).forEach((role, i) => {
       const look = globalThis.AwGraph.roleStyle(view.workflow, role);
       const glyph = make('text', { class: 'glyph role-c' + look.index, x: node.x + 7 + i * 13, y: node.y + 14 }, look.shape);
       glyph.append(make('title', {}, role));
@@ -379,11 +376,6 @@
     pane.scrollTop = saved.top;
   }
 
-  const zoomOf = (pane) => {
-    const view = views.get(pane);
-    return view && view.zoom !== null ? view.zoom : 1;
-  };
-
   // Drops the picked line, so the map dims around the view state again.
   function clearLine(pane) {
     const view = views.get(pane);
@@ -566,5 +558,5 @@
     });
   }
 
-  globalThis.AwMap = { render, legend, fit, zoomBy, zoomTo, zoomOf, currentView, restoreView, picture, clear, clearLine, rolesIn };
+  globalThis.AwMap = { render, legend, fit, zoomBy, zoomTo, currentView, restoreView, picture, clear, clearLine, actorsOf, KIND_PAINT };
 })();

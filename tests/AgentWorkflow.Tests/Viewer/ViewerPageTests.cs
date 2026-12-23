@@ -287,4 +287,159 @@ public sealed class ViewerPageTests
         shell.ShouldContain("Bright states use \u201C");
         shell.ShouldContain("\u201D. Esc clears.");
     }
+
+    private static JsHost MapHost() => new("export-model.js", "viewer-graph.js", "viewer-map.js");
+
+    private static readonly string[] MapKeys = ["render", "legend", "fit", "zoomBy", "zoomTo", "currentView", "restoreView", "picture", "clear", "clearLine", "actorsOf", "KIND_PAINT"];
+
+    // A key counts as used when `AwMap.<key>` appears, not followed by an identifier character, in a source other than viewer-map.js.
+    private static List<string> UnusedKeys(IEnumerable<string> keys, IEnumerable<string> sources) =>
+        [.. keys.Where(k => !sources.Any(s => Regex.IsMatch(s, Regex.Escape("AwMap." + k) + @"(?![A-Za-z0-9_$])")))];
+
+    private static IEnumerable<string> KeyUserSources() =>
+        Directory.GetFiles(ViewerDir, "*.js").Where(f => Path.GetFileName(f) != "viewer-map.js")
+            .Concat(Directory.GetFiles(Path.Combine(SourceTree.Root, "tests", "AgentWorkflow.Tests", "Viewer"), "*.cs"))
+            .Select(File.ReadAllText);
+
+    private static string[] Strings(System.Text.Json.JsonElement array) => [.. array.EnumerateArray().Select(e => e.GetString()!)];
+
+    // C3
+    [Fact]
+    public void Every_map_export_has_a_user_outside_the_map_script()
+    {
+        var keys = Strings(MapHost().Eval("Object.keys(AwMap)"));
+
+        keys.ShouldNotBeEmpty();
+        UnusedKeys(keys, KeyUserSources()).ShouldBeEmpty();
+    }
+
+    // C4
+    [Fact]
+    public void The_export_use_check_names_unused_keys_and_ignores_prefixes()
+    {
+        UnusedKeys(["a", "unusedProbe"], ["x = AwMap.a;"]).ShouldBe(["unusedProbe"]);
+        UnusedKeys(["zoom"], ["AwMap.zoomTo(); AwMap.zoomBy()"]).ShouldBe(["zoom"]);
+        UnusedKeys(["zoomTo"], ["AwMap.zoomTo()"]).ShouldBeEmpty();
+    }
+
+    // C5
+    [Fact]
+    public void The_map_exports_exactly_the_contract_keys()
+    {
+        Strings(MapHost().Eval("Object.keys(AwMap)")).ShouldBe(MapKeys, ignoreOrder: true);
+        Viewer("viewer-map.js").ShouldNotContain("function zoomOf");
+    }
+
+    // C15
+    [Fact]
+    public void The_map_lists_the_roles_the_shared_rule_picks()
+    {
+        const string actors = "(() => { const t = wf.types[0]; return AwMap.actorsOf(wf, AwGraph.analyze(t), t.states[0]); })()";
+        string Move(string trigger, string? to, string role, string binds = "") =>
+            $$$"""{"trigger":"{{{trigger}}}"{{{(to is null ? "" : $",\"to\":\"{to}\"")}}},"returns":false,"roles":["{{{role}}}"],"binds":[{{{binds}}}],"files":[],"reads":[],"calls":{"guards":[],"do":[]}}""";
+        string Wf(params string[] moves) =>
+            $$"""{"id":"w","roles":["ba","dev","qa","ops","sec"],"types":[{"name":"t","initial":"s","states":[{"name":"s","terminal":false,"moves":[{{string.Join(",", moves)}}]},{"name":"s2","terminal":false,"moves":[{{Move("cancel", "end", "ops")}}]},{"name":"end","terminal":true,"moves":[]}]}]}""";
+
+        var host = MapHost();
+        host.Run($"globalThis.wf = JSON.parse({JsHost.Literal(Wf(Move("m0", "next", "ba"), Move("m1", null, "qa", "\"tags\""), Move("cancel", "end", "ops"), Move("m3", null, "dev"), Move("m4", null, "sec", "1,null")))});");
+
+        Strings(host.Eval(actors)).ShouldBe(["ba", "qa"]);
+    }
+
+    // C15 part C
+    [Fact]
+    public void The_map_roles_match_the_roles_the_graph_lights_on_every_sample()
+    {
+        var problems = new List<string>();
+        foreach (var sample in Directory.GetFiles(Path.Combine(SourceTree.Root, "samples"), "*.workflow.yaml"))
+        {
+            var host = MapHost();
+            host.Run($"globalThis.wf = AwExport.parse({JsHost.Literal(AgentWorkflow.Tests.Flows.WorkflowExportTests.Export(sample))}, 'x.json').workflow;");
+            var bad = host.Eval("""
+                (() => {
+                  const lit = AwGraph.lit(wf, { roles: wf.roles }).moves;
+                  const out = [];
+                  for (const t of wf.types) {
+                    const analysis = AwGraph.analyze(t);
+                    for (const s of t.states) {
+                      const found = new Set();
+                      s.moves.forEach((m, i) => { if (lit.has(t.name + '/' + s.name + '/' + i)) m.roles.forEach(r => found.add(r)); });
+                      const expected = wf.roles.filter(r => found.has(r)).join();
+                      if (AwMap.actorsOf(wf, analysis, s).join() !== expected) out.push(t.name + '/' + s.name);
+                    }
+                  }
+                  return out;
+                })()
+                """);
+            problems.AddRange(bad.EnumerateArray().Select(e => Path.GetFileName(sample) + ":" + e.GetString()));
+        }
+
+        problems.ShouldBeEmpty();
+    }
+
+    // C8
+    [Fact]
+    public void The_map_script_keeps_no_copy_of_the_acting_rule()
+    {
+        var map = Viewer("viewer-map.js");
+
+        map.ShouldContain("AwGraph.actingIn(");
+        map.ShouldNotContain("'universal'");
+        map.ShouldNotContain(".binds");
+        Regex.IsMatch(map, @"function actorsOf\(workflow, analysis, state\)").ShouldBeTrue();
+        Regex.Matches(map, @"(?<!function )\bactorsOf\(([^()]*(?:\([^()]*\))?[^()]*)\)").Select(m => m.Groups[1].Value.Split(',').Length).ShouldAllBe(n => n == 3);
+    }
+
+    private static readonly Regex CssRule = new(@"\.sheet \.wire\.line-(?<kind>[a-z]+) \.route[^{]*\{(?<body>[^}]*)\}", RegexOptions.None);
+
+    // Problems between the CSS line rules and the canvas paint, each naming its kind.
+    private static List<string> PaintProblems(string css, System.Text.Json.JsonElement paint)
+    {
+        var problems = new List<string>();
+        var rules = CssRule.Matches(css).ToDictionary(m => m.Groups["kind"].Value, m => m.Groups["body"].Value);
+        var painted = paint.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        if (rules.Count == 0) problems.Add("no line rules in css");
+        foreach (var kind in rules.Keys.Except(painted.Keys)) problems.Add($"{kind}: in css, not in KIND_PAINT");
+        foreach (var kind in painted.Keys.Except(rules.Keys)) problems.Add($"{kind}: in KIND_PAINT, not in css");
+        foreach (var kind in rules.Keys.Intersect(painted.Keys))
+        {
+            var stroke = Regex.Match(rules[kind], @"(?<![-\w])stroke:\s*([^;]+)").Groups[1].Value.Trim();
+            var dashText = Regex.Match(rules[kind], @"stroke-dasharray:\s*([^;]+)").Groups[1].Value;
+            var dash = dashText.Split([' ', ','], StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).ToArray();
+            if (!string.Equals(stroke, painted[kind].GetProperty("colour").GetString(), StringComparison.OrdinalIgnoreCase)) problems.Add($"{kind}: colour differs");
+            if (!dash.SequenceEqual(painted[kind].GetProperty("dash").EnumerateArray().Select(d => d.GetInt32()))) problems.Add($"{kind}: dash differs");
+        }
+
+        return problems;
+    }
+
+    private static System.Text.Json.JsonElement Paint(string json) => System.Text.Json.JsonDocument.Parse(json).RootElement;
+
+    private const string PaintJson = """{"creates":{"colour":"#2563eb","dash":[]},"runs":{"colour":"#d9730d","dash":[8,4]},"checks":{"colour":"#7c3aed","dash":[2,4]}}""";
+
+    private const string RuleCss = """
+        .sheet .wire.line-creates .route, .key-creates { stroke: #2563EB; border-top-color: #2563eb; }
+        .sheet .wire.line-runs .route, .key-runs { stroke: #d9730d; stroke-dasharray: 8,4; }
+        .sheet .wire.line-checks .route, .key-checks { stroke: #7c3aed; stroke-dasharray: 2 4; }
+        """;
+
+    // C11
+    [Fact]
+    public void Line_colours_and_dashes_in_the_css_match_the_canvas_paint()
+    {
+        PaintProblems(Viewer("viewer.css"), MapHost().Eval("AwMap.KIND_PAINT")).ShouldBeEmpty();
+    }
+
+    // C12, C13, C14
+    [Fact]
+    public void The_paint_check_names_the_kind_that_differs_and_ignores_notation()
+    {
+        PaintProblems(RuleCss, Paint(PaintJson)).ShouldBeEmpty();
+        PaintProblems(RuleCss.Replace("#d9730d", "#ff0000"), Paint(PaintJson)).ShouldBe(["runs: colour differs"]);
+        PaintProblems(RuleCss, Paint(PaintJson.Replace("#7c3aed", "#000000"))).ShouldBe(["checks: colour differs"]);
+        PaintProblems(RuleCss.Replace("stroke: #2563EB;", "stroke: #2563EB; stroke-dasharray: 3 3;"), Paint(PaintJson)).ShouldBe(["creates: dash differs"]);
+        PaintProblems(RuleCss + "\n.sheet .wire.line-reads .route { stroke: #000; }", Paint(PaintJson)).ShouldBe(["reads: in css, not in KIND_PAINT"]);
+        PaintProblems(RuleCss, Paint(PaintJson.Replace("}}", "},\"reads\":{\"colour\":\"#000\",\"dash\":[]}}"))).ShouldBe(["reads: in KIND_PAINT, not in css"]);
+        PaintProblems("", Paint(PaintJson)).ShouldContain("no line rules in css");
+    }
 }

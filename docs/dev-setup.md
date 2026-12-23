@@ -97,6 +97,8 @@ dotnet test
 | Build location | A temp artifacts path, so a running server never blocks it |
 | Pruning | Each pack deletes all but the newest two local versions (`-Keep`) from the feed and the global package cache |
 
+A plain `dotnet pack AgentWorkflow/src/AgentWorkflow.Cli -c Release -o <feed>` needs no version flags. Each build instance writes its own GitVersion file, `obj/gitversion.<id>.json` (`Directory.Build.props`), so parallel RID packs of one project never read a file another instance is writing. The files are gitignored and accumulate in `obj/` until `dotnet clean`, which removes them. Under an artifacts path (`-p:ArtifactsPath`) GitVersion keeps its default file.
+
 ### Use the packed server
 
 Point a project `.mcp.json` at:

@@ -274,4 +274,25 @@ public sealed class WorkflowViewerDocsTests
         section.ShouldContain("An unknown `type` shows the first type with its initial state, and the notice names the type; a `state` given with it is not applied, and the notice says so.");
         section.ShouldNotContain("shows the first type or the type's initial state and says which name it did not find");
     }
+
+    // C1
+    [Fact]
+    public void Guide_describes_end_states_with_a_dashed_border_and_the_start_and_end_tags()
+    {
+        var guide = Guide;
+        var line = guide.Split('\n').Single(l => l.StartsWith("- **States.**", StringComparison.Ordinal));
+
+        line.ShouldContain("dashed border");
+        line.ShouldContain("`end`");
+        line.ShouldContain("`start`");
+        guide.ShouldNotContain("double border", Case.Insensitive);
+    }
+
+    // C2
+    [Fact]
+    public void The_viewer_source_draws_end_states_dashed_and_tags_them_end()
+    {
+        Regex.IsMatch(Read("viewer/viewer.css"), @"\.sheet \.node\.end \.box\s*\{[^}]*stroke-dasharray").ShouldBeTrue();
+        Read("viewer/viewer-map.js").ShouldContain("'end'");
+    }
 }

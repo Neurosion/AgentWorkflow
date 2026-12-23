@@ -6,10 +6,19 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <!-- No compiler server: it outlives the build and holds about 1 GB. Worker nodes are handled by Directory.Build.rsp. -->
     <UseSharedCompilation>false</UseSharedCompilation>
+    <!-- One GitVersion file per build instance: parallel RID packs of one project must not read a file another instance is writing. Left alone under an artifacts path, where obj/ may not exist. -->
+    <GitVersionOutputFile Condition="'$(GitVersionOutputFile)' == '' and '$(ArtifactsPath)' == ''">$(MSBuildProjectDirectory)/obj/gitversion.$([System.Guid]::NewGuid().ToString('N')).json</GitVersionOutputFile>
   </PropertyGroup>
 
   <ItemGroup>
     <!-- GitVersion MSBuild package injects Version/PackageVersion into MSBuild during build/pack -->
     <PackageReference Include="GitVersion.MsBuild" Version="6.*" PrivateAssets="all" />
   </ItemGroup>
+
+  <Target Name="RemoveGitVersionFiles" AfterTargets="Clean">
+    <ItemGroup>
+      <GitVersionFileToDelete Include="$(MSBuildProjectDirectory)/obj/gitversion.*.json" />
+    </ItemGroup>
+    <Delete Files="@(GitVersionFileToDelete)" />
+  </Target>
 </Project>

@@ -273,20 +273,30 @@
     return detail && typeof detail.partUsers === 'function' ? detail.partUsers(workflow, part) : new Set();
   }
 
-  // A role acts in a state through a move that takes the item somewhere or writes a part; moves every open state offers do not count.
+  // Indexes of the moves in a state that act: they take the item somewhere or write a part; moves every open state offers do not count.
+  function actingIn(analysis, state) {
+    const kinds = analysis.kinds.get(state.name);
+    const result = [];
+    state.moves.forEach((move, index) => {
+      if (kinds[index] === 'universal') return;
+      if (move.to === undefined && names(move.binds).length === 0) return;
+      result.push(index);
+    });
+    return result;
+  }
+
+  // A role acts in a state through an acting move.
   function actingMoves(workflow, roles) {
     const states = new Set();
     const moves = new Set();
     for (const type of workflow.types) {
-      const kinds = analyze(type).kinds;
+      const analysis = analyze(type);
       for (const state of type.states) {
-        state.moves.forEach((move, index) => {
-          if (kinds.get(state.name)[index] === 'universal') return;
-          if (move.to === undefined && names(move.binds).length === 0) return;
-          if (!names(move.roles).some((role) => roles.includes(role))) return;
+        for (const index of actingIn(analysis, state)) {
+          if (!names(state.moves[index].roles).some((role) => roles.includes(role))) continue;
           states.add(stateKey(type.name, state.name));
           moves.add(moveKey(type.name, state.name, index));
-        });
+        }
       }
     }
     return { states, moves };
@@ -509,5 +519,5 @@
 
   const zoomStep = (current, direction) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, direction > 0 ? current * ZOOM_FACTOR : current / ZOOM_FACTOR));
 
-  globalThis.AwGraph = { analyze, lines, lit, roleStyle, nextForward, layout, focusBox, zoomStep, ZOOM_MIN, ZOOM_MAX };
+  globalThis.AwGraph = { analyze, lines, lit, roleStyle, nextForward, layout, focusBox, zoomStep, actingIn, ZOOM_MIN, ZOOM_MAX };
 })();
