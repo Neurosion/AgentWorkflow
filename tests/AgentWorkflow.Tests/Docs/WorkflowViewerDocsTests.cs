@@ -12,7 +12,7 @@ public sealed class WorkflowViewerDocsTests
 {
     private const string SharedText = "A picked file has no web address to share. Host the file and load it by address to share the view.";
 
-    private const string FormatVersionMessage = "not a workflow export: formatVersion must be the number 1.";
+    private const string FormatVersionMessage = "not a workflow export: formatVersion must be the number 2.";
     private const string CapRowKey = "too many states: <n> (this viewer shows at most 1000).";
 
     private static string Read(string relative) => File.ReadAllText(Path.Combine(SourceTree.Root, relative)).Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -66,7 +66,8 @@ public sealed class WorkflowViewerDocsTests
             "larger than 5 MB.",
             "the content could not be read.",
             "not a workflow export: format must be agentworkflow.workflow-export.",
-            "export format version 2 is not supported (this viewer reads 1).",
+            "export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.",
+            "export format version 3 is not supported (this viewer reads 2).",
             FormatVersionMessage,
             CapRowKey,
             "the server answered <status> <text>.",
@@ -155,6 +156,63 @@ public sealed class WorkflowViewerDocsTests
 
     private static JsonElement Parse(string export) => new JsHost().Parse(export);
 
+    // F18
+    [Fact]
+    public void Export_doc_states_version_2_names_the_five_new_keys_and_holds_the_old_version_message()
+    {
+        var export = Read("docs/workflow-export.md");
+
+        export.ShouldContain("currently `2`");
+        foreach (var key in new[] { "sourceFile", "source", "glossary", "topTypes", "creators" })
+        {
+            export.Split('\n').Where(l => l.StartsWith($"| `{key}` |", StringComparison.Ordinal) || l.StartsWith($"| `{key}[]` |", StringComparison.Ordinal)).ShouldHaveSingleItem(key);
+        }
+
+        export.ShouldContain("export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.");
+        Guide.ShouldContain("export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.");
+    }
+
+    // Doc1
+    [Fact]
+    public void Guide_states_version_2_the_v1_message_every_control_every_glossary_term_and_the_esc_order_with_its_no_op()
+    {
+        var guide = Guide;
+        var page = Read("viewer/index.html") + Read("viewer/viewer-map.js") + Read("viewer/viewer.js");
+
+        guide.ShouldContain("export format version 2");
+        guide.ShouldContain("export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.");
+
+        // Every control carries its page label in the guide, and that label is on the page.
+        string[] controls =
+        [
+            "Open file", "Load", "Copy link", "All types", "Expand all", "Collapse all", "Zoom in", "Zoom out", "Fit", "Focus", "Image",
+            "Show all roles", "Back", "Download", "Creates", "Runs", "Checks", "Diagram", "Details", "Configuration",
+        ];
+        foreach (var label in controls)
+        {
+            guide.ShouldContain($"`{label}`", customMessage: label);
+            (page.Contains($">{label}<", StringComparison.Ordinal) || page.Contains($"aria-label=\"{label}\"", StringComparison.Ordinal) || page.Contains($"'{label}'", StringComparison.Ordinal))
+                .ShouldBeTrue($"page label '{label}'");
+        }
+
+        // One glossary row for each term the exporter writes.
+        var rows = guide.Split('\n').Where(l => l.StartsWith("| `", StringComparison.Ordinal)).ToList();
+        foreach (var term in AgentWorkflow.Application.Flows.WorkflowGlossary.Terms)
+        {
+            rows.ShouldContain(l => l.StartsWith($"| `{term.Term}` | {term.Text} |", StringComparison.Ordinal), term.Term);
+        }
+
+        // The control tables: key order, and the Esc no-op.
+        var controlsSection = Section(guide, "Controls");
+        controlsSection.ShouldContain("| `Esc` | Undoes one layer per press, in this order: (1) `Focus`");
+        controlsSection.ShouldContain("(2) dimming and the picked part");
+        controlsSection.ShouldContain("(3) the picked move");
+        controlsSection.ShouldContain("`Esc` with a selected state and nothing left to undo (no focus, no dimming, no part, no picked move) does nothing.");
+        controlsSection.ShouldContain("Right arrow");
+        controlsSection.ShouldContain("Left arrow");
+        controlsSection.ShouldContain("ignored");
+    }
+
     // TC67
     [Fact]
     public void Framing_section_says_embedding_is_accepted_and_why_the_page_cannot_forbid_it()
@@ -174,8 +232,8 @@ public sealed class WorkflowViewerDocsTests
         var row = Row(FormatVersionMessage);
 
         row.ShouldContain("missing or is not a number");
-        row.ShouldContain("`\"1\"`");
-        var result = Parse(ExportWithStates("\"1\"", 1));
+        row.ShouldContain("`\"2\"`");
+        var result = Parse(ExportWithStates("\"2\"", 1));
         result.GetProperty("ok").GetBoolean().ShouldBeFalse();
         result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(FormatVersionMessage);
     }
@@ -202,7 +260,7 @@ public sealed class WorkflowViewerDocsTests
 
         row.ShouldContain("more than 1,000 states, counted across all types");
         row.ShouldContain("Nothing is drawn.");
-        var result = Parse(ExportWithStates("1", 600, 401));
+        var result = Parse(ExportWithStates("2", 600, 401));
         result.GetProperty("ok").GetBoolean().ShouldBeFalse();
         result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(CapRowKey.Replace("<n>", "1001", StringComparison.Ordinal));
     }

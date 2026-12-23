@@ -2,12 +2,12 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://raw.githubusercontent.com/Neurosion/AgentWorkflow/main/schemas/agentworkflow-workflow-export.schema.json",
     "title": "AgentWorkflow workflow export",
-    "description": "The file `aw export-workflow` writes: a loaded workflow in definition order, for viewers and docs. Reference: docs/workflow-export.md. Optional keys may be added within format version 1, so objects allow unknown keys and consumers ignore them.",
+    "description": "The file `aw export-workflow` writes: a loaded workflow in definition order, for viewers and docs. Reference: docs/workflow-export.md. Optional keys may be added within format version 2, so objects allow unknown keys and consumers ignore them.",
     "type": "object",
-    "required": ["format", "formatVersion", "workflow", "roles", "parts", "types"],
+    "required": ["format", "formatVersion", "workflow", "roles", "parts", "types", "sourceFile", "source", "glossary", "topTypes", "creators"],
     "properties": {
         "format": { "const": "agentworkflow.workflow-export", "description": "Constant that names the format." },
-        "formatVersion": { "const": 1, "description": "Integer. A renamed or removed key or a changed meaning bumps it; an added optional key does not." },
+        "formatVersion": { "const": 2, "description": "Integer. A renamed or removed key or a changed meaning bumps it; an added optional key does not." },
         "workflow": {
             "type": "object",
             "required": ["id"],
@@ -30,6 +30,43 @@
             "type": "array",
             "items": { "$ref": "#/$defs/type" },
             "description": "The item types in the order written under `types:`."
+        },
+        "sourceFile": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^/\\\\]+$",
+            "not": { "enum": [".", ".."] },
+            "description": "The definition file's name, no directory."
+        },
+        "source": { "type": "string", "description": "The definition file's text, UTF-8, LF line ends, no byte order mark." },
+        "glossary": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["term", "text"],
+                "properties": {
+                    "term": { "type": "string", "minLength": 1 },
+                    "text": { "type": "string", "minLength": 1 }
+                }
+            },
+            "description": "Plain-language meaning of the engine words a viewer labels."
+        },
+        "topTypes": {
+            "type": "array",
+            "items": { "type": "string", "minLength": 1 },
+            "description": "The types with a top-level create offer, in type order."
+        },
+        "creators": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["type", "roles"],
+                "properties": {
+                    "type": { "type": "string", "minLength": 1 },
+                    "roles": { "$ref": "#/$defs/names" }
+                }
+            },
+            "description": "For each type in `topTypes`, the roles that may file it."
         }
     },
     "$defs": {

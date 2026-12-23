@@ -1,5 +1,5 @@
 {
-  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "format": "agentworkflow.workflow-export", "formatVersion": 2,
   "workflow": { "id": "<img src=x onerror=alert(1)>" },
   "roles": ["<img src=x onerror=alert(1)>"],
   "parts": [{ "name": "<img src=x onerror=alert(1)>", "title": "<img src=x onerror=alert(1)>", "description": "<img src=x onerror=alert(1)>", "schema": {} }],
@@ -22,5 +22,10 @@
         { "name": "__proto__", "terminal": true, "moves": [] }
       ]
     }
-  ]
+  ],
+  "sourceFile": "<img src=x onerror=alert(1)>.yaml",
+  "source": "id: <script>alert(1)</script>\n{{x}}\n</script>",
+  "glossary": [{ "term": "__proto__", "text": "<img src=x onerror=alert(1)>" }],
+  "topTypes": [],
+  "creators": []
 }

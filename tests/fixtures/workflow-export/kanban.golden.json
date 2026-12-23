@@ -1,6 +1,6 @@
 {
   "format": "agentworkflow.workflow-export",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "workflow": {
     "id": "Kanban"
   },
@@ -238,6 +238,154 @@
         }
       ],
       "description": "A unit of work on the board."
+    }
+  ],
+  "sourceFile": "kanban.workflow.yaml",
+  "source": "# The basic kanban board \u0060aw setup\u0060 writes when you name no workflow: cards move todo -\u003E doing -\u003E done.\n# One agent or human takes a card (todo -\u003E doing) and holds it with a lease; finishing it frees the lease and the card is done,\n# returning it frees the lease and the card goes back to todo, and an abandoned card returns to todo when the lease runs out.\n# \u0060root\u0060 ships the prefix CARD-; setup (US-147) puts the project prefix in front of it.\nid: Kanban\nroles: [human, agent]\noperators: [human]   # human reads the board (workflow_summary); agent works cards only\n\nactions:\n  leave: {description: \u0022Only the holder can move the card on, and the move frees the lease.\u0022, if: {lease-claimed-by: true}, do: [lease-release]}   # only the holder moves on; the move frees the lease\n\nlabel: title\nparts:\n  title: {type: string, pattern: \u0022\\\\S\u0022, title: Title}\n  description: {type: string, contentMediaType: text/plain, title: Description}\n\ntypes:\n  card:\n    description: \u0022A unit of work on the board.\u0022\n    root: {id-prefix: CARD-, id-width: 3}\n    create:\n      roles: [human, agent]\n      output: {schema: schemas/kanban-create.json}\n    initial: todo\n    states:\n      todo:\n        description: \u0022The card waits for someone to take it.\u0022\n        actions:\n          start: {description: \u0022An agent or human takes the card and holds it for 2 hours.\u0022, roles: [agent, human], to: doing, lease: PT2H}   # the holder has 2 hours\n      doing:\n        description: \u0022Someone holds the card and is working on it.\u0022\n        context: {parts: [description]}\n        actions:\n          finish: {description: \u0022The holder marks the card finished.\u0022, uses: leave, roles: [agent, human], to: done}\n          return: {description: \u0022The holder puts the card back on the board.\u0022, uses: leave, roles: [agent, human], to: todo}\n          expire: {description: \u0022The lease ran out, so the card goes back to the board.\u0022, roles: system, on: lease-expired, to: todo, do: [lease-release]}   # abandoned: back to todo\n      done: {description: \u0022The card is finished.\u0022, satisfies-dependencies: true}\n",
+  "glossary": [
+    {
+      "term": "Type",
+      "text": "A kind of item the workflow tracks. Each type has its own states and moves."
+    },
+    {
+      "term": "State",
+      "text": "A stage an item of a type can be in."
+    },
+    {
+      "term": "Move",
+      "text": "A step that takes an item out of a state, usually into another one."
+    },
+    {
+      "term": "Role",
+      "text": "A named kind of actor. A move lists the roles allowed to make it."
+    },
+    {
+      "term": "Claim",
+      "text": "A move that gives the actor a lease on the item and shows the actor the parts it needs."
+    },
+    {
+      "term": "system",
+      "text": "The engine itself. It makes moves that no actor makes by hand."
+    },
+    {
+      "term": "Initial",
+      "text": "The state a new item of the type starts in."
+    },
+    {
+      "term": "Terminal",
+      "text": "A state an item does not leave. The item is finished there."
+    },
+    {
+      "term": "Creates",
+      "text": "A line from a move to a type whose items that move files."
+    },
+    {
+      "term": "Runs",
+      "text": "A line from a move to an effect it fires on items of another type."
+    },
+    {
+      "term": "Checks",
+      "text": "A line from a move to a guard that reads the state of related items."
+    },
+    {
+      "term": "Forward",
+      "text": "A move that goes on toward the end of the type\u0027s main path."
+    },
+    {
+      "term": "Send back",
+      "text": "A move that returns an item to an earlier stage."
+    },
+    {
+      "term": "Pause",
+      "text": "A move that sets the item aside and later returns it to the state it left."
+    },
+    {
+      "term": "Ending",
+      "text": "A move that finishes the item early, outside the main path."
+    },
+    {
+      "term": "Stay",
+      "text": "A move that leaves the item in the same state."
+    },
+    {
+      "term": "From any open state",
+      "text": "Moves with the same trigger and target on nearly every state that can still move on, shown once."
+    },
+    {
+      "term": "When",
+      "text": "The submitted value that picks this move."
+    },
+    {
+      "term": "If",
+      "text": "Conditions that must hold before the move may happen."
+    },
+    {
+      "term": "Before",
+      "text": "Steps that run ahead of the move. A failing step stops the move."
+    },
+    {
+      "term": "Do",
+      "text": "Steps that run as part of the move."
+    },
+    {
+      "term": "After",
+      "text": "Steps that run once the move has taken effect."
+    },
+    {
+      "term": "On",
+      "text": "The kind of event that fires the move."
+    },
+    {
+      "term": "Output",
+      "text": "What the actor submits with the move."
+    },
+    {
+      "term": "Writes",
+      "text": "The parts of the item that the move stores from its output."
+    },
+    {
+      "term": "Lease",
+      "text": "How long a claim holds the item for one actor before it can be taken by another."
+    },
+    {
+      "term": "Defined in",
+      "text": "The definition file that holds this workflow."
+    },
+    {
+      "term": "Reads",
+      "text": "The parts of the item that the actor sees when holding a claim here."
+    },
+    {
+      "term": "Parent reads",
+      "text": "The parts of the parent item that the actor sees when holding a claim here."
+    },
+    {
+      "term": "Comes from",
+      "text": "The move or event that leads into the state."
+    },
+    {
+      "term": "Created by",
+      "text": "The roles that may file new items of the type."
+    },
+    {
+      "term": "Filed under",
+      "text": "The types whose moves file items of this type."
+    },
+    {
+      "term": "Starts in",
+      "text": "The state a new item of the type begins in."
+    }
+  ],
+  "topTypes": [
+    "card"
+  ],
+  "creators": [
+    {
+      "type": "card",
+      "roles": [
+        "human",
+        "agent"
+      ]
     }
   ]
 }

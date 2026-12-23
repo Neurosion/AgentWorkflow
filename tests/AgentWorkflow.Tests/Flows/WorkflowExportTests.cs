@@ -21,8 +21,12 @@ public sealed class WorkflowExportTests
         return loaded.IsOk ? loaded.Value! : throw new InvalidOperationException($"{path}: {loaded.Violation!.Message}");
     }
 
-    internal static string Export(string path) =>
-        WorkflowExportJson.Serialize(WorkflowExport.Of(Load(path), Path.GetFileName(path).Split('.')[0]));
+    internal static ExportSource SourceOf(string path) => new(Path.GetFileName(path), File.ReadAllText(path).ReplaceLineEndings("\n"));
+
+    internal static WorkflowExportDocument Document(string path) =>
+        WorkflowExport.Of(Load(path), Path.GetFileName(path).Split('.')[0], SourceOf(path));
+
+    internal static string Export(string path) => WorkflowExportJson.Serialize(Document(path));
 
     private static readonly string ExplainPath = Path.Combine(Fixtures, "explain.workflow.yaml");
 
@@ -140,7 +144,7 @@ public sealed class WorkflowExportTests
         };
         var def = new CombinedDefinition([action], new Dictionary<string, string> { ["t"] = "a" }, Substitute.For<ICommandRegistry>(), Reads: new DefinitionReads(stages, [], []));
 
-        var json = JsonDocument.Parse(WorkflowExportJson.Serialize(WorkflowExport.Of(def, "hand"))).RootElement;
+        var json = JsonDocument.Parse(WorkflowExportJson.Serialize(WorkflowExport.Of(def, "hand", new ExportSource("hand.yaml", "")))).RootElement;
 
         var move = Move(json, "t", "a", "go");
         move.GetProperty("to").GetString().ShouldBe("x");
@@ -178,7 +182,7 @@ public sealed class WorkflowExportTests
             var def = Load(path);
 
             def.Id.ShouldBeNull();
-            WorkflowExport.Of(def, "my").Workflow.Id.ShouldBe("my");
+            WorkflowExport.Of(def, "my", new ExportSource("my.workflow.yaml", "")).Workflow.Id.ShouldBe("my");
         }
         finally
         {
@@ -273,7 +277,7 @@ public sealed class WorkflowExportTests
                       done: {}
                 """);
 
-            var doc = JsonDocument.Parse(WorkflowExportJson.Serialize(WorkflowExport.Of(Load(path), "two"))).RootElement;
+            var doc = JsonDocument.Parse(WorkflowExportJson.Serialize(WorkflowExport.Of(Load(path), "two", SourceOf(path)))).RootElement;
 
             Text(Move(doc, "card", "todo", "start")).ShouldBe("Card start.");
             Text(Move(doc, "bug", "todo", "start")).ShouldBe("Bug start.");
@@ -395,13 +399,76 @@ public sealed class WorkflowExportTests
 
     // TC23
     [Fact]
-    public void Exports_with_and_without_text_keep_format_version_1_and_fit_the_contract_schema()
+    public void Exports_with_and_without_text_are_format_version_2_and_fit_the_contract_schema()
     {
         var doc = Described();
 
-        doc.GetProperty("formatVersion").GetInt32().ShouldBe(1);
+        doc.GetProperty("formatVersion").GetInt32().ShouldBe(2);
         Valid(Export(DescribedPath)).ShouldBeTrue();
         Valid(Export(PlainEffectsPath)).ShouldBeTrue();
+    }
+
+    // F1
+    [Fact]
+    public void The_export_holds_the_v2_document_keys_after_types()
+    {
+        var path = Path.Combine(Root, "samples", "kanban.workflow.yaml");
+        var text = File.ReadAllText(path).ReplaceLineEndings("\n");
+
+        var doc = JsonDocument.Parse(Export(path)).RootElement;
+
+        doc.EnumerateObject().Select(p => p.Name).ShouldBe(
+            ["format", "formatVersion", "workflow", "roles", "parts", "types", "sourceFile", "source", "glossary", "topTypes", "creators"]);
+        doc.GetProperty("formatVersion").GetInt32().ShouldBe(2);
+        doc.GetProperty("sourceFile").GetString().ShouldBe("kanban.workflow.yaml");
+        doc.GetProperty("source").GetString().ShouldBe(text);
+        doc.GetProperty("glossary").EnumerateArray().Select(t => (t.GetProperty("term").GetString()!, t.GetProperty("text").GetString()!))
+            .ShouldBe(WorkflowGlossary.Terms.Select(t => (t.Term, t.Text)));
+        doc.GetProperty("topTypes").EnumerateArray().Select(t => t.GetString()).ShouldBe(["card"]);
+        var creators = doc.GetProperty("creators").EnumerateArray().Single();
+        creators.GetProperty("type").GetString().ShouldBe("card");
+        creators.GetProperty("roles").EnumerateArray().Select(r => r.GetString()).ShouldBe(["human", "agent"]);
+    }
+
+    // F4
+    [Fact]
+    public void The_schema_rejects_version_1_and_each_missing_v2_key_and_a_path_in_the_file_name()
+    {
+        var text = Export(Path.Combine(Root, "samples", "kanban.workflow.yaml"));
+        var node = System.Text.Json.Nodes.JsonNode.Parse(text)!.AsObject();
+
+        Valid(text).ShouldBeTrue();
+        string With(Action<System.Text.Json.Nodes.JsonObject> edit)
+        {
+            var copy = System.Text.Json.Nodes.JsonNode.Parse(text)!.AsObject();
+            edit(copy);
+            return copy.ToJsonString();
+        }
+
+        Valid(With(d => d["formatVersion"] = 1)).ShouldBeFalse();
+        foreach (var key in new[] { "sourceFile", "source", "glossary", "topTypes", "creators" })
+        {
+            Valid(With(d => d.Remove(key))).ShouldBeFalse(key);
+        }
+
+        foreach (var name in new[] { "a/b.yaml", "a\\b.yaml", "..", "." })
+        {
+            Valid(With(d => d["sourceFile"] = name)).ShouldBeFalse(name);
+        }
+
+        node.ContainsKey("source").ShouldBeTrue();
+    }
+
+    // F19
+    [Fact]
+    public void A_workflow_with_no_create_offer_exports_empty_top_types_and_creators()
+    {
+        var path = Path.Combine(Fixtures, "plain-effects.workflow.yaml");
+        var doc = Document(path);
+
+        doc.Types.ShouldAllBe(t => t.Create == null);
+        doc.TopTypes.ShouldBeEmpty();
+        doc.Creators.ShouldBeEmpty();
     }
 
     // TC24

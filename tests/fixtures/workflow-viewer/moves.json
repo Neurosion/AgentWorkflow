@@ -1,5 +1,5 @@
 {
-  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "format": "agentworkflow.workflow-export", "formatVersion": 2,
   "workflow": { "id": "Moves" }, "roles": ["x"], "parts": [],
   "types": [
     {
@@ -24,5 +24,10 @@
         }
       ]
     }
-  ]
+  ],
+  "sourceFile": "moves.workflow.yaml",
+  "source": "id: moves\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
 }

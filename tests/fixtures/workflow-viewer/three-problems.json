@@ -1,5 +1,5 @@
 {
-  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "format": "agentworkflow.workflow-export", "formatVersion": 2,
   "workflow": { "id": "Three" }, "roles": ["x"], "parts": [],
   "types": [
     {
@@ -21,5 +21,10 @@
         { "name": "a", "terminal": false, "moves": [{ "roles": "oops", "trigger": "three" }] }
       ]
     }
-  ]
+  ],
+  "sourceFile": "three-problems.workflow.yaml",
+  "source": "id: three-problems\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
 }

@@ -1,6 +1,6 @@
 {
   "format": "agentworkflow.workflow-export",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "workflow": {
     "id": "Plain effects (Fixture)"
   },
@@ -345,5 +345,143 @@
         }
       ]
     }
-  ]
+  ],
+  "sourceFile": "plain-effects.workflow.yaml",
+  "source": "id: Plain effects (Fixture)\nroles: [dev, human]\n\nactions:\n  leave: {if: {lease-claimed-by: true}, do: [lease-release]}\n\ntypes:\n  story:\n    initial: open\n    states:\n      open:\n        actions:\n          cancelled:\n            roles: human\n            to: cancelled\n            effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]\n      cancelled: {}\n  task:\n    initial: backlog\n    shared:\n      - in: non-terminal\n        actions:\n          obsoleted: {roles: system, to: obsolete, do: [lease-release]}\n    states:\n      backlog:\n        actions:\n          claim: {roles: dev, to: doing, lease: PT2H}\n      doing:\n        actions:\n          finish: {uses: leave, roles: dev, to: done}\n      done: {}\n      obsolete: {}\n",
+  "glossary": [
+    {
+      "term": "Type",
+      "text": "A kind of item the workflow tracks. Each type has its own states and moves."
+    },
+    {
+      "term": "State",
+      "text": "A stage an item of a type can be in."
+    },
+    {
+      "term": "Move",
+      "text": "A step that takes an item out of a state, usually into another one."
+    },
+    {
+      "term": "Role",
+      "text": "A named kind of actor. A move lists the roles allowed to make it."
+    },
+    {
+      "term": "Claim",
+      "text": "A move that gives the actor a lease on the item and shows the actor the parts it needs."
+    },
+    {
+      "term": "system",
+      "text": "The engine itself. It makes moves that no actor makes by hand."
+    },
+    {
+      "term": "Initial",
+      "text": "The state a new item of the type starts in."
+    },
+    {
+      "term": "Terminal",
+      "text": "A state an item does not leave. The item is finished there."
+    },
+    {
+      "term": "Creates",
+      "text": "A line from a move to a type whose items that move files."
+    },
+    {
+      "term": "Runs",
+      "text": "A line from a move to an effect it fires on items of another type."
+    },
+    {
+      "term": "Checks",
+      "text": "A line from a move to a guard that reads the state of related items."
+    },
+    {
+      "term": "Forward",
+      "text": "A move that goes on toward the end of the type\u0027s main path."
+    },
+    {
+      "term": "Send back",
+      "text": "A move that returns an item to an earlier stage."
+    },
+    {
+      "term": "Pause",
+      "text": "A move that sets the item aside and later returns it to the state it left."
+    },
+    {
+      "term": "Ending",
+      "text": "A move that finishes the item early, outside the main path."
+    },
+    {
+      "term": "Stay",
+      "text": "A move that leaves the item in the same state."
+    },
+    {
+      "term": "From any open state",
+      "text": "Moves with the same trigger and target on nearly every state that can still move on, shown once."
+    },
+    {
+      "term": "When",
+      "text": "The submitted value that picks this move."
+    },
+    {
+      "term": "If",
+      "text": "Conditions that must hold before the move may happen."
+    },
+    {
+      "term": "Before",
+      "text": "Steps that run ahead of the move. A failing step stops the move."
+    },
+    {
+      "term": "Do",
+      "text": "Steps that run as part of the move."
+    },
+    {
+      "term": "After",
+      "text": "Steps that run once the move has taken effect."
+    },
+    {
+      "term": "On",
+      "text": "The kind of event that fires the move."
+    },
+    {
+      "term": "Output",
+      "text": "What the actor submits with the move."
+    },
+    {
+      "term": "Writes",
+      "text": "The parts of the item that the move stores from its output."
+    },
+    {
+      "term": "Lease",
+      "text": "How long a claim holds the item for one actor before it can be taken by another."
+    },
+    {
+      "term": "Defined in",
+      "text": "The definition file that holds this workflow."
+    },
+    {
+      "term": "Reads",
+      "text": "The parts of the item that the actor sees when holding a claim here."
+    },
+    {
+      "term": "Parent reads",
+      "text": "The parts of the parent item that the actor sees when holding a claim here."
+    },
+    {
+      "term": "Comes from",
+      "text": "The move or event that leads into the state."
+    },
+    {
+      "term": "Created by",
+      "text": "The roles that may file new items of the type."
+    },
+    {
+      "term": "Filed under",
+      "text": "The types whose moves file items of this type."
+    },
+    {
+      "term": "Starts in",
+      "text": "The state a new item of the type begins in."
+    }
+  ],
+  "topTypes": [],
+  "creators": []
 }

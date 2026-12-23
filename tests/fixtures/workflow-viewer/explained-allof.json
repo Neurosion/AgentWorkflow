@@ -1,6 +1,6 @@
 {
   "format": "agentworkflow.workflow-export",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "workflow": {
     "id": "Explained"
   },
@@ -91,5 +91,10 @@
         }
       ]
     }
-  ]
+  ],
+  "sourceFile": "explained-allof.workflow.yaml",
+  "source": "id: explained-allof\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
 }

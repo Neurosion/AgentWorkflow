@@ -1,0 +1,84 @@
+{
+ "format": "agentworkflow.workflow-export",
+ "formatVersion": 2,
+ "workflow": {
+  "id": "Detail"
+ },
+ "roles": [
+  "x",
+  "y"
+ ],
+ "parts": [],
+ "types": [
+  {
+   "name": "a",
+   "initial": "s",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "s",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "f",
+       "roles": [
+        "x"
+       ],
+       "to": "t",
+       "output": {
+        "files": [
+         "b"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "t",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "b",
+   "initial": "s",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "s",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "f",
+       "roles": [
+        "x"
+       ],
+       "to": "t",
+       "output": {
+        "files": [
+         "a"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "t",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ],
+ "sourceFile": "d.workflow.yaml",
+ "source": "id: d\n",
+ "glossary": [
+  {
+   "term": "When",
+   "text": "The submitted value that picks this move."
+  }
+ ],
+ "topTypes": [],
+ "creators": []
+}

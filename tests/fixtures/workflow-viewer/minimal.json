@@ -1,5 +1,5 @@
 {
-  "format": "agentworkflow.workflow-export", "formatVersion": 1,
+  "format": "agentworkflow.workflow-export", "formatVersion": 2,
   "workflow": { "id": "Minimal" },
   "roles": ["x"],
   "parts": [{ "name": "note", "schema": { "type": "string" } }],
@@ -12,5 +12,10 @@
         { "name": "c", "terminal": true, "moves": [] }
       ]
     }
-  ]
+  ],
+  "sourceFile": "minimal.workflow.yaml",
+  "source": "id: minimal\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
 }

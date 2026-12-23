@@ -8,7 +8,7 @@
   <link rel="stylesheet" href="viewer.css">
 </head>
 <body>
-  <header class="bar">
+  <header class="topbar">
     <h1>Workflow viewer</h1>
     <button type="button" id="open" class="btn">Open file</button>
     <input type="file" id="file" class="hidden" accept=".json,application/json" aria-label="Workflow export file">
@@ -22,17 +22,63 @@
   <main id="view" hidden>
     <div class="summary"><strong id="wf-id"></strong> <span id="wf-roles"></span></div>
     <nav id="tabs" class="tabs" aria-label="Item types"></nav>
+    <nav id="family" class="subtabs" aria-label="Types filed under the selected type" hidden></nav>
+    <div id="overview" class="overview" hidden></div>
     <p id="type-description" class="description" hidden></p>
-    <div class="split">
-      <div class="diagram-wrap">
-        <svg id="diagram" class="diagram" role="group" aria-label="State diagram"></svg>
-      </div>
-      <aside id="panel" class="panel" aria-live="polite"></aside>
+    <div id="panes" class="panes">
+      <section id="pane-diagram" class="pane pane-0" aria-label="Diagram">
+        <header class="pane-head">
+          <span class="pane-title">Diagram</span>
+          <span class="tools">
+            <button type="button" id="expand" class="btn small">Expand all</button>
+            <button type="button" id="collapse" class="btn small">Collapse all</button>
+            <button type="button" id="zoom-in" class="btn small" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-out" class="btn small" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="fit" class="btn small">Fit</button>
+            <button type="button" id="focus" class="btn small" aria-pressed="false">Focus</button>
+            <button type="button" id="image" class="btn small" aria-label="Download image">Image</button>
+            <button type="button" id="fold-diagram" class="btn small fold" aria-label="Collapse diagram" aria-expanded="true">&laquo;</button>
+          </span>
+        </header>
+        <div id="legend" class="legend" aria-label="Line kinds and roles"></div>
+        <div id="map" class="map-scroll"><svg id="diagram" role="group" aria-label="Workflow map"></svg></div>
+        <button type="button" id="rail-diagram" class="rail" aria-label="Restore diagram" aria-expanded="false">Diagram</button>
+      </section>
+      <div id="split-0" class="splitter" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+      <section id="pane-details" class="pane pane-1" aria-label="Details">
+        <header class="pane-head band">
+          <div class="heading"><h2 id="title"></h2><span id="subtitle"></span></div>
+          <span class="tools">
+            <button type="button" id="back" class="btn small" aria-label="Back" disabled>Back</button>
+            <button type="button" id="fold-details" class="btn small fold" aria-label="Collapse details" aria-expanded="true">&raquo;</button>
+          </span>
+        </header>
+        <div id="guide" class="col guide"></div>
+        <button type="button" id="rail-details" class="rail" aria-label="Restore details" aria-expanded="false">Details</button>
+      </section>
+      <div id="split-1" class="splitter" role="separator" aria-orientation="vertical" title="Drag to resize"></div>
+      <section id="pane-source" class="pane pane-2" aria-label="Configuration">
+        <header class="pane-head">
+          <span class="pane-title">Configuration <code id="source-name"></code></span>
+          <span class="tools">
+            <button type="button" id="source-download" class="btn small" aria-label="Download source">Download</button>
+            <button type="button" id="fold-source" class="btn small fold" aria-label="Collapse configuration" aria-expanded="true">&raquo;</button>
+          </span>
+        </header>
+        <div id="source" class="col code"></div>
+        <button type="button" id="rail-source" class="rail" aria-label="Restore configuration" aria-expanded="false">Configuration</button>
+      </section>
     </div>
   </main>
   <p id="empty" class="empty">Open an export file, drop it here, or enter the address of one. Create an export with <code>aw export-workflow</code>.</p>
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script src="vendor/elk.bundled.js"></script>
   <script src="export-model.js"></script>
+  <script src="viewer-graph.js"></script>
+  <script src="viewer-detail.js"></script>
+  <script src="viewer-nav.js"></script>
   <script src="viewer-load.js"></script>
+  <script src="viewer-map.js"></script>
   <script src="viewer.js"></script>
 </body>
 </html>

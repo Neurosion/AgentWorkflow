@@ -15,6 +15,7 @@ internal sealed class JsHost
     {
         InstallUrlShim();
         InstallTextShims();
+        InstallTimerShim();
         foreach (var script in scripts.Length == 0 ? ["export-model.js"] : scripts)
         {
             _engine.Execute(File.ReadAllText(Path.Combine(SourceTree.Root, "viewer", script)), script);
@@ -57,6 +58,22 @@ internal sealed class JsHost
             })(__decodeUtf8, __encodeUtf8);
             delete globalThis.__decodeUtf8;
             delete globalThis.__encodeUtf8;
+            """);
+    }
+
+    // Jint has no timers or window and no window or console (ELK's GWT code reads `window.Map`): setTimeout queues the callback, and EvalAsync runs queued callbacks (in order, ignoring the delay) between job-queue drains.
+    private void InstallTimerShim()
+    {
+        _engine.Execute("""
+            globalThis.window = globalThis;
+            globalThis.console = { log: function () {}, warn: function () {}, error: function () {} };
+            globalThis.__timers = [];
+            globalThis.setTimeout = function (fn) { globalThis.__timers.push(fn); return globalThis.__timers.length; };
+            globalThis.__runTimers = function () {
+              var due = globalThis.__timers; globalThis.__timers = [];
+              due.forEach(function (fn) { fn(); });
+              return due.length;
+            };
             """);
     }
 
@@ -110,6 +127,12 @@ internal sealed class JsHost
               function (e) { globalThis.__settled = { state: 'rejected', json: String(e) }; });
             """);
         _engine.Advanced.ProcessTasks();
+        for (var turns = 0; turns < 100_000 && _engine.Evaluate("__settled.state").ToString() == "pending"; turns++)
+        {
+            if (_engine.Evaluate("__runTimers()").AsNumber() == 0) break;
+            _engine.Advanced.ProcessTasks();
+        }
+
         var state = _engine.Evaluate("__settled.state").ToString();
         if (state != "resolved") throw new InvalidOperationException($"Promise {state}: {_engine.Evaluate("__settled.json")}");
         var json = _engine.Evaluate("__settled.json").ToString();

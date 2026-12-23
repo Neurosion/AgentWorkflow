@@ -51,6 +51,7 @@ public static class ValidateHost
     }
 
     // The JSON export of the loaded definition (null Json on error) plus the lint warnings as "warning <code> <yaml path>: <message>".
+    // ReadAllText drops a UTF-8 byte order mark; the source goes out with LF line ends so goldens match on every OS.
     // The fallback workflow id is the file name up to its first dot, as the server names an unnamed workflow.
     public static (IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, string? Json) Export(IHost host, string path)
     {
@@ -61,7 +62,9 @@ public static class ValidateHost
         }
 
         var def = loaded.Value!;
-        var json = WorkflowExportJson.Serialize(WorkflowExport.Of(def, Path.GetFileName(path).Split('.')[0]));
+        var name = Path.GetFileName(path);
+        var text = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var json = WorkflowExportJson.Serialize(WorkflowExport.Of(def, name.Split('.')[0], new ExportSource(name, text)));
         return ([], [.. (def.Warnings ?? []).Select(w => "warning " + Line(w))], json);
     }
 

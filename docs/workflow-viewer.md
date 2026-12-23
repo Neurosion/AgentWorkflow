@@ -1,6 +1,6 @@
 # Workflow viewer
 
-The workflow viewer is a static web page that shows a [workflow export](workflow-export.md): one tab per item type, a diagram of its states and moves, and a panel with the details of the selected state. It is the folder `viewer/` in the repository. It needs no build step, no server and no network access except the address you ask it to load.
+The workflow viewer is a static web page that shows a [workflow export](workflow-export.md): one map of every item type, tabs to pick a type, a panel with the details of the selected state, and the definition source beside them. It is the folder `viewer/` in the repository. It needs no build step, no server and no network access except the address you ask it to load.
 
 ## Export a workflow
 
@@ -9,6 +9,10 @@ aw export-workflow --file samples/kanban.workflow.yaml --out kanban.json
 ```
 
 `--out` names the file to write. Without it the file is written beside the input with a `.json` extension. See [workflow export](workflow-export.md) for the full command and the format.
+
+The viewer reads export format version 2 only. A version 2 file holds the definition file's name and text (`sourceFile`, `source`), the term glossary (`glossary`), the top types (`topTypes`) and who may file them (`creators`), as [workflow export](workflow-export.md) describes. A version 1 file is refused with `export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.` Export it again with the current `aw`.
+
+Limits: 5 MB per file and 1,000 states across all types; see [When a load fails](#when-a-load-fails).
 
 ## Open the viewer
 
@@ -37,12 +41,149 @@ A page served over https cannot load an http address: the browser blocks it as m
 
 ## What the view shows
 
+The page has a top bar, a row of type tabs and three panes side by side: the diagram, the details of the selected state and the definition source. Nothing is selected when a workflow first loads (`All types`), unless the link names a type and state (see [Share a view](#share-a-view)).
+
 - The workflow id and its roles.
 - A tab for each item type, with the type's description under the tabs when the workflow has one.
-- A diagram with one box for each state of the selected type, from the initial state downward. The initial state is marked and a terminal state has a double border. Arrows join states; an arrow to a later state runs down the right side and an arrow to the same or an earlier state runs down the left. Moves between the same two states share one arrow, labelled with every trigger.
-- A panel for the selected state. Select a box or an arrow label to choose the state. For each move the panel shows the trigger, where it goes (`stays` when it has no target, or the state it came from for a returning move), the event it runs on, the roles allowed to fire it, its description, its lease, the fields its output takes, the parts it writes and the item types it files. Guards, steps before and after, and steps of the change are listed by name only.
+- The diagram, the details pane and the source pane described below.
 
 All text comes from the export. The viewer shows it as plain text and never as HTML.
+
+## Controls
+
+| Control | What it does |
+|---|---|
+| `Open file`, the address box, `Load` | Load an export. See [Load a workflow](#load-a-workflow). |
+| `Copy link` | Copies the viewer address with the export address, type and state. Disabled for a picked or dropped file. |
+| `All types` tab | Shows every type on the map and selects no state. |
+| Type tabs | Select a type and its initial state. Selecting a type clears the picked roles, the picked part, the back path and the picked move. |
+| Family sub-tabs | A row under the tabs, shown when the selected type is a top type with types filed under it, or is one of them. See [Tabs and families](#tabs-and-families). |
+| `Expand all` | Opens every type region on the map. |
+| `Collapse all` | Closes every region and returns to `All types`. |
+| `+` (`Zoom in`) and `−` (`Zoom out`) | One step multiplies or divides the zoom by 1.2. The zoom stays between 0.08 and 2, and a step keeps the centre of the pane where it was. |
+| `Fit` | Fits the whole drawing in the pane. |
+| `Focus` | Zooms to the selected state, its neighbours and their lines. Shown pressed while on. Pressing again, or `Esc`, restores the zoom and scroll from before. |
+| `Image` | Downloads the map as a PNG. |
+| Line kind boxes in the legend | Show or hide `Creates`, `Runs` and `Checks` lines. |
+| Role buttons in the legend | Pick roles; see [Roles](#roles). |
+| `Show all roles` | Shown once a role is picked; clears the picked roles. |
+| `Back` | Goes to the state before the last `View →` or arrow key move. Disabled until there is one; with nothing to go back to it does nothing. |
+| `Download` (Configuration pane) | Saves the definition source as a file. |
+| `«` and `»` (pane headers) | Fold a pane to a labelled strip (`Diagram`, `Details`, `Configuration`). Select the strip to restore it. The last open pane cannot be folded: its button is disabled. |
+| Dividers between panes | Drag to resize. Only the two panes beside the divider change. |
+
+### Keys
+
+Keys act when no text field has focus. While you type in the address box (or any text field) the keys below are ignored and the field gets them as usual. A key with `Ctrl`, `Alt` or `Meta` held is ignored.
+
+| Key | What it does |
+|---|---|
+| Right arrow | Follows the next forward move of the selected state, along the main path of the type, and puts the state you left on the back path. Does nothing when the state has no forward move. |
+| Left arrow | Same as `Back`. Does nothing when the back path is empty. |
+| `Esc` | Undoes one layer per press, in this order: (1) `Focus`, which restores the view from before; (2) dimming and the picked part (`Bright states use “…”. Esc clears.`); (3) the picked move; (4) with no state selected, the selection of a type: back to `All types`. |
+
+`Esc` with a selected state and nothing left to undo (no focus, no dimming, no part, no picked move) does nothing. It never deselects the state; select another type or `All types` to do that.
+
+Example: select a state, pick a part chip, press `Focus`. `Esc` restores the zoom but keeps the part lit. A second `Esc` clears the part and the dimming. A third `Esc` does nothing.
+
+## The map
+
+One region for each type, all on one map, so the whole workflow is visible at once. A region shows `starts <state>` and `ends <states>` while closed.
+
+- **Open and close regions.** Select a region's bar (Enter or Space with the keyboard) to open or close it. The map lays itself out again with only the open regions. `Expand all` and `Collapse all` do every region at once.
+- **States.** One box for each state. The initial state is marked, a terminal state has a double border. Role marks on a box show which roles act in that state. Select a box (Enter or Space), or double-click it to select and `Focus`.
+- **Pan.** Drag the background. A click on the background without a drag clears the dimming; a drag keeps it.
+- **Zoom.** `+`, `−` and `Fit`.
+- **Lines.** Moves between states are lines; several moves with the same route draw once. See below.
+- **Lit and dimmed.** Hover or select a state or a line: it, its neighbours and the lines that touch it stay bright, the rest dim. A picked role or a picked part lights what it uses.
+
+### Line kinds
+
+| Kind | Meaning |
+|---|---|
+| `Creates` | From a move to a type whose items that move files. |
+| `Runs` | From a move to the effect it fires on items of another type. |
+| `Checks` | From a move to a guard that reads the state of related items. |
+
+`Creates`, `Runs` and `Checks` have a box each in the legend; clear a box to hide that kind. The picture you download leaves hidden kinds out of its line key.
+
+Move kinds, shown on each move card: `Forward`, `Send back`, `Pause`, `Ending` and `Stay`. A move with the same trigger and target on at least 75 percent of the states that can still move on, in a type with at least 2 such states, is shown once in a `From any open state` section of the details pane instead of on every state.
+
+### Roles
+
+The legend lists the roles that act in the shown type. Each role has its own colour and shape, the same on the map and on the cards.
+
+- Pick a role: the states and moves where it may act stay bright and the others dim.
+- Pick another role: the lit set is the union of both.
+- `Show all roles` clears the picks. Selecting a type clears them too.
+
+## Tabs and families
+
+- The first row holds `All types`, then the top types: the types the export lists in `topTypes` (the types that have a create offer), then the types no other type files, in type order.
+- When the selected type is a top type, or is filed under one, a second row (the family sub-tabs) lists the types filed under that top type, grandchildren included.
+- Under the tabs, an overview strip says how the type starts: `Filed under <types> · Starts in <state>`, or `Created by <roles> · also filed under <types> · Starts in <state>`, or only `Starts in <state>`.
+
+## The details pane
+
+For the selected state: its name, a `Initial` or `Terminal` mark, the states it `Comes from` (each a link), and a card for each move. Select a card head to open it; open it again to close it.
+
+- **Move card.** Trigger, where it goes (`→ <state>`, `stays in <state>`, `stays here`, or `↩ returns to where it paused`), the move kind, the roles allowed, and the `On`, `When`, `If`, `Before`, `Do`, `After` and `Lease` rows when the move has them. An open card adds its description, the fields of its `Output`, the parts it `Writes`, the types it `Creates` (each a link), the parts it `Reads` and `Parent reads`, and where the source `Defined in` it (lines you can select to scroll the source pane).
+- **State links.** `View →` on a card, a `Comes from` link and the right arrow key go to another state of the type and add the state you left to the back path. `Back` and the left arrow key return along that path, newest first. A type tab or `All types` resets the path.
+- **Part chips.** A part name in `Output`, `Writes`, `Reads` or `Parent reads` is a chip; a dashed chip is optional. Select a chip to light every state that reads or writes that part, with the message `Bright states use “<part>”. Esc clears.` Select it again, or press `Esc`, to clear.
+- **No moves.** A state with no moves says `No moves out of this state.`
+
+## The source pane
+
+The pane shows the definition file (`sourceFile` in the export) with line numbers. Selecting a state or a move marks the lines that define it and scrolls the first one into view. A trigger that only a `shared:` entry holds marks that entry. Flow-style YAML is not marked.
+
+- The pane shows at most 20,000 lines, then `Showing the first 20000 of <n> lines. Download the source for the rest.`
+- `Download` saves the whole source under the file name of the definition, for example `default.workflow.yaml`, as plain text.
+
+## Downloads
+
+- **PNG.** `Image` saves the map as it is now, with the line key, named after the definition: `default.workflow.yaml` gives `default.workflow.png`, `kanban` gives `kanban.png`. It is drawn in the page from the layout; no image is fetched from anywhere.
+- **Source.** `Download` in the Configuration pane, described above.
+
+## Terms
+
+A label that is a glossary term shows its meaning in a tooltip when you hover it or move keyboard focus to it (Tab). The tooltip is plain text. A label that is not a term has no tooltip. The terms come from the export (`glossary`) and name no type, state or role of any workflow. Every term:
+
+| Term | Meaning |
+|---|---|
+| `Type` | A kind of item the workflow tracks. Each type has its own states and moves. |
+| `State` | A stage an item of a type can be in. |
+| `Move` | A step that takes an item out of a state, usually into another one. |
+| `Role` | A named kind of actor. A move lists the roles allowed to make it. |
+| `Claim` | A move that gives the actor a lease on the item and shows the actor the parts it needs. |
+| `system` | The engine itself. It makes moves that no actor makes by hand. |
+| `Initial` | The state a new item of the type starts in. |
+| `Terminal` | A state an item does not leave. The item is finished there. |
+| `Creates` | A line from a move to a type whose items that move files. |
+| `Runs` | A line from a move to an effect it fires on items of another type. |
+| `Checks` | A line from a move to a guard that reads the state of related items. |
+| `Forward` | A move that goes on toward the end of the type's main path. |
+| `Send back` | A move that returns an item to an earlier stage. |
+| `Pause` | A move that sets the item aside and later returns it to the state it left. |
+| `Ending` | A move that finishes the item early, outside the main path. |
+| `Stay` | A move that leaves the item in the same state. |
+| `From any open state` | Moves with the same trigger and target on nearly every state that can still move on, shown once. |
+| `When` | The submitted value that picks this move. |
+| `If` | Conditions that must hold before the move may happen. |
+| `Before` | Steps that run ahead of the move. A failing step stops the move. |
+| `Do` | Steps that run as part of the move. |
+| `After` | Steps that run once the move has taken effect. |
+| `On` | The kind of event that fires the move. |
+| `Output` | What the actor submits with the move. |
+| `Writes` | The parts of the item that the move stores from its output. |
+| `Lease` | How long a claim holds the item for one actor before it can be taken by another. |
+| `Defined in` | The definition file that holds this workflow. |
+| `Reads` | The parts of the item that the actor sees when holding a claim here. |
+| `Parent reads` | The parts of the parent item that the actor sees when holding a claim here. |
+| `Comes from` | The move or event that leads into the state. |
+| `Created by` | The roles that may file new items of the type. |
+| `Filed under` | The types whose moves file items of this type. |
+| `Starts in` | The state a new item of the type begins in. |
+
 
 ## Share a view
 
@@ -77,11 +218,12 @@ A failed load never leaves a half-shown workflow. The previous view is cleared a
 | `the content could not be read.` | The browser could not read the file or the response body. |
 | `not JSON: <parser message>.` | The text is not JSON. |
 | `not a workflow export: format must be agentworkflow.workflow-export.` | The `format` key is missing or has another value. |
-| `not a workflow export: formatVersion must be the number 1.` | The `formatVersion` key is missing or is not a number, for example the text `"1"`. |
-| `export format version 2 is not supported (this viewer reads 1).` | The `formatVersion` is a number other than `1`. |
+| `not a workflow export: formatVersion must be the number 2.` | The `formatVersion` key is missing or is not a number, for example the text `"2"`. |
+| `export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.` | The file is an older export (a number below `2`). The viewer reads format version 2 only and never opens older files: run `aw export-workflow` again with the current tool. |
+| `export format version 3 is not supported (this viewer reads 2).` | The file is from a newer format than this viewer reads. |
 | `<json path>: <problem>` | The shape is wrong. The path names the first problem, for example `types[0].states[1].moves[0].roles: expected a list of names.` When there are more, the message ends with a count, such as `(2 more problems)`. |
 | `types[0].initial: state dne is not in type card.` | An `initial` or a move `to` names a state its type does not have. The same message form covers a move: `types[0].states[0].moves[0].to: state dne is not in type card.` |
 | `too many states: <n> (this viewer shows at most 1000).` | The export holds more than 1,000 states, counted across all types. Nothing is drawn. `<n>` is the count, for example `1001`. |
 | `types: no item types to show.` | The export holds `types: []`. The format allows an empty list, but the viewer has nothing to draw. |
 
-The viewer ignores keys it does not know, so a newer export with extra keys still loads.
+A version 2 export must hold `sourceFile` (a file name, no path), `source`, `glossary`, `topTypes` and `creators`; a missing or wrongly shaped key is reported by its path, for example `source: is required.` The viewer ignores keys it does not know, so a newer export with extra keys still loads.

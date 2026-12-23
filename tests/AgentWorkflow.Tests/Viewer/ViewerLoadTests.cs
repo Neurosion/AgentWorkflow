@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using AgentWorkflow.Tests.Architecture;
 using AgentWorkflow.Tests.Flows;
 using Shouldly;
@@ -209,6 +210,54 @@ public sealed class ViewerLoadTests
 
         fetched.GetProperty("ok").GetBoolean().ShouldBeTrue();
         JsonSerializer.Serialize(picked.GetProperty("workflow")).ShouldBe(JsonSerializer.Serialize(fetched.GetProperty("workflow")));
+    }
+
+    // F11
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("no-source")]
+    public void Fetched_and_picked_refusals_give_the_same_message(string row)
+    {
+        var doc = JsonNode.Parse(File.ReadAllText(Path.Combine(SourceTree.Root, "tests", "fixtures", "workflow-viewer", "minimal.json")))!;
+        if (row == "v1") doc["formatVersion"] = 1;
+        else doc.AsObject().Remove("source");
+        var text = doc.ToJsonString();
+        var host = Host();
+        host.Run($"var body = {Q(text)};");
+        var fetched = host.EvalAsync("AwLoad.fetchText('https://example.org/k.json', 'https://x/v/', fake(resp(200, 'OK', {}, body))).then(function (r) { return AwExport.parse(r.text, r.source); })");
+        var picked = host.EvalAsync($"AwLoad.readFile(file('k.json', {Encoding.UTF8.GetByteCount(text)}, body)).then(function (r) {{ return AwExport.parse(r.text, r.source); }})");
+
+        Ok(fetched).ShouldBeFalse();
+        Ok(picked).ShouldBeFalse();
+        Problem(picked).ShouldBe(Problem(fetched));
+        Problem(fetched).ShouldBe(row == "v1"
+            ? "export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow."
+            : "source: is required.");
+    }
+
+    // F13: two-byte characters in the source count as bytes toward the cap.
+    [Theory]
+    [InlineData(Cap, true)]
+    [InlineData(Cap + 1, false)]
+    public void A_v2_export_with_two_byte_source_text_is_judged_by_its_bytes(int size, bool accepted)
+    {
+        var template = File.ReadAllText(Path.Combine(SourceTree.Root, "tests", "fixtures", "workflow-viewer", "minimal.json")).Replace("id: minimal\\n", "@");
+        var room = size - (Encoding.UTF8.GetByteCount(template) - 1);
+        var text = template.Replace("@", new string('\u00e9', room / 2) + new string('a', room % 2));
+        Encoding.UTF8.GetByteCount(text).ShouldBe(size);
+        var host = Host();
+        host.Run($"var body = {Q(text)};");
+
+        var picked = host.EvalAsync($"AwLoad.readFile(file('k.json', {size}, body)).then(function (r) {{ return r.ok ? AwExport.parse(r.text, r.source) : r; }})");
+        var fetched = host.EvalAsync($"AwLoad.fetchText({Q(Address)}, {Q(Base)}, fake(resp(200, 'OK', {{ 'Content-Length': '{size}' }}, body))).then(function (r) {{ return r.ok ? AwExport.parse(r.text, r.source) : r; }})");
+
+        Ok(picked).ShouldBe(accepted);
+        Ok(fetched).ShouldBe(accepted);
+        if (!accepted)
+        {
+            Problem(picked).ShouldBe(SizeProblem);
+            Problem(fetched).ShouldBe(SizeProblem);
+        }
     }
 
     // TC24

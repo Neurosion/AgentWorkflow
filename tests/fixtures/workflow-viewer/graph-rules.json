@@ -1,0 +1,347 @@
+{
+ "id": "rules",
+ "roles": [
+  "r1",
+  "r2"
+ ],
+ "topTypes": [
+  "parent"
+ ],
+ "types": [
+  {
+   "name": "parent",
+   "initial": "p1",
+   "states": [
+    {
+     "name": "p1",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "file",
+       "to": "p2",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [
+        "plan"
+       ],
+       "files": [
+        "child"
+       ],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      },
+      {
+       "trigger": "abort",
+       "to": "px",
+       "returns": false,
+       "roles": [
+        "r1",
+        "r2"
+       ],
+       "binds": [],
+       "files": [
+        "child"
+       ],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "p2",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "start",
+       "to": "p3",
+       "returns": false,
+       "roles": [
+        "r2"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": [
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "types": [
+            "child"
+           ],
+           "fire": "go"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "fan",
+       "to": "p3",
+       "returns": false,
+       "roles": [
+        "r2"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": [
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "children",
+           "fire": "go"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "abort",
+       "to": "px",
+       "returns": false,
+       "roles": [
+        "r1",
+        "r2"
+       ],
+       "binds": [],
+       "files": [
+        "child"
+       ],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      },
+      {
+       "trigger": "note",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "p3",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "finish-all",
+       "to": "p4",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [
+        "plan"
+       ],
+       "calls": {
+        "guards": [
+         {
+          "name": "children-all-in",
+          "inputs": {
+           "types": [
+            "child"
+           ],
+           "states": [
+            "c2"
+           ]
+          }
+         }
+        ],
+        "do": []
+       }
+      },
+      {
+       "trigger": "finish-any",
+       "to": "p4",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [
+        "plan"
+       ],
+       "calls": {
+        "guards": [
+         {
+          "name": "children-any-in",
+          "inputs": {
+           "types": [
+            "child"
+           ],
+           "states": [
+            "c2"
+           ]
+          }
+         }
+        ],
+        "do": []
+       }
+      },
+      {
+       "trigger": "finish-none",
+       "to": "p4",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [
+        "plan"
+       ],
+       "calls": {
+        "guards": [
+         {
+          "name": "children-none-in",
+          "inputs": {
+           "types": [
+            "child"
+           ],
+           "states": [
+            "c1"
+           ]
+          }
+         }
+        ],
+        "do": []
+       }
+      },
+      {
+       "trigger": "abort",
+       "to": "px",
+       "returns": false,
+       "roles": [
+        "r1",
+        "r2"
+       ],
+       "binds": [],
+       "files": [
+        "child"
+       ],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      },
+      {
+       "trigger": "finish",
+       "to": "p4",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "p4",
+     "terminal": true,
+     "moves": []
+    },
+    {
+     "name": "px",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "child",
+   "initial": "c1",
+   "states": [
+    {
+     "name": "c1",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "to": "c2",
+       "returns": false,
+       "roles": [
+        "r2"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [
+         {
+          "name": "parent-in",
+          "inputs": {
+           "states": [
+            "p2"
+           ]
+          }
+         }
+        ],
+        "do": []
+       }
+      },
+      {
+       "trigger": "up",
+       "to": "c2",
+       "returns": false,
+       "roles": [
+        "r1"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": [
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "parent",
+           "fire": "finish"
+          }
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "c2",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ]
+}

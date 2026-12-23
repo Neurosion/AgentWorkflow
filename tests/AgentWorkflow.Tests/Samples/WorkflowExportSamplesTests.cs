@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
+using AgentWorkflow.Application.Flows;
 using AgentWorkflow.Tests.Architecture;
 using AgentWorkflow.Tests.Flows;
 using Json.Schema;
@@ -112,6 +114,38 @@ public sealed class WorkflowExportSamplesTests
         withExtra.ShouldNotBe(text);
         Valid(withExtra).ShouldBeTrue();
         Valid(text.Replace("\"format\": \"agentworkflow.workflow-export\",", "")).ShouldBeFalse();
-        grown.GetProperty("formatVersion").GetInt32().ShouldBe(1);
+        grown.GetProperty("formatVersion").GetInt32().ShouldBe(2);
+    }
+
+    // F3
+    [Theory]
+    [MemberData(nameof(Workflows))]
+    public void Top_types_and_creators_agree_with_each_types_create_offer(string workflow)
+    {
+        var doc = WorkflowExportTests.Document(Path.Combine(Samples, workflow));
+
+        var offered = doc.Types.Where(t => t.Create is not null).ToList();
+        doc.TopTypes.ShouldBe(offered.Select(t => t.Name));
+        doc.Creators.Select(c => (c.Type, c.Roles)).ShouldBe(offered.Select(t => (t.Name, t.Create!.Roles)));
+    }
+
+    // F15
+    [Fact]
+    public void The_glossary_holds_the_33_terms_in_order_and_names_no_sample_type_state_or_role()
+    {
+        string[] expected =
+        [
+            "Type", "State", "Move", "Role", "Claim", "system", "Initial", "Terminal", "Creates", "Runs", "Checks", "Forward", "Send back", "Pause",
+            "Ending", "Stay", "From any open state", "When", "If", "Before", "Do", "After", "On", "Output", "Writes", "Lease", "Defined in", "Reads",
+            "Parent reads", "Comes from", "Created by", "Filed under", "Starts in",
+        ];
+        var terms = WorkflowGlossary.Terms;
+        terms.Select(t => t.Term).ShouldBe(expected);
+        terms.ShouldAllBe(t => !string.IsNullOrWhiteSpace(t.Text) && !t.Text.Contains('\n'));
+        var names = Files().Select(f => WorkflowExportTests.Document(Path.Combine(Samples, f)))
+            .SelectMany(d => d.Roles.Concat(d.Types.Select(t => t.Name)).Concat(d.Types.SelectMany(t => t.States.Select(s => s.Name))))
+            .Where(n => !expected.Contains(n, StringComparer.OrdinalIgnoreCase)).Distinct().ToList();
+        var hits = terms.SelectMany(t => names.Where(n => Regex.IsMatch(t.Text, $@"\b{Regex.Escape(n)}\b", RegexOptions.IgnoreCase)).Select(n => $"{t.Term} names {n}")).ToList();
+        hits.ShouldBeEmpty();
     }
 }

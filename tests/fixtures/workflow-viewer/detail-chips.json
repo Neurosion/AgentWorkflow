@@ -1,0 +1,225 @@
+{
+ "format": "agentworkflow.workflow-export",
+ "formatVersion": 2,
+ "workflow": {
+  "id": "Chips"
+ },
+ "roles": [
+  "x",
+  "y"
+ ],
+ "parts": [
+  {
+   "name": "brief",
+   "schema": {
+    "type": "string"
+   }
+  },
+  {
+   "name": "description",
+   "schema": {
+    "type": "string"
+   }
+  },
+  {
+   "name": "goal",
+   "schema": {
+    "type": "string"
+   }
+  },
+  {
+   "name": "notes",
+   "schema": {
+    "type": "string"
+   }
+  },
+  {
+   "name": "unused",
+   "schema": {
+    "type": "string"
+   }
+  }
+ ],
+ "types": [
+  {
+   "name": "card",
+   "initial": "a",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "a",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "claim",
+       "roles": [
+        "x"
+       ],
+       "claim": {
+        "reads": [
+         {
+          "role": "x",
+          "parts": [
+           "brief",
+           "description"
+          ],
+          "parentParts": [
+           "goal"
+          ]
+         },
+         {
+          "role": "y",
+          "parts": [
+           "brief"
+          ]
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "draft",
+       "roles": [
+        "x"
+       ],
+       "output": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "text": {
+           "type": "string"
+          },
+          "extra": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "text"
+         ]
+        },
+        "binds": [
+         {
+          "property": "text",
+          "part": "description",
+          "mode": "replace"
+         },
+         {
+          "property": "extra",
+          "part": "notes",
+          "mode": "replace"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "b",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "roles": [
+        "x"
+       ],
+       "output": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "a": {
+           "type": "string"
+          },
+          "b": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "b"
+         ]
+        },
+        "binds": [
+         {
+          "property": "a",
+          "part": "notes",
+          "mode": "replace"
+         },
+         {
+          "property": "b",
+          "part": "notes",
+          "mode": "replace"
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "read",
+       "roles": [
+        "x"
+       ],
+       "claim": {
+        "reads": [
+         {
+          "role": "x",
+          "parentParts": [
+           "notes"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "c",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "idle",
+       "roles": [
+        "x"
+       ]
+      }
+     ]
+    },
+    {
+     "name": "d",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "other",
+   "initial": "o",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "o",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "roles": [
+        "x"
+       ],
+       "claim": {
+        "reads": [
+         {
+          "role": "x",
+          "parts": [
+           "goal"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    }
+   ]
+  }
+ ],
+ "sourceFile": "c.workflow.yaml",
+ "source": "id: c\n",
+ "glossary": [],
+ "topTypes": [],
+ "creators": []
+}

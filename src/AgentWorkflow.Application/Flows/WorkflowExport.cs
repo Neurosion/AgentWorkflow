@@ -8,21 +8,23 @@ namespace AgentWorkflow.Application.Flows;
 public static class WorkflowExport
 {
     public const string Format = "agentworkflow.workflow-export";
-    public const int Version = 1;
+    public const int Version = 2;
 
     private const string System = "system";
     private const string EffectHandler = "effect";
     private const string FileChildren = "file-children";
 
-    // fallbackId names the workflow when the file has no `id:`.
-    public static WorkflowExportDocument Of(CombinedDefinition definition, string fallbackId)
+    // fallbackId names the workflow when the file has no `id:`. source is the definition file: its name (no path) and text, LF line ends.
+    public static WorkflowExportDocument Of(CombinedDefinition definition, string fallbackId, ExportSource source)
     {
         var parts = definition.Parts ?? PartSet.Empty;
         var reads = definition.Reads!;
         var creates = CreateOffer.Of(definition.Actions, definition.Initials);
         var types = reads.Stages.Keys.Select(t => TypeOf(definition, reads, parts, creates, t)).ToList();
+        var offered = types.Where(t => t.Create is not null).ToList();
         var result = new WorkflowExportDocument(
-            Format, Version, new ExportWorkflow(definition.Id ?? fallbackId), Roles(definition, reads), [.. parts.Parts.Values.Select(PartOf)], types);
+            Format, Version, new ExportWorkflow(definition.Id ?? fallbackId), Roles(definition, reads), [.. parts.Parts.Values.Select(PartOf)], types,
+            source.File, source.Text, WorkflowGlossary.Terms, [.. offered.Select(t => t.Name)], [.. offered.Select(t => new ExportCreators(t.Name, t.Create!.Roles))]);
         return result;
     }
 
@@ -110,7 +112,15 @@ public static class WorkflowExport
 }
 
 public sealed record WorkflowExportDocument(
-    string Format, int FormatVersion, ExportWorkflow Workflow, IReadOnlyList<string> Roles, IReadOnlyList<ExportPart> Parts, IReadOnlyList<ExportType> Types);
+    string Format, int FormatVersion, ExportWorkflow Workflow, IReadOnlyList<string> Roles, IReadOnlyList<ExportPart> Parts, IReadOnlyList<ExportType> Types,
+    string SourceFile, string Source, IReadOnlyList<ExportTerm> Glossary, IReadOnlyList<string> TopTypes, IReadOnlyList<ExportCreators> Creators);
+
+// The definition file as read: File is the name without any directory, Text has LF line ends and no byte order mark.
+public sealed record ExportSource(string File, string Text);
+
+public sealed record ExportTerm(string Term, string Text);
+
+public sealed record ExportCreators(string Type, IReadOnlyList<string> Roles);
 
 public sealed record ExportWorkflow(string Id);
 

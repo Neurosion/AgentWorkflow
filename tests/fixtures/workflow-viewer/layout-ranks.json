@@ -1,6 +1,6 @@
 {
   "format": "agentworkflow.workflow-export",
-  "formatVersion": 1,
+  "formatVersion": 2,
   "workflow": {
     "id": "Ranks"
   },
@@ -66,5 +66,10 @@
         }
       ]
     }
-  ]
+  ],
+  "sourceFile": "layout-ranks.workflow.yaml",
+  "source": "id: layout-ranks\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
 }

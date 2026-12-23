@@ -1,0 +1,64 @@
+{
+ "format": "agentworkflow.workflow-export",
+ "formatVersion": 2,
+ "workflow": {
+  "id": "Detail"
+ },
+ "roles": [
+  "x",
+  "y",
+  "<img src=x onerror=alert(1)>"
+ ],
+ "parts": [],
+ "types": [
+  {
+   "name": "<img src=x onerror=alert(1)>",
+   "initial": "s",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "s",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "roles": [
+        "x"
+       ],
+       "to": "t",
+       "output": {
+        "files": [
+         "<img src=x onerror=alert(1)>"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "t",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ],
+ "sourceFile": "h.yaml",
+ "source": "<img src=x onerror=alert(1)>\n</script>\n{{x}}\n",
+ "glossary": [
+  {
+   "term": "When",
+   "text": "The submitted value that picks this move."
+  }
+ ],
+ "topTypes": [
+  "<img src=x onerror=alert(1)>"
+ ],
+ "creators": [
+  {
+   "type": "<img src=x onerror=alert(1)>",
+   "roles": [
+    "<img src=x onerror=alert(1)>"
+   ]
+  }
+ ]
+}

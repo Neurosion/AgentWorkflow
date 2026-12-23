@@ -8,7 +8,7 @@ using Shouldly;
 
 namespace AgentWorkflow.Tests.Viewer;
 
-// viewer/export-model.js run in Jint: parse, validate, state detail and layout of a workflow export.
+// viewer/export-model.js run in Jint: parse, validate, state detail and choose of a workflow export.
 public sealed class ExportModelTests
 {
     private const string FormatMessage = "not a workflow export: format must be agentworkflow.workflow-export.";
@@ -63,93 +63,6 @@ public sealed class ExportModelTests
             .ShouldBe(Names(JsonDocument.Parse(text).RootElement.GetProperty("types")));
     }
 
-    // TC2
-    [Theory]
-    [MemberData(nameof(SampleNames))]
-    public void Layout_has_one_box_per_state_inside_the_canvas(string sample)
-    {
-        var host = Loaded(SampleExport(sample));
-        var count = host.Eval("w.types.length").GetInt32();
-
-        for (var t = 0; t < count; t++)
-        {
-            var type = host.Eval($"w.types[{t}]");
-            var layout = host.Eval($"AwExport.layout(w.types[{t}])");
-            var states = type.GetProperty("states").EnumerateArray().ToList();
-            var nodes = layout.GetProperty("nodes").EnumerateArray().ToList();
-            var width = layout.GetProperty("width").GetDouble();
-            var height = layout.GetProperty("height").GetDouble();
-
-            nodes.Select(n => n.GetProperty("name").GetString()).ShouldBe(states.Select(s => s.GetProperty("name").GetString()));
-            foreach (var n in nodes)
-            {
-                n.GetProperty("w").GetDouble().ShouldBeGreaterThan(0);
-                n.GetProperty("h").GetDouble().ShouldBeGreaterThan(0);
-                n.GetProperty("x").GetDouble().ShouldBeGreaterThanOrEqualTo(0);
-                n.GetProperty("y").GetDouble().ShouldBeGreaterThanOrEqualTo(0);
-                (n.GetProperty("x").GetDouble() + n.GetProperty("w").GetDouble()).ShouldBeLessThanOrEqualTo(width);
-                (n.GetProperty("y").GetDouble() + n.GetProperty("h").GetDouble()).ShouldBeLessThanOrEqualTo(height);
-            }
-
-            nodes.Where(n => n.GetProperty("initial").GetBoolean()).Select(n => n.GetProperty("name").GetString())
-                .ShouldBe([type.GetProperty("initial").GetString()]);
-            nodes.Select(n => n.GetProperty("terminal").GetBoolean()).ShouldBe(states.Select(s => s.GetProperty("terminal").GetBoolean()));
-        }
-    }
-
-    // TC3
-    [Fact]
-    public void Rank_is_the_shortest_move_distance_and_unreachable_states_come_last()
-    {
-        var host = Loaded(Fixture("layout-ranks.json"));
-
-        var layout = host.Eval("AwExport.layout(w.types[0])");
-
-        var nodes = layout.GetProperty("nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!);
-        nodes.ToDictionary(n => n.Key, n => n.Value.GetProperty("rank").GetInt32())
-            .ShouldBe(new Dictionary<string, int> { ["a"] = 0, ["b"] = 1, ["c"] = 2, ["d"] = 3 }, ignoreOrder: true);
-        layout.GetProperty("edges").EnumerateArray().Select(e => $"{e.GetProperty("from").GetString()}>{e.GetProperty("to").GetString()}:{e.GetProperty("side").GetString()}")
-            .ShouldBe(["a>b:forward", "b>c:forward", "c>a:back"], ignoreOrder: true);
-        new[] { "a", "b", "c", "d" }.Select(n => nodes[n].GetProperty("y").GetDouble()).ShouldBe(new[] { "a", "b", "c", "d" }.Select(n => nodes[n].GetProperty("y").GetDouble()).Order());
-        new[] { "a", "b", "c", "d" }.Select(n => nodes[n].GetProperty("y").GetDouble()).Distinct().Count().ShouldBe(4);
-    }
-
-    // TC4
-    [Fact]
-    public void Moves_with_the_same_source_and_target_share_one_arrow()
-    {
-        var host = Loaded(Fixture("shared-arrow.json"));
-
-        var edges = host.Eval("AwExport.layout(w.types[0]).edges");
-
-        edges.GetArrayLength().ShouldBe(1);
-        edges[0].GetProperty("triggers").EnumerateArray().Select(t => t.GetString()).ShouldBe(["x", "y"]);
-    }
-
-    // TC5
-    [Theory]
-    [MemberData(nameof(SampleNames))]
-    public void Layout_is_the_same_on_every_run_and_on_a_copy(string sample)
-    {
-        var host = Loaded(SampleExport(sample));
-
-        host.Eval("w.types.every(t => { const a = JSON.stringify(AwExport.layout(t)); return a === JSON.stringify(AwExport.layout(t)) && a === JSON.stringify(AwExport.layout(JSON.parse(JSON.stringify(t)))); })")
-            .GetBoolean().ShouldBeTrue();
-    }
-
-    // TC5 (ties)
-    [Fact]
-    public void Equal_rank_states_keep_declared_order_top_to_bottom()
-    {
-        var host = Loaded(Fixture("layout-ties.json"));
-
-        var nodes = host.Eval("AwExport.layout(w.types[0]).nodes").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!);
-
-        nodes["q"].GetProperty("rank").GetInt32().ShouldBe(nodes["p"].GetProperty("rank").GetInt32());
-        nodes["q"].GetProperty("y").GetDouble().ShouldBeLessThan(nodes["p"].GetProperty("y").GetDouble());
-        host.Eval("JSON.stringify(AwExport.layout(w.types[0])) === JSON.stringify(AwExport.layout(JSON.parse(JSON.stringify(w.types[0]))))").GetBoolean().ShouldBeTrue();
-    }
-
     // TC6
     [Fact]
     public void Kanban_doing_lists_finish_and_return_with_targets_and_roles()
@@ -183,7 +96,7 @@ public sealed class ExportModelTests
         detail.GetProperty("description").GetString().ShouldBe("Someone is working on it.");
         var move = detail.GetProperty("moves")[0];
         move.GetProperty("description").GetString().ShouldBe("The work is finished.");
-        move.GetProperty("fields").GetRawText().ShouldBe("""[{"name":"note","title":"Note field","description":"What happened."}]""");
+        move.GetProperty("fields").GetRawText().ShouldBe("""[{"name":"note","title":"Note field","description":"What happened.","required":false}]""");
         move.GetProperty("writes").GetRawText().ShouldBe("""[{"part":"note","title":"Note","description":"Free text for review."}]""");
         host.Eval("w.types[0].description").GetString().ShouldBe("A unit of work.");
     }
@@ -198,7 +111,7 @@ public sealed class ExportModelTests
 
         fields.GetRawText().ShouldBe(
             """
-            [{"name":"nested","title":"Nested title","description":"Nested description."},{"name":"topwins","title":"Top title","description":"Nested wins here."},{"name":"firstwins","title":"First title","description":"Second description."}]
+            [{"name":"nested","title":"Nested title","description":"Nested description.","required":false},{"name":"topwins","title":"Top title","description":"Nested wins here.","required":false},{"name":"firstwins","title":"First title","description":"Second description.","required":false}]
             """.Trim());
     }
 
@@ -215,7 +128,7 @@ public sealed class ExportModelTests
         detail.TryGetProperty("description", out _).ShouldBeFalse();
         var move = detail.GetProperty("moves")[0];
         move.TryGetProperty("description", out _).ShouldBeFalse();
-        move.GetProperty("fields").GetRawText().ShouldBe("""[{"name":"note"}]""");
+        move.GetProperty("fields").GetRawText().ShouldBe("""[{"name":"note","required":false}]""");
         move.GetProperty("writes").GetRawText().ShouldBe("""[{"part":"note"}]""");
         host.Eval("'description' in w.types[0]").GetBoolean().ShouldBeFalse();
     }
@@ -259,6 +172,12 @@ public sealed class ExportModelTests
     {
         var plain = Node("explained.json");
         var noisy = Node("explained.json");
+        plain["glossary"] = new JsonArray(new JsonObject { ["term"] = "T", ["text"] = "x" });
+        plain["creators"] = new JsonArray(new JsonObject { ["type"] = plain["types"]![0]!["name"]!.GetValue<string>(), ["roles"] = new JsonArray("r") });
+        noisy["glossary"] = JsonNode.Parse(plain["glossary"]!.ToJsonString());
+        noisy["creators"] = JsonNode.Parse(plain["creators"]!.ToJsonString());
+        noisy["glossary"]![0]!["extra"] = 1;
+        noisy["creators"]![0]!["extra"] = 1;
         noisy["extra"] = 1;
         noisy["parts"]![0]!["extra"] = "p";
         noisy["types"]![0]!["extra"] = new JsonObject { ["a"] = 1 };
@@ -304,7 +223,10 @@ public sealed class ExportModelTests
     [Theory]
     [InlineData("format-missing", FormatMessage)]
     [InlineData("format-other", FormatMessage)]
-    [InlineData("version-2", "export format version 2 is not supported (this viewer reads 1).")]
+    [InlineData("version-1", "export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.")]
+    [InlineData("version-0", "export format version 0 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.")]
+    [InlineData("version-minus", "export format version -1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.")]
+    [InlineData("version-3", "export format version 3 is not supported (this viewer reads 2).")]
     [InlineData("version-missing", null)]
     [InlineData("version-string", null)]
     public void Wrong_format_or_version_is_refused_alone(string row, string? expected)
@@ -314,9 +236,12 @@ public sealed class ExportModelTests
         {
             case "format-missing": doc.AsObject().Remove("format"); break;
             case "format-other": doc["format"] = "other"; break;
-            case "version-2": doc["formatVersion"] = 2; break;
+            case "version-1": doc["formatVersion"] = 1; break;
+            case "version-0": doc["formatVersion"] = 0; break;
+            case "version-minus": doc["formatVersion"] = -1; break;
+            case "version-3": doc["formatVersion"] = 3; break;
             case "version-missing": doc.AsObject().Remove("formatVersion"); break;
-            default: doc["formatVersion"] = "1"; break;
+            default: doc["formatVersion"] = "2"; break;
         }
         // A second fault must not appear: format and version stop the check.
         doc.AsObject().Remove("types");
@@ -463,6 +388,9 @@ public sealed class ExportModelTests
         host.Eval("w.parts[0]").GetRawText().ShouldBe($$"""{"name":"{{Hostile}}","title":"{{Hostile}}","description":"{{Hostile}}"}""");
         host.Eval("w.types[0].name").GetString().ShouldBe("constructor");
         host.Eval("w.types[0].description").GetString().ShouldBe(Hostile);
+        host.Eval("w.sourceFile").GetString().ShouldBe(Hostile + ".yaml");
+        host.Eval("w.source").GetString().ShouldBe($"id: <script>alert(1)</script>\n{{{{x}}}}\n</script>");
+        host.Eval("w.glossary[0]").GetRawText().ShouldBe($$"""{"term":"__proto__","text":"{{Hostile}}"}""");
 
         var detail = host.Eval("AwExport.stateDetail(w, 'constructor', w.types[0].initial)");
         detail.GetProperty("name").GetString().ShouldBe(Hostile);
@@ -471,9 +399,9 @@ public sealed class ExportModelTests
         move.GetProperty("trigger").GetString().ShouldBe(Hostile);
         move.GetProperty("description").GetString().ShouldBe(Hostile);
         move.GetProperty("roles")[0].GetString().ShouldBe(Hostile);
-        move.GetProperty("fields").GetRawText().ShouldBe($$"""[{"name":"{{Hostile}}","title":"{{Hostile}}","description":"{{Hostile}}"}]""");
+        move.GetProperty("fields").GetRawText().ShouldBe($$"""[{"name":"{{Hostile}}","title":"{{Hostile}}","description":"{{Hostile}}","required":false}]""");
         move.GetProperty("writes").GetRawText().ShouldBe($$"""[{"part":"{{Hostile}}","title":"{{Hostile}}","description":"{{Hostile}}"}]""");
-        host.Eval("AwExport.layout(w.types[0]).nodes.map(n => n.name)").EnumerateArray().Select(n => n.GetString()).ShouldBe([Hostile, "__proto__"]);
+        host.Eval("w.types[0].states.map(s => s.name)").EnumerateArray().Select(n => n.GetString()).ShouldBe([Hostile, "__proto__"]);
         host.Eval("AwExport.stateDetail(w, 'constructor', '__proto__') !== null").GetBoolean().ShouldBeTrue();
         host.Eval("Object.getOwnPropertyNames(Object.prototype).join()").GetString().ShouldBe(before);
     }
@@ -501,10 +429,9 @@ public sealed class ExportModelTests
 
     // TC58
     [Fact]
-    public void Export_over_the_state_cap_is_refused_before_any_layout()
+    public void Export_over_the_state_cap_is_refused_with_no_workflow()
     {
         var host = new JsHost();
-        host.Run("globalThis.calls = 0; const real = AwExport.layout; AwExport.layout = function () { calls++; return real.apply(this, arguments); };");
 
         var result = host.Parse(ExportWithStates(600, 401), "kanban.json");
 
@@ -512,19 +439,18 @@ public sealed class ExportModelTests
         result.GetProperty("error").GetProperty("source").GetString().ShouldBe("kanban.json");
         result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(CapMessage(1001));
         result.TryGetProperty("workflow", out _).ShouldBeFalse();
-        host.Eval("calls").GetInt32().ShouldBe(0);
     }
 
     // TC59
     [Fact]
-    public void Export_at_the_state_cap_is_accepted_and_laid_out_in_full()
+    public void Export_at_the_state_cap_is_accepted_with_every_state()
     {
         var host = Loaded(ExportWithStates(600, 400));
 
         host.Eval("r.ok").GetBoolean().ShouldBeTrue();
-        host.Eval("AwExport.layout(w.types[0]).nodes.length").GetInt32().ShouldBe(600);
-        host.Eval("AwExport.layout(w.types[1]).nodes.length").GetInt32().ShouldBe(400);
-        host.Eval("w.types.reduce((n, t) => n + AwExport.layout(t).nodes.length, 0)").GetInt32().ShouldBe(1000);
+        host.Eval("w.types[0].states.length").GetInt32().ShouldBe(600);
+        host.Eval("w.types[1].states.length").GetInt32().ShouldBe(400);
+        host.Eval("w.types.reduce((n, t) => n + t.states.length, 0)").GetInt32().ShouldBe(1000);
     }
 
     // TC60
@@ -572,14 +498,14 @@ public sealed class ExportModelTests
         switch (row)
         {
             case "missing": doc.AsObject().Remove("formatVersion"); break;
-            case "string": doc["formatVersion"] = "1"; break;
+            case "string": doc["formatVersion"] = "2"; break;
             case "null": doc["formatVersion"] = null; break;
             default: doc["formatVersion"] = true; break;
         }
 
         var result = new JsHost().Parse(doc.ToJsonString());
 
-        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe("not a workflow export: formatVersion must be the number 1.");
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe("not a workflow export: formatVersion must be the number 2.");
     }
 
     private static JsHost ChooseHost()
@@ -622,6 +548,131 @@ public sealed class ExportModelTests
         chosen.GetProperty("notice").GetString().ShouldBe(notice);
     }
 
+    // F6
+    [Fact]
+    public void Normalize_exposes_the_five_v2_keys_as_own_copies()
+    {
+        var doc = Node("minimal.json");
+        doc["glossary"] = new JsonArray(new JsonObject { ["term"] = "When", ["text"] = "Picks the move." });
+        doc["topTypes"] = new JsonArray("card");
+        doc["creators"] = new JsonArray(new JsonObject { ["type"] = "card", ["roles"] = new JsonArray("x") });
+
+        var host = Loaded(doc.ToJsonString());
+
+        host.Eval("w.sourceFile").GetString().ShouldBe("minimal.workflow.yaml");
+        host.Eval("w.source").GetString().ShouldBe("id: minimal\n");
+        host.Eval("w.glossary").GetRawText().ShouldBe("""[{"term":"When","text":"Picks the move."}]""");
+        host.Eval("w.topTypes").GetRawText().ShouldBe("""["card"]""");
+        host.Eval("w.creators").GetRawText().ShouldBe("""[{"type":"card","roles":["x"]}]""");
+    }
+
+    // F7
+    [Fact]
+    public void A_version_1_export_is_refused_with_the_export_again_message()
+    {
+        var doc = Node("minimal.json");
+        doc["formatVersion"] = 1;
+
+        var result = new JsHost().Parse(doc.ToJsonString(), "kanban.json");
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.TryGetProperty("workflow", out _).ShouldBeFalse();
+        result.GetProperty("error").GetProperty("source").GetString().ShouldBe("kanban.json");
+        result.GetProperty("error").GetProperty("problem").GetString()
+            .ShouldBe("export format version 1 is not supported (this viewer reads 2). Export the workflow again with aw export-workflow.");
+    }
+
+    // F8: 2.0 is the number 2 in JSON text.
+    [Fact]
+    public void Version_2_written_as_2_point_0_loads()
+    {
+        var text = Fixture("minimal.json").Replace("\"formatVersion\": 2", "\"formatVersion\": 2.0");
+
+        text.ShouldContain("2.0");
+        new JsHost().Parse(text).GetProperty("ok").GetBoolean().ShouldBeTrue();
+    }
+
+    // F9
+    [Theory]
+    [InlineData("sourceFile")]
+    [InlineData("source")]
+    [InlineData("glossary")]
+    [InlineData("topTypes")]
+    [InlineData("creators")]
+    public void A_missing_v2_key_is_one_problem_naming_it(string key)
+    {
+        var doc = Node("minimal.json");
+        doc.AsObject().Remove(key);
+
+        var result = new JsHost().Parse(doc.ToJsonString(), "kanban.json");
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.TryGetProperty("workflow", out _).ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(key + ": is required.");
+        ValidateProblems(doc).ShouldBe([key + ": is required."]);
+        Valid(doc).ShouldBeFalse();
+    }
+
+    // F10
+    [Theory]
+    [InlineData("source", "5", "source: expected text.")]
+    [InlineData("sourceFile", "\"\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("sourceFile", "\"a/b.yaml\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("sourceFile", "\"a\\\\b.yaml\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("sourceFile", "\"..\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("sourceFile", "\"../x.yaml\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("sourceFile", "\".\"", "sourceFile: expected a file name without a path.")]
+    [InlineData("glossary", "{}", "glossary: expected a list.")]
+    [InlineData("glossary", "[{\"term\": \"A\"}]", "glossary[0].text: is required.")]
+    [InlineData("glossary", "[{\"term\": \"\", \"text\": \"t\"}]", "glossary[0].term: expected a non-empty string.")]
+    [InlineData("topTypes", "[\"nope\"]", "topTypes[0]: type nope is not declared.")]
+    [InlineData("creators", "[{\"type\": \"nope\", \"roles\": []}]", "creators[0].type: type nope is not declared.")]
+    [InlineData("creators", "[{\"type\": \"card\", \"roles\": [5]}]", "creators[0].roles: expected a list of names.")]
+    public void A_wrong_v2_shape_gives_one_problem_at_the_key(string key, string wrong, string expected)
+    {
+        var doc = Node("minimal.json");
+        doc[key] = JsonNode.Parse(wrong);
+
+        var result = new JsHost().Parse(doc.ToJsonString());
+
+        result.GetProperty("ok").GetBoolean().ShouldBeFalse();
+        result.GetProperty("error").GetProperty("problem").GetString().ShouldBe(expected);
+    }
+
+    // F19
+    [Fact]
+    public void An_export_with_no_top_types_loads()
+    {
+        var doc = Node("minimal.json");
+
+        doc["topTypes"]!.AsArray().Count.ShouldBe(0);
+        doc["creators"]!.AsArray().Count.ShouldBe(0);
+        new JsHost().Parse(doc.ToJsonString()).GetProperty("ok").GetBoolean().ShouldBeTrue();
+    }
+
+    // F17: every export the repo ships or documents is version 2 and loads.
+    [Fact]
+    public void Every_shipped_export_file_and_doc_example_is_version_2_and_loads()
+    {
+        var skip = new[] { "/bin/", "/obj/", "/agents/", "/.git/", "/node_modules/", "/.scratch" };
+        var json = Directory.EnumerateFiles(SourceTree.Root, "*.json", SearchOption.AllDirectories)
+            .Select(f => "/" + Path.GetRelativePath(SourceTree.Root, f).Replace('\\', '/')).Where(f => !skip.Any(f.Contains)).Where(f => !f.EndsWith("/three-problems.json"))
+            .Select(f => (Name: f, Text: File.ReadAllText(SourceTree.Root + f))).Where(f => f.Text.Contains("\"format\": \"agentworkflow.workflow-export\"")).ToList();
+        var blocks = Directory.EnumerateFiles(Path.Combine(SourceTree.Root, "docs"), "*.md")
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"```json\r?\n(?<body>.*?)```", RegexOptions.Singleline)
+                .Select(m => (Name: f.Replace('\\', '/'), Text: m.Groups["body"].Value)))
+            .Where(b => b.Text.Contains("\"format\": \"agentworkflow.workflow-export\"")).ToList();
+
+        json.Count.ShouldBeGreaterThan(5);
+        blocks.ShouldNotBeEmpty();
+        foreach (var (name, text) in json.Concat(blocks))
+        {
+            var result = new JsHost().Parse(text, name);
+            result.GetProperty("ok").GetBoolean().ShouldBeTrue(name);
+            JsonDocument.Parse(text).RootElement.GetProperty("formatVersion").GetInt32().ShouldBe(2, name);
+        }
+    }
+
     // TC64
     [Fact]
     public void Share_link_choice_goes_through_AwExport_choose()
@@ -633,6 +684,89 @@ public sealed class ExportModelTests
         source.ShouldContain("chosen.notice");
         source.ShouldNotContain("chosen.notes");
         new JsHost().Eval("Object.keys(AwExport)").EnumerateArray().Select(k => k.GetString()).Order(StringComparer.Ordinal)
-            .ShouldBe(["choose", "layout", "parse", "stateDetail", "validate"]);
+            .ShouldBe(["choose", "parse", "stateDetail", "validate"]);
+    }
+
+    // Raw `guards`/`do` of one move as the export holds them: [{name, inputs?}].
+    private static JsonNode RawCalls(JsonNode? calls) =>
+        new JsonArray([.. (calls?.AsArray() ?? []).Select(c => (JsonNode)new JsonObject(c!.AsObject().Where(p => p.Key is "name" or "inputs").Select(p => KeyValuePair.Create(p.Key, p.Value?.DeepClone()))))]);
+
+    // Same JSON value, ignoring text escapes and spacing.
+    private static bool Same(JsonElement actual, JsonNode expected) => JsonNode.DeepEquals(JsonNode.Parse(actual.GetRawText()), expected);
+
+    private static IEnumerable<(string Path, JsonNode Move)> RawMoves(JsonNode doc) =>
+        doc["types"]!.AsArray().SelectMany((t, ti) => t!["states"]!.AsArray().SelectMany((st, si) =>
+            st!["moves"]!.AsArray().Select((m, mi) => ($"types/{ti}/states/{si}/moves/{mi}", m!))));
+
+    // extra: guard and do inputs and claim reads reach every normalized move as plain data
+    [Fact]
+    public void Calls_inputs_and_claim_reads_of_every_dogfood_move_reach_the_normalized_move()
+    {
+        var text = SampleExport("agentworkflow.dogfood.workflow.yaml");
+        var doc = JsonNode.Parse(text)!;
+        var host = Loaded(text);
+
+        foreach (var (path, raw) in RawMoves(doc))
+        {
+            var parts = path.Split('/');
+            var normalized = $"w.types[{parts[1]}].states[{parts[3]}].moves[{parts[5]}]";
+            Same(host.Eval($"{normalized}.calls.guards"), RawCalls(raw["guards"])).ShouldBeTrue(path);
+            Same(host.Eval($"{normalized}.calls.do"), RawCalls(raw["do"])).ShouldBeTrue(path);
+            JsonNode reads = new JsonArray([.. (raw["claim"]?["reads"]?.AsArray() ?? []).Select(r => (JsonNode)new JsonObject
+            {
+                ["role"] = r!["role"]!.DeepClone(),
+                ["parts"] = r["parts"]?.DeepClone() ?? new JsonArray(),
+                ["parentParts"] = r["parentParts"]?.DeepClone() ?? new JsonArray(),
+            })]);
+            Same(host.Eval($"{normalized}.reads"), reads).ShouldBeTrue(path);
+        }
+
+        host.Eval("w.types.flatMap(t => t.states).flatMap(s => s.moves).filter(m => m.calls.do.some(c => c.name === 'emit-effect' && c.inputs && typeof c.inputs === 'object')).length").GetInt32().ShouldBeGreaterThan(0);
+        host.Eval("w.types.flatMap(t => t.states).flatMap(s => s.moves).filter(m => m.calls.guards.some(c => c.name === 'children-all-in' && c.inputs && typeof c.inputs === 'object')).length").GetInt32().ShouldBeGreaterThan(0);
+        host.Eval("w.types.flatMap(t => t.states).flatMap(s => s.moves).filter(m => m.reads.some(r => r.parts.length > 0)).length").GetInt32().ShouldBeGreaterThan(0);
+    }
+
+    // extra: required flags and bind pairs
+    [Fact]
+    public void Fields_say_whether_they_are_required_and_bindings_pair_each_property_with_its_part()
+    {
+        var host = Loaded(Fixture("detail-chips.json"));
+
+        host.Eval("w.types[0].states[0].moves[1].fields.map(f => [f.name, f.required])").GetRawText().ShouldBe("""[["text",true],["extra",false]]""");
+        host.Eval("w.types[0].states[0].moves[1].bindings").GetRawText().ShouldBe("""[{"property":"text","part":"description"},{"property":"extra","part":"notes"}]""");
+        host.Eval("w.types[0].states[0].moves[1].binds").GetRawText().ShouldBe("""["description","notes"]""");
+        host.Eval("w.types[0].states[0].moves[0].bindings.length").GetInt32().ShouldBe(0);
+        host.Eval("AwExport.stateDetail(w, 'card', 'a').moves[1].bindings.length").GetInt32().ShouldBe(2);
+        host.Eval("AwExport.stateDetail(w, 'card', 'a').moves[0].reads.length").GetInt32().ShouldBe(2);
+        host.Eval("AwExport.stateDetail(w, 'card', 'a').moves[0].calls").GetRawText().ShouldBe("""{"guards":[],"do":[]}""");
+
+        var doc = Node("minimal.json");
+        doc["types"]![0]!["states"]![0]!["moves"]![0]!["output"] = new JsonObject { ["fields"] = new JsonArray("note") };
+        Loaded(doc.ToJsonString()).Eval("w.types[0].states[0].moves[0].fields").GetRawText().ShouldBe("""[{"name":"note","required":false}]""");
+    }
+
+    // extra: inputs stay text and a bad shape is refused in the existing style
+    [Fact]
+    public void Hostile_inputs_stay_text_and_a_bad_inputs_or_reads_shape_is_refused()
+    {
+        var doc = Node("minimal.json");
+        var move = doc["types"]![0]!["states"]![1]!["moves"]![0]!;
+        move["do"] = new JsonArray(
+            new JsonObject { ["name"] = "a" },
+            new JsonObject { ["name"] = "b", ["inputs"] = new JsonObject { ["k"] = Hostile, ["list"] = new JsonArray("</script>", "{{x}}") } },
+            new JsonObject { ["name"] = "c", ["inputs"] = "x" });
+        var host = new JsHost();
+
+        host.Parse(doc.ToJsonString()).GetProperty("error").GetProperty("problem").GetString()
+            .ShouldBe("types[0].states[1].moves[0].do[2].inputs: expected an object.");
+
+        ((JsonObject)move["do"]![2]!).Remove("inputs");
+        var loaded = Loaded(doc.ToJsonString());
+        loaded.Eval("w.types[0].states[1].moves[0].calls.do[1].inputs").GetRawText().ShouldBe($$$"""{"k":"{{{Hostile}}}","list":["</script>","{{x}}"]}""");
+        loaded.Eval("'inputs' in w.types[0].states[1].moves[0].calls.do[0]").GetBoolean().ShouldBeFalse();
+
+        move["claim"] = new JsonObject { ["reads"] = new JsonArray(new JsonObject { ["role"] = 5, ["parts"] = "x" }, "y") };
+        host.Parse(doc.ToJsonString()).GetProperty("error").GetProperty("problem").GetString()
+            .ShouldBe("types[0].states[1].moves[0].claim.reads[0].role: expected a non-empty string. (2 more problems)");
     }
 }

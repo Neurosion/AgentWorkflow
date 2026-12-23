@@ -118,6 +118,26 @@ public sealed class ExportWorkflowCommandTests : IDisposable
         doc.GetProperty("parts").EnumerateArray().First().GetProperty("title").GetString().ShouldBe("Title <script>&'");
     }
 
+    // F2
+    [Theory]
+    [InlineData("nested/x.workflow.yaml")]
+    [InlineData("nested/deep/../x.workflow.yaml")]
+    public async Task The_export_source_is_the_file_name_and_text_with_no_bom_and_lf_line_ends(string relative)
+    {
+        Directory.CreateDirectory(In("nested", "deep"));
+        var original = File.ReadAllText(Minimal("m.yaml")).ReplaceLineEndings("\n");
+        File.Delete(In("m.yaml"));
+        var file = In(relative.Replace('/', Path.DirectorySeparatorChar));
+        File.WriteAllBytes(file, [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(original.Replace("\n", "\r\n"))]);
+
+        var (exit, _, stderr) = await Run("--file", file, "--out", In("y.json"));
+
+        exit.ShouldBe(0, stderr);
+        var doc = JsonDocument.Parse(File.ReadAllText(In("y.json"))).RootElement;
+        doc.GetProperty("sourceFile").GetString().ShouldBe("x.workflow.yaml");
+        doc.GetProperty("source").GetString().ShouldBe(original);
+    }
+
     // TC-D3
     [Fact]
     public async Task A_relative_out_resolves_against_the_working_directory()

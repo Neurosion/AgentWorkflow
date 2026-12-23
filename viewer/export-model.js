@@ -1,24 +1,20 @@
-// Reads a workflow export (docs/workflow-export.md, format version 1): parse, validate, state detail, layout.
+// Reads a workflow export (docs/workflow-export.md, format version 2): parse, validate, state detail, choose.
 // No DOM, no network. Classic script: file:// blocks ES modules, so it publishes one global.
 (function () {
   'use strict';
 
   const FORMAT = 'agentworkflow.workflow-export';
-  const VERSION = 1;
+  const VERSION = 2;
   const MAX_STATES = 1000;
   const FORMAT_PROBLEM = 'not a workflow export: format must be ' + FORMAT + '.';
-
-  const BOX_W = 160;
-  const BOX_H = 40;
-  const ROW_GAP = 40;
-  const GUTTER = 90;
-  const MARGIN = 20;
 
   const has = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
   const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
   const isName = (v) => typeof v === 'string' && v.length > 0;
   const isNames = (v) => Array.isArray(v) && v.every(isName);
   const isText = (v) => typeof v === 'string' && /\S/.test(v);
+  // A file name: no directory part and not a dot segment, so a download named from it cannot leave the downloads folder.
+  const isFileName = (v) => isName(v) && !/[\\/]/.test(v) && v !== '.' && v !== '..';
 
   const field = (base, key) => (base === '' ? key : base + '.' + key);
   const at = (base, i) => base + '[' + i + ']';
@@ -30,6 +26,8 @@
     yes: [(v) => v === true, 'expected true.'],
     list: [Array.isArray, 'expected a list.'],
     names: [isNames, 'expected a list of names.'],
+    file: [isFileName, 'expected a file name without a path.'],
+    string: [(v) => typeof v === 'string', 'expected text.'],
     object: [isObject, 'expected an object.'],
   };
 
@@ -54,7 +52,26 @@
     calls.forEach((call, i) => {
       const path = at(field(base, key), i);
       if (!isObject(call)) out.push(path + ': expected an object.');
-      else check(out, call, 'name', path, 'name', true);
+      else {
+        check(out, call, 'name', path, 'name', true);
+        check(out, call, 'inputs', path, 'object', false);
+      }
+    });
+  }
+
+  function checkClaim(out, claim, base) {
+    check(out, claim, 'lease', base, 'name', false);
+    const reads = check(out, claim, 'reads', base, 'list', false);
+    if (!reads) return;
+    reads.forEach((entry, i) => {
+      const path = at(field(base, 'reads'), i);
+      if (!isObject(entry)) {
+        out.push(path + ': expected an object.');
+        return;
+      }
+      check(out, entry, 'role', path, 'name', true);
+      check(out, entry, 'parts', path, 'names', false);
+      check(out, entry, 'parentParts', path, 'names', false);
     });
   }
 
@@ -88,7 +105,7 @@
     check(out, move, 'returns', base, 'yes', false);
     check(out, move, 'roles', base, 'names', true);
     const claim = check(out, move, 'claim', base, 'object', false);
-    if (claim) check(out, claim, 'lease', field(base, 'claim'), 'name', false);
+    if (claim) checkClaim(out, claim, field(base, 'claim'));
     for (const key of ['guards', 'before', 'do', 'after']) checkCalls(out, move, key, base);
     checkOutput(out, move, base);
     check(out, move, 'description', base, 'text', false);
@@ -135,14 +152,54 @@
     check(out, part, 'description', base, 'name', false);
   }
 
+  function checkGlossary(out, doc) {
+    const glossary = check(out, doc, 'glossary', '', 'list', true);
+    if (!glossary) return;
+    glossary.forEach((entry, i) => {
+      const path = at('glossary', i);
+      if (!isObject(entry)) {
+        out.push(path + ': expected an object.');
+        return;
+      }
+      check(out, entry, 'term', path, 'name', true);
+      check(out, entry, 'text', path, 'name', true);
+    });
+  }
+
+  function checkCreators(out, doc, typeNames) {
+    const creators = check(out, doc, 'creators', '', 'list', true);
+    if (!creators) return;
+    creators.forEach((entry, i) => {
+      const path = at('creators', i);
+      if (!isObject(entry)) {
+        out.push(path + ': expected an object.');
+        return;
+      }
+      const type = check(out, entry, 'type', path, 'name', true);
+      if (type !== undefined && !typeNames.has(type)) out.push(field(path, 'type') + ': type ' + type + ' is not declared.');
+      check(out, entry, 'roles', path, 'names', true);
+    });
+  }
+
+  function checkTopTypes(out, doc, typeNames) {
+    const tops = check(out, doc, 'topTypes', '', 'names', true);
+    if (!tops) return;
+    tops.forEach((name, i) => {
+      if (!typeNames.has(name)) out.push(at('topTypes', i) + ': type ' + name + ' is not declared.');
+    });
+  }
+
+  // formatVersion 0 or negative reads as an old export too: the message tells the reader to export again.
+  function versionProblem(version) {
+    if (typeof version !== 'number') return 'not a workflow export: formatVersion must be the number ' + VERSION + '.';
+    const base = 'export format version ' + version + ' is not supported (this viewer reads ' + VERSION + ').';
+    return version < VERSION ? base + ' Export the workflow again with aw export-workflow.' : base;
+  }
+
   // -> string[] of problems in document order; [] when valid. format/formatVersion failures return alone.
   function validate(doc) {
     if (!isObject(doc) || doc.format !== FORMAT) return [FORMAT_PROBLEM];
-    if (doc.formatVersion !== VERSION) {
-      return typeof doc.formatVersion === 'number'
-        ? ['export format version ' + doc.formatVersion + ' is not supported (this viewer reads ' + VERSION + ').']
-        : ['not a workflow export: formatVersion must be the number ' + VERSION + '.'];
-    }
+    if (doc.formatVersion !== VERSION) return [versionProblem(doc.formatVersion)];
     const out = [];
     const workflow = check(out, doc, 'workflow', '', 'object', true);
     if (workflow) check(out, workflow, 'id', 'workflow', 'name', true);
@@ -162,6 +219,12 @@
         else checkType(out, type, at('types', i));
       });
     }
+    const typeNames = new Set(Array.isArray(types) ? types.filter((t) => isObject(t) && isName(t.name)).map((t) => t.name) : []);
+    check(out, doc, 'sourceFile', '', 'file', true);
+    check(out, doc, 'source', '', 'string', true);
+    checkGlossary(out, doc);
+    checkTopTypes(out, doc, typeNames);
+    checkCreators(out, doc, typeNames);
     return out;
   }
 
@@ -170,6 +233,13 @@
     if (has(source, key)) target[key] = source[key];
   };
   const names = (calls) => (calls || []).map((call) => call.name);
+  // Calls with their inputs as plain data copies: the graph reads them to find lines between types.
+  const calls = (list) =>
+    (list || []).map((call) => {
+      const out = { name: call.name };
+      if (has(call, 'inputs')) out.inputs = JSON.parse(JSON.stringify(call.inputs));
+      return out;
+    });
 
   // Output schema property title/description; the contract nests them in allOf members when a part schema is refined.
   function describe(property) {
@@ -186,8 +256,9 @@
   function fieldsOf(output) {
     if (!output) return [];
     const properties = isObject(output.schema) && isObject(output.schema.properties) ? output.schema.properties : undefined;
-    if (properties) return Object.keys(properties).map((name) => Object.assign({ name }, describe(properties[name])));
-    return (output.fields || []).map((name) => ({ name }));
+    const required = isObject(output.schema) && Array.isArray(output.schema.required) ? output.schema.required : [];
+    if (properties) return Object.keys(properties).map((name) => Object.assign({ name }, describe(properties[name]), { required: required.includes(name) }));
+    return (output.fields || []).map((name) => ({ name, required: false }));
   }
 
   function normalizeMove(raw) {
@@ -201,6 +272,9 @@
     move.steps = { guards: names(raw.guards), before: names(raw.before), do: names(raw.do), after: names(raw.after) };
     move.fields = fieldsOf(raw.output);
     move.binds = raw.output && raw.output.binds ? raw.output.binds.map((b) => b.part) : [];
+    move.bindings = raw.output && raw.output.binds ? raw.output.binds.map((b) => ({ property: b.property, part: b.part })) : [];
+    move.calls = { guards: calls(raw.guards), do: calls(raw.do) };
+    move.reads = ((raw.claim && raw.claim.reads) || []).map((r) => ({ role: r.role, parts: (r.parts || []).slice(), parentParts: (r.parentParts || []).slice() }));
     move.files = raw.output && raw.output.files ? raw.output.files.slice() : [];
     return move;
   }
@@ -209,6 +283,11 @@
     return {
       id: doc.workflow.id,
       roles: doc.roles.slice(),
+      sourceFile: doc.sourceFile,
+      source: doc.source,
+      glossary: doc.glossary.map((g) => ({ term: g.term, text: g.text })),
+      topTypes: doc.topTypes.slice(),
+      creators: doc.creators.map((c) => ({ type: c.type, roles: c.roles.slice() })),
       parts: doc.parts.map((p) => {
         const part = { name: p.name };
         optional(part, p, 'title');
@@ -300,63 +379,13 @@
           return entry;
         });
       out.files = move.files;
+      out.bindings = move.bindings;
+      out.calls = move.calls;
+      out.reads = move.reads;
       return out;
     });
     return detail;
   }
 
-  // Rank = fewest moves from the initial state over moves with a target; unreachable states share the rank after the last.
-  function ranks(type) {
-    const rank = new Map([[type.initial, 0]]);
-    const queue = [type.initial];
-    for (let head = 0; head < queue.length; head++) {
-      const state = find(type.states, queue[head]);
-      for (const move of state ? state.moves : []) {
-        if (move.to !== undefined && find(type.states, move.to) && !rank.has(move.to)) {
-          rank.set(move.to, rank.get(queue[head]) + 1);
-          queue.push(move.to);
-        }
-      }
-    }
-    const unreachable = Math.max(...rank.values()) + 1;
-    for (const state of type.states) if (!rank.has(state.name)) rank.set(state.name, unreachable);
-    return rank;
-  }
-
-  // One column of boxes top to bottom by rank, ties by declared order; deterministic.
-  function layout(type) {
-    const rank = ranks(type);
-    const order = type.states.map((s, i) => ({ s, i })).sort((a, b) => rank.get(a.s.name) - rank.get(b.s.name) || a.i - b.i);
-    const row = new Map(order.map((entry, i) => [entry.s.name, i]));
-    const nodes = type.states.map((state) => ({
-      name: state.name,
-      rank: rank.get(state.name),
-      x: GUTTER,
-      y: MARGIN + row.get(state.name) * (BOX_H + ROW_GAP),
-      w: BOX_W,
-      h: BOX_H,
-      initial: state.name === type.initial,
-      terminal: state.terminal,
-    }));
-    const edges = [];
-    const byPair = new Map();
-    for (const state of type.states) {
-      for (const move of state.moves) {
-        if (move.to === undefined || !rank.has(move.to)) continue;
-        const key = state.name + '\u0000' + move.to;
-        let edge = byPair.get(key);
-        if (!edge) {
-          edge = { from: state.name, to: move.to, triggers: [], side: rank.get(move.to) > rank.get(state.name) ? 'forward' : 'back' };
-          byPair.set(key, edge);
-          edges.push(edge);
-        }
-        edge.triggers.push(move.trigger);
-      }
-    }
-    const width = GUTTER * 2 + BOX_W;
-    const height = MARGIN * 2 + nodes.length * BOX_H + Math.max(nodes.length - 1, 0) * ROW_GAP;
-    return { width, height, nodes, edges };
-  }
-
-  globalThis.AwExport = { parse, validate, stateDetail, layout, choose };
+  globalThis.AwExport = { parse, validate, stateDetail, choose };
 })();

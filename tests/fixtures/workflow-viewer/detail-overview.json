@@ -1,0 +1,151 @@
+{
+ "format": "agentworkflow.workflow-export",
+ "formatVersion": 2,
+ "workflow": {
+  "id": "Detail"
+ },
+ "roles": [
+  "x",
+  "y"
+ ],
+ "parts": [],
+ "types": [
+  {
+   "name": "epic",
+   "initial": "open",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "open",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "split",
+       "roles": [
+        "x"
+       ],
+       "to": "done",
+       "output": {
+        "files": [
+         "story"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "done",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "story",
+   "initial": "backlog",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "backlog",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "plan",
+       "roles": [
+        "x"
+       ],
+       "to": "done",
+       "output": {
+        "files": [
+         "task"
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "done",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "task",
+   "initial": "todo",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "todo",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "roles": [
+        "x"
+       ],
+       "to": "done"
+      }
+     ]
+    },
+    {
+     "name": "done",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "plain",
+   "initial": "first",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "first",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "go",
+       "roles": [
+        "x"
+       ],
+       "to": "end"
+      }
+     ]
+    },
+    {
+     "name": "end",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ],
+ "sourceFile": "d.workflow.yaml",
+ "source": "id: d\n",
+ "glossary": [
+  {
+   "term": "When",
+   "text": "The submitted value that picks this move."
+  }
+ ],
+ "topTypes": [
+  "epic",
+  "story"
+ ],
+ "creators": [
+  {
+   "type": "epic",
+   "roles": [
+    "x"
+   ]
+  },
+  {
+   "type": "story",
+   "roles": [
+    "x",
+    "y"
+   ]
+  }
+ ]
+}
