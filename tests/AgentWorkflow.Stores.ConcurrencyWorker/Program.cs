@@ -123,20 +123,22 @@ static async Task<int> Claim(EngineWorld world, WorkerArgs a, CancellationToken 
     return 0;
 }
 
-// Every item read whole, repeatedly, while others write: a read that fails is a `refused` line.
+// Every item read whole, repeatedly, while others write: a read that fails is a `refused read-failed <n> <id>:<code>[,<id>:<code>...]` line.
 static async Task<int> Read(IStateStore store, WorkerArgs a, CancellationToken ct)
 {
     var index = (IItemIndex)store;
     for (var i = 0; i < a.Count; i++)
     {
-        var all = await index.Find(new ItemFilter(), ct);
-        var failures = 0;
+        var found = await index.Search(new ItemFilter(), ct);
+        var all = found.Items;
+        // Find skips a corrupt file; Search names it, so a torn or undecodable item reaches the report instead of vanishing from the listing.
+        var failures = found.Unreadable.Select(u => $"{u.Target}:{u.Code}").ToList();
         foreach (var item in all)
         {
             var fetched = await store.Fetch(item.Id, ct);
-            if (!fetched.IsOk) failures++;
+            if (!fetched.IsOk) failures.Add($"{item.Id}:{fetched.Violation!.Code}");
         }
-        Console.WriteLine(failures == 0 ? $"ok find {all.Count}" : $"refused read-failed {failures}");
+        Console.WriteLine(failures.Count == 0 ? $"ok find {all.Count}" : $"refused read-failed {failures.Count} {string.Join(',', failures)}");
     }
     return 0;
 }

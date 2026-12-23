@@ -1,3 +1,7 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using Shouldly;
 namespace AgentWorkflow.Stores.Tests;
 
@@ -35,6 +39,66 @@ public sealed class FileStoreTests : StoreContract, IDisposable
         var dir = NewDir();
         var store = new FileStateStore(dir);
         return (store, dir, await Seed(store, new ItemSnapshot("a", "new", Dict(("k", 1L)), 0)));
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static async Task AllowReadAfter(string path, TimeSpan delay)
+    {
+        await Task.Delay(delay, TestContext.Current.CancellationToken);
+        SetReadDenied(path, false);
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void SetReadDenied(string path, bool denied)
+    {
+        var info = new FileInfo(path);
+        var acl = info.GetAccessControl();
+        var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.Read, AccessControlType.Deny);
+        if (denied) acl.AddAccessRule(rule); else acl.RemoveAccessRule(rule);
+        info.SetAccessControl(acl);
+    }
+
+    [Fact]
+    public async Task Read_retries_a_transient_access_denied_on_windows()
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Skip("Needs a Windows ACL deny rule."); return; }
+        var (store, dir, _) = await Open();
+        var path = Path.Combine(dir, "a.json");
+        SetReadDenied(path, true);
+        try
+        {
+            var release = AllowReadAfter(path, TimeSpan.FromMilliseconds(100));
+            var read = await store.Read("a", Ct);
+            await release;
+            read.IsOk.ShouldBeTrue(read.Violation?.Message);
+            read.Value!.Id.ShouldBe("a");
+        }
+        finally { SetReadDenied(path, false); }
+    }
+
+    [Fact]
+    public async Task Read_throws_after_bounded_retries_when_access_stays_denied_on_windows()
+    {
+        if (!OperatingSystem.IsWindows()) { Assert.Skip("Needs a Windows ACL deny rule."); return; }
+        var (store, dir, _) = await Open();
+        var path = Path.Combine(dir, "a.json");
+        SetReadDenied(path, true);
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            await Should.ThrowAsync<UnauthorizedAccessException>(() => store.Read("a", Ct));
+            sw.ElapsedMilliseconds.ShouldBeGreaterThan(500); // 20 backoffs of 5..100ms sum to 1050ms
+        }
+        finally { SetReadDenied(path, false); }
+    }
+
+    [Fact]
+    public async Task Read_of_a_corrupt_item_fails_at_once_without_retry()
+    {
+        var (store, dir, _) = await Open();
+        await File.WriteAllTextAsync(Path.Combine(dir, "a.json"), "{ not json", TestContext.Current.CancellationToken);
+        var read = await store.Read("a", Ct);
+        read.Violation!.Code.ShouldBe("corrupt-item");
     }
 
     [Theory]

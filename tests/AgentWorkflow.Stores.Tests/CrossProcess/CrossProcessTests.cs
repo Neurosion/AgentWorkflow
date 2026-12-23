@@ -94,10 +94,50 @@ public sealed class CrossProcessTests : IDisposable
             .Concat(Specs("read", "--count 30", 2).Select(s => (s.Item1, "r" + s.Item2, s.Item3)));
         var runs = await _h.RunTogether(specs);
 
-        runs.ShouldAllBe(r => r.ExitCode == 0 && r.Done, string.Join(" | ", runs.Select(r => r.Error)));
+        runs.ShouldAllBe(r => r.ExitCode == 0 && r.Done, WorkerHarness.FailureReport(runs));
         var reads = runs.Where(r => r.Id.StartsWith('r')).SelectMany(r => r.Lines).Where(l => l.Contains("find") || l.Contains("read-failed")).ToList();
         reads.ShouldNotBeEmpty();
         reads.ShouldAllBe(l => l.StartsWith("ok find", StringComparison.Ordinal), string.Join(" | ", reads.Where(l => !l.StartsWith("ok find", StringComparison.Ordinal))));
+    }
+
+    [Fact]
+    public async Task R6_worker_names_the_item_and_code_of_a_failed_read()
+    {
+        await _h.Seed(1);
+        await File.WriteAllBytesAsync(Path.Combine(_h.Root, "CTR-1.json"), [0xFF, 0xFE, 0x00, 0x01], TestContext.Current.CancellationToken);
+
+        var run = await _h.RunOne("read", "r1", "--count 1");
+
+        run.Lines.ShouldContain(l => l.StartsWith("refused read-failed 1 CTR-1:corrupt-item", StringComparison.Ordinal), string.Join(" | ", run.Lines));
+    }
+
+    [Fact]
+    public async Task R6_worker_reports_ok_find_on_a_clean_store()
+    {
+        await _h.Seed(1);
+
+        var run = await _h.RunOne("read", "r1", "--count 1");
+
+        run.Lines.ShouldContain("ok find 2");
+    }
+
+    [Fact]
+    public void R6_failure_report_carries_exit_code_error_stderr_and_refused_lines_per_worker()
+    {
+        var runs = new[]
+        {
+            new WorkerRun("w1", 1, ["error UnauthorizedAccessException access denied"], ""),
+            new WorkerRun("w2", 0, ["done"], "boom on stderr"),
+            new WorkerRun("r1", 0, ["refused read-failed 2 A-1:corrupt-item,B-2:store-busy", "done"], ""),
+            new WorkerRun("w3", 0, ["ok CTR-1 1", "done"], ""),
+        };
+
+        var report = WorkerHarness.FailureReport(runs);
+
+        report.ShouldContain("w1: exit 1; no done line; error UnauthorizedAccessException access denied");
+        report.ShouldContain("w2: stderr: boom on stderr");
+        report.ShouldContain("r1: refused read-failed 2 A-1:corrupt-item,B-2:store-busy");
+        report.ShouldNotContain("w3");
     }
 
     [Fact]

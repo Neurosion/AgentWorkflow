@@ -356,6 +356,7 @@ public sealed class FileStateStore : IStateStore, IItemIndex, IItemCreator, IIte
         Outcome<T>.Fail("store-busy", $"Could not lock item '{id}' within {LockTimeout.TotalSeconds}s.");
 
     // Readers allow Delete sharing so a concurrent rename-over never fails on the reader's handle.
+    // Windows reports UnauthorizedAccessException while a rename-over is mid-flight, so it is retried like IOException.
     private async Task<byte[]?> ReadBytes(string id, CancellationToken ct)
     {
         for (var attempt = 0; ; attempt++)
@@ -369,7 +370,7 @@ public sealed class FileStateStore : IStateStore, IItemIndex, IItemCreator, IIte
             }
             catch (FileNotFoundException) { return null; }
             catch (DirectoryNotFoundException) { return null; }
-            catch (IOException) when (attempt < 20) { await Task.Delay(5 * (attempt + 1), ct); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && attempt < 20) { await Task.Delay(5 * (attempt + 1), ct); }
         }
     }
 

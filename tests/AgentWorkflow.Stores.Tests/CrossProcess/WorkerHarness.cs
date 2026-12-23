@@ -119,6 +119,25 @@ internal sealed class WorkerHarness : IDisposable
         return (closed, open, temp);
     }
 
+    /// <summary>
+    /// One part per run that shows a cause: exit code, stdout `error` lines, `refused read-failed` lines (item id and code) and stderr, each under the worker id.
+    /// Runs with nothing to show are left out; an empty report reads `no worker output`.
+    /// </summary>
+    public static string FailureReport(IEnumerable<WorkerRun> runs)
+    {
+        var parts = new List<string>();
+        foreach (var run in runs)
+        {
+            var details = new List<string>();
+            if (run.ExitCode != 0) details.Add($"exit {run.ExitCode}");
+            if (!run.Done) details.Add("no done line");
+            details.AddRange(run.Lines.Where(l => l.StartsWith("error", StringComparison.Ordinal) || l.Contains("read-failed", StringComparison.Ordinal)));
+            if (!string.IsNullOrWhiteSpace(run.Error)) details.Add($"stderr: {run.Error.Trim()}");
+            if (details.Count > 0) parts.Add($"{run.Id}: {string.Join("; ", details)}");
+        }
+        return parts.Count == 0 ? "no worker output" : string.Join(" | ", parts);
+    }
+
     public static void ShouldBeLostRaces(IEnumerable<string> refusals)
     {
         foreach (var line in refusals)
