@@ -94,7 +94,7 @@ One region for each type, all on one map, so the whole workflow is visible at on
 - **States.** One box for each state. The initial state is tagged `start`. A terminal state has a dashed border and the tag `end`. Role marks on a box show which roles act in that state. Select a box (Enter or Space), or double-click it to select and `Focus`.
 - **Pan.** Drag the background. A click on the background without a drag clears the dimming; a drag keeps it.
 - **Zoom.** `+`, `−` and `Fit`.
-- **Lines.** Moves between states are lines; several moves with the same route draw once. See below.
+- **Lines.** Moves between states are lines; several moves with the same route draw once. Each move name on a state line is labelled on its own, placed apart from the other labels, and the saved image puts every label where the screen does. See below.
 - **Lit and dimmed.** Hover or select a state or a line: it, its neighbours and the lines that touch it stay bright, the rest dim. A picked role or a picked part lights what it uses.
 
 ### Line kinds

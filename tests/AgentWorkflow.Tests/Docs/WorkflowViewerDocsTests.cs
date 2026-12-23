@@ -41,6 +41,13 @@ public sealed class WorkflowViewerDocsTests
         Section(Read("docs/workflow-export.md"), "See also").ShouldContain("(workflow-viewer.md)");
     }
 
+    // US-499 TC19
+    [Fact]
+    public void Guide_says_each_move_name_is_labelled_on_its_own_apart_from_other_labels()
+    {
+        Guide.ShouldContain("Each move name on a state line is labelled on its own, placed apart from the other labels");
+    }
+
     // TC41
     [Fact]
     public void Guide_shows_absolute_and_relative_url_forms_type_state_copy_link_and_the_picked_file_sentence()

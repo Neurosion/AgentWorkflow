@@ -16,18 +16,18 @@
   const FIT_START_MAX = 1.1;
   const FOCUS_MAX = 1.3;
   const DRAG_PX = 4;
-  const LABEL_MAX = 30;
   const IMAGE_SIDE_MAX = 16000;
   const IMAGE_PIXELS_MAX = 6e7;
   const IMAGE_SCALE_MAX = 2;
   const KEY_H = 34;
+  // Same font as `.edge .trigger` and `.wire .act` in viewer.css.
+  const LABEL_FONT = '11px Consolas, monospace';
 
   // Per pane: zoom, the drawing and handlers of the last render, the picked line.
   const views = new WeakMap();
   const stateKey = (type, state) => type + '/' + state;
 
   const clamp = (zoom) => Math.min(globalThis.AwGraph.ZOOM_MAX, Math.max(globalThis.AwGraph.ZOOM_MIN, zoom));
-  const shorten = (text, most) => (text.length > most ? text.slice(0, most - 1) + '\u2026' : text);
 
   function viewOf(pane, workflow) {
     let view = views.get(pane);
@@ -49,15 +49,6 @@
       return node;
     };
   }
-
-  const labelPoint = (points) => {
-    if (points.length === 0) return null;
-    if (points.length === 1) return points[0];
-    const at = Math.floor((points.length - 1) / 2);
-    const a = points[at];
-    const b = points[at + 1];
-    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
-  };
 
   // Roles acting in a state, in workflow role order.
   function actorsOf(workflow, analysis, state) {
@@ -143,8 +134,8 @@
     group.append(head);
     if (!region.open && type) {
       const ends = type.states.filter((s) => s.terminal).map((s) => s.name);
-      group.append(make('text', { class: 'sm', x: region.x + 8, y: region.y + 50 }, shorten('starts ' + type.initial, LABEL_MAX)));
-      if (ends.length > 0) group.append(make('text', { class: 'sm', x: region.x + 8, y: region.y + 66 }, shorten('ends ' + ends.join(', '), LABEL_MAX)));
+      group.append(make('text', { class: 'sm', x: region.x + 8, y: region.y + 50 }, globalThis.AwGraph.shorten('starts ' + type.initial, globalThis.AwGraph.LABEL_MAX)));
+      if (ends.length > 0) group.append(make('text', { class: 'sm', x: region.x + 8, y: region.y + 66 }, globalThis.AwGraph.shorten('ends ' + ends.join(', '), globalThis.AwGraph.LABEL_MAX)));
     }
     parent.append(group);
   }
@@ -152,10 +143,10 @@
   function addEdge(make, parent, edge) {
     const group = make('g', { class: 'edge', 'data-type': edge.type, 'data-from': edge.from, 'data-to': edge.to });
     group.append(make('path', { class: 'route', d: edge.path, 'marker-end': 'url(#mk-move)' }));
-    const at = labelPoint(edge.points);
-    if (at && edge.triggers.length > 0) {
-      const text = make('text', { class: 'trigger', x: at.x, y: at.y - 3 }, shorten(edge.triggers.join(', '), LABEL_MAX));
-      text.append(make('title', {}, edge.triggers.join(', ')));
+    for (const label of edge.labels) {
+      const at = globalThis.AwGraph.labelAt(label);
+      const text = make('text', { class: 'trigger', x: at.x, y: at.y }, label.text);
+      text.append(make('title', {}, label.full));
       group.append(text);
     }
     parent.append(group);
@@ -221,8 +212,10 @@
       const touch = make('path', { class: 'touch', d: line.path });
       route.append(make('title', {}, tip));
       wire.append(route, touch);
-      const at = labelPoint(line.points);
-      if (at) wire.append(make('text', { class: 'act', x: at.x + 4, y: at.y - 4 }, shorten(group.triggers.join(', '), LABEL_MAX)));
+      const at = globalThis.AwGraph.labelAt(line.label);
+      const caption = make('text', { class: 'act', x: at.x, y: at.y }, line.label.text);
+      caption.append(make('title', {}, line.label.full));
+      wire.append(caption);
       wire.addEventListener('click', (event) => {
         event.stopPropagation();
         view.line = first;
@@ -476,10 +469,11 @@
     ctx.restore();
   }
 
-  function text(ctx, value, x, y, font, colour, align) {
+  function text(ctx, value, x, y, font, colour, align, baseline) {
     ctx.font = font;
     ctx.fillStyle = colour;
     ctx.textAlign = align || 'left';
+    ctx.textBaseline = baseline || 'alphabetic';
     ctx.fillText(value, x, y);
   }
 
@@ -500,7 +494,6 @@
   }
 
   function paintDrawing(ctx, drawing, hidden) {
-    const font = '12px "Segoe UI", system-ui, sans-serif';
     for (const region of drawing.regions) {
       ctx.fillStyle = '#fafbfd';
       ctx.fillRect(region.x, region.y, region.width, region.height);
@@ -514,8 +507,10 @@
     for (const edge of drawing.edges) {
       stroke(ctx, edge.path, '#7c879d', 1.2, []);
       arrowhead(ctx, edge.points, '#7c879d');
-      const at = labelPoint(edge.points);
-      if (at && edge.triggers.length > 0) text(ctx, shorten(edge.triggers.join(', '), LABEL_MAX), at.x, at.y - 3, '11px Consolas, monospace', '#3d4659', 'center');
+      for (const label of edge.labels) {
+        const at = globalThis.AwGraph.labelAt(label);
+        text(ctx, label.text, at.x, at.y, LABEL_FONT, '#3d4659', 'center', 'middle');
+      }
     }
     for (const node of drawing.nodes) {
       ctx.fillStyle = '#ffffff';
@@ -532,8 +527,8 @@
       const paintOf = KIND_PAINT[line.kind];
       stroke(ctx, line.path, paintOf.colour, 1.6, paintOf.dash);
       arrowhead(ctx, line.points, paintOf.colour);
-      const at = labelPoint(line.points);
-      if (at) text(ctx, shorten(line.trigger, LABEL_MAX), at.x + 4, at.y - 4, font, paintOf.colour);
+      const at = globalThis.AwGraph.labelAt(line.label);
+      text(ctx, line.label.text, at.x, at.y, LABEL_FONT, paintOf.colour, 'center', 'middle');
     }
   }
 

@@ -17,6 +17,11 @@
   const SHAPES = ['\u25CF', '\u25A0', '\u25B2', '\u25C6', '\u2605', '\u2B22', '\u271A', '\u2716', '\u2665', '\u25D0'];
 
   const NODE_H = 46;
+  // Mirrors the `.edge .trigger` and `.wire .act` font in viewer.css (11px Consolas); a label box is sized from it.
+  const LABEL_FONT_PX = 11;
+  const LABEL_CHAR_W = 0.6 * LABEL_FONT_PX;
+  const LABEL_H = 1.2 * LABEL_FONT_PX;
+  const LABEL_MAX = 30;
   const NODE_MIN_W = 150;
   const NODE_MAX_W = 260;
   const NODE_CHAR_W = 8;
@@ -391,7 +396,26 @@
     'elk.spacing.nodeNode': '34',
     'elk.spacing.edgeNode': '15',
     'elk.spacing.edgeEdge': '11',
+    'elk.spacing.edgeLabel': '4',
+    'elk.spacing.labelLabel': '4',
+    'elk.spacing.labelNode': '4',
   };
+
+  const shorten = (text, most) => (text.length > most ? text.slice(0, most - 1) + '\u2026' : text);
+
+  // A label as ELK takes it: one box sized for the shown text, placed on the edge's centre.
+  function labelInput(full, id) {
+    const text = shorten(full, LABEL_MAX);
+    return { id, text, width: text.length * LABEL_CHAR_W, height: LABEL_H, layoutOptions: { 'elk.edgeLabels.placement': 'CENTER' }, full };
+  }
+
+  // The label as the drawing keeps it: absolute top-left, offset by the container that holds the edge.
+  function labelOut(placed, full, dx, dy) {
+    return { text: placed.text, full, x: placed.x + dx, y: placed.y + dy, width: placed.width, height: placed.height };
+  }
+
+  // The point both renderers anchor a label's text on: the centre of its box.
+  const labelAt = (label) => ({ x: label.x + label.width / 2, y: label.y + label.height / 2 });
 
   function pathOf(edge, dx, dy) {
     const points = [];
@@ -418,7 +442,12 @@
         pair.triggers.push(move.trigger);
       });
     });
-    const edges = [...pairs.values()].map((pair, e) => ({ id: 'r' + index + 'e' + e, sources: ['r' + index + 's' + pair.from], targets: ['r' + index + 's' + pair.to] }));
+    const edges = [...pairs.values()].map((pair, e) => ({
+      id: 'r' + index + 'e' + e,
+      sources: ['r' + index + 's' + pair.from],
+      targets: ['r' + index + 's' + pair.to],
+      labels: pair.triggers.map((trigger, t) => labelInput(trigger, 'r' + index + 'e' + e + 'l' + t)),
+    }));
     return {
       id: 'r' + index,
       children,
@@ -460,7 +489,12 @@
         const { moves, ...node } = box;
         return node;
       }),
-      edges: groups.map((group, g) => ({ id: 'l' + g, sources: ['r' + typeIndex.get(group.from)], targets: ['r' + typeIndex.get(group.to)] })),
+      edges: groups.map((group, g) => ({
+        id: 'l' + g,
+        sources: ['r' + typeIndex.get(group.from)],
+        targets: ['r' + typeIndex.get(group.to)],
+        labels: [labelInput(group.members.map((i) => all[i].trigger).filter((t, at, list) => list.indexOf(t) === at).join(', '), 'l' + g + 'l')],
+      })),
     };
     const laid = await elk.layout(root);
     const regions = [];
@@ -475,13 +509,15 @@
       (child.edges || []).forEach((edge, e) => {
         const pair = boxes[i].moves[e];
         const drawn = pathOf(edge, child.x, child.y);
-        edges.push({ type: type.name, from: type.states[pair.from].name, to: type.states[pair.to].name, triggers: pair.triggers, path: drawn.d, points: drawn.points });
+        const labels = (edge.labels || []).map((placed, t) => labelOut(placed, pair.triggers[t], child.x, child.y));
+        edges.push({ type: type.name, from: type.states[pair.from].name, to: type.states[pair.to].name, triggers: pair.triggers, path: drawn.d, points: drawn.points, labels });
       });
     });
     const drawnLines = [];
     (laid.edges || []).forEach((edge, g) => {
       const drawn = pathOf(edge, 0, 0);
-      for (const index of groups[g].members) drawnLines.push(Object.assign({ index }, all[index], { path: drawn.d, points: drawn.points }));
+      const label = labelOut(edge.labels[0], edge.labels[0].full, 0, 0);
+      for (const index of groups[g].members) drawnLines.push(Object.assign({ index }, all[index], { path: drawn.d, points: drawn.points, label }));
     });
     drawnLines.sort((a, b) => a.index - b.index);
     return { width: laid.width, height: laid.height, regions, nodes, edges, lines: drawnLines };
@@ -519,5 +555,5 @@
 
   const zoomStep = (current, direction) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, direction > 0 ? current * ZOOM_FACTOR : current / ZOOM_FACTOR));
 
-  globalThis.AwGraph = { analyze, lines, lit, roleStyle, nextForward, layout, focusBox, zoomStep, actingIn, ZOOM_MIN, ZOOM_MAX };
+  globalThis.AwGraph = { analyze, lines, lit, roleStyle, nextForward, layout, focusBox, zoomStep, actingIn, labelAt, shorten, LABEL_MAX, ZOOM_MIN, ZOOM_MAX };
 })();

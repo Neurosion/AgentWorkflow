@@ -133,11 +133,11 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .sheet .node .tag { fill: currentColor; font-size: 10px; opacity: 0.65; text-anchor: end; }
 .sheet .node .glyph { font-size: 12px; }
 .sheet .edge .route { fill: none; stroke: #7c879d; stroke-width: 1.2; }
-.sheet .edge .trigger { fill: currentColor; font: 11px Consolas, monospace; text-anchor: middle; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
+.sheet .edge .trigger { fill: currentColor; font: 11px Consolas, monospace; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 .sheet .edge.lit .route { stroke: #2f3b57; stroke-width: 2.4; }
 .sheet .wire .route { fill: none; stroke-width: 1.6; opacity: 0.85; }
 .sheet .wire .touch { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
-.sheet .wire .act { fill: currentColor; font: 11px Consolas, monospace; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
+.sheet .wire .act { fill: currentColor; font: 11px Consolas, monospace; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
 .sheet .wire.lit .route { stroke-width: 2.6; opacity: 1; }
 .sheet .wire.line-creates .route, .key-creates { stroke: #2563eb; border-top-color: #2563eb; }
 .sheet .wire.line-runs .route, .key-runs { stroke: #d9730d; stroke-dasharray: 8 4; border-top-color: #d9730d; }
