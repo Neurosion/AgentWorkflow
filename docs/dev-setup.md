@@ -121,6 +121,27 @@ aw <command>
 
 A private NuGet feed works the same way: upload the `.nupkg` there and swap `--add-source` for that feed.
 
+## README walkthrough GIF
+
+`scripts/record-readme-gif.ps1` records the animated GIF at the top of the README: one frame per state of the readme workflow, in the order of the built export, each a screenshot of the [workflow viewer](workflow-viewer.md) opened on that state.
+
+```sh
+pwsh scripts/record-readme-gif.ps1
+pwsh scripts/record-readme-gif.ps1 -Browser 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+```
+
+| Tool | Use |
+|---|---|
+| Edge or Chrome | Headless screenshots. Found in the usual Windows install folders, then on `PATH`; `-Browser` names an executable |
+| ffmpeg | Encodes the frames into one looping GIF |
+| Python | Serves the locally built site on `127.0.0.1` (the viewer needs http, not `file://`) |
+
+- The script builds the site into `artifacts/readme-gif/` with `scripts/build-workflow-pages.ps1`, so the committed `docs/workflows` stays untouched and no deployed site is needed.
+- Output: `docs/images/readme-walkthrough.gif`, written under a temp name and moved only after every check passes (diagram rendered per frame, frames differ, size under 5000000 bytes). A failed run leaves the committed GIF as it was.
+- `-Aw <command>` passes the command that runs `aw` (for example `dotnet,<path>/AgentWorkflow.Cli.dll`) to `scripts/build-workflow-pages.ps1`; without it that script builds the Release CLI once.
+- Rerun after a change to the viewer UI or to `samples/readme.workflow.yaml`, then commit the GIF.
+- A missing tool stops the run with `record-readme-gif: <tool> not found`.
+
 ## Role agents and models
 
 - `.claude/agents/<role>.md`: one Claude Code subagent per role of `samples/agentworkflow.workflow.yaml` (architect, spec-reviewer, business-analyst, qa, dev, code-reviewer, security-reviewer). Each points at `.agents/<role>.md` and the `docs/agents/` guides. Only `dev` has Edit and Write.

@@ -8,6 +8,10 @@ AgentWorkflow keeps a team of AI agents on your process. You write the process o
 [![Latest release](https://img.shields.io/github/v/release/Neurosion/AgentWorkflow?include_prereleases)](https://github.com/Neurosion/AgentWorkflow/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+[![The readme workflow in the workflow viewer, stepping through backlog, ready, in-review and done with each state's moves](docs/images/readme-walkthrough.gif)](https://neurosion.github.io/AgentWorkflow/viewer/index.html?url=../workflows/readme.json)
+
+Explore this workflow yourself in the [workflow viewer](https://neurosion.github.io/AgentWorkflow/viewer/index.html?url=../workflows/readme.json).
+
 - [The problem](#the-problem)
 - [How it works](#how-it-works)
 - [End-to-end work item walkthrough](#end-to-end-work-item-walkthrough)
