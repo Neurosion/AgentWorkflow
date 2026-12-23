@@ -41,6 +41,12 @@ The release is tagged `v<version>`.
 - Pushes use `--skip-duplicate`.
 - Registry manifest: `src/AgentWorkflow.Mcp/.mcp/server.json`. Publishing it to the MCP registry is a separate manual step and needs the package on its feed first.
 
+### Version stamping
+
+- The job computes the version once (`Compute version`) and passes it to every `dotnet pack` and `dotnet publish` as `-p:Version=<semver>` with `-p:DisableGitVersionTask=true` (`RELEASE_PROPS`).
+- GitVersion.MsBuild stays off in the release job: concurrent runs inside one RID pack share `obj/gitversion.json` and fail nondeterministically.
+- An empty version fails `Compute version` before anything is built.
+
 ### Runs queue
 
 Runs on `main` queue one at a time ([`ci.yml`](../.github/workflows/ci.yml)). A push cancelled while queued ships in the next push's release, so version numbers have no gap.
@@ -48,6 +54,7 @@ Runs on `main` queue one at a time ([`ci.yml`](../.github/workflows/ci.yml)). A 
 ### Re-runs
 
 - Re-run a failed release from its workflow run (**Re-run failed jobs**). It computes the same version, keeps an existing release and replaces its assets.
+- A pack that fails with `MSB4181` or `JsonException ... gitversion.json` means a pack ran without `$RELEASE_PROPS` (see Version stamping). Fix `ci.yml`; re-running does not help.
 - A re-run uses the workflow file of its own commit. Never re-run a run for a commit whose `ci.yml` has no `Refuse a re-run overtaken by a later release` step.
 - Re-running an untagged run after a later commit is released fails before it builds or uploads anything. Check, after `git fetch --tags`:
 

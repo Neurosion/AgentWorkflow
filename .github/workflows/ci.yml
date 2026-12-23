@@ -142,16 +142,20 @@ jobs:
         with:
           global-json-file: global.json
 
-      # Same value GitVersion.MsBuild stamps on every pack/publish below.
+      # Computed once, then passed explicitly to every pack/publish with the GitVersion task off: concurrent
+      # GitVersion.MsBuild runs inside one RID pack share obj/gitversion.json and fail nondeterministically (MSB4181).
+      # Used unquoted below so it splits into two arguments.
       - name: Compute version
         run: |
           semver=$(dotnet msbuild "$VERSION_PROJECT" -restore -t:GetVersion -getProperty:GitVersion_SemVer)
+          test -n "$semver" || { echo "::error::GitVersion returned an empty version."; exit 1; }
           echo "VERSION=v$semver" >> "$GITHUB_ENV"
+          echo "RELEASE_PROPS=-p:Version=$semver -p:DisableGitVersionTask=true" >> "$GITHUB_ENV"
 
       - name: Pack NuGet packages (both tools + RID packages)
         run: |
           for project in $PROJECTS; do
-            dotnet pack "$project" -c Release -o ./nupkgs
+            dotnet pack "$project" -c Release -o ./nupkgs $RELEASE_PROPS
           done
 
       # Before release/push so packages survive a later failure.
@@ -170,7 +174,7 @@ jobs:
             exe=$(basename "$project" .csproj)
             rids=$(dotnet msbuild "$project" -getProperty:RuntimeIdentifiers | tr ';' ' ')
             for rid in $rids; do
-              dotnet publish "$project" -c Release -r "$rid" -o "./bin/$exe/$rid"
+              dotnet publish "$project" -c Release -r "$rid" -o "./bin/$exe/$rid" $RELEASE_PROPS
               name=$(asset_name "$project" "$VERSION" "$rid")
               case "$rid" in
                 win-*) (cd "./bin/$exe/$rid" && zip -q -j "../../../$name" "$exe.exe") ;;

@@ -124,4 +124,85 @@ public sealed class ReleaseWorkflowTests : IDisposable
         guard.ShouldBeInRange(0, publishing - 1);
         steps[guard].Keys.Cast<string>().ShouldBe(["name", "run"], ignoreOrder: true);
     }
+
+    private const string Pack = "Pack NuGet packages (both tools + RID packages)";
+    private const string Publish = "Publish single-file binaries per RID";
+    private const string Compute = "Compute version";
+
+    private static Dictionary<object, object> StepNamed(string name)
+    {
+        var step = ReleaseSteps().SingleOrDefault(s => s.GetValueOrDefault("name") as string == name);
+        step.ShouldNotBeNull($"release step '{name}' not found");
+        return step;
+    }
+
+    private static string RunOf(string name) => (string)StepNamed(name)["run"];
+
+    private static void EveryCallCarriesProps(string step, string command)
+    {
+        var lines = RunOf(step).Split('\n').Where(l => l.Contains(command)).ToList();
+        lines.ShouldNotBeEmpty($"step '{step}' has no '{command}' line");
+        foreach (var line in lines)
+        {
+            line.ShouldContain(" $RELEASE_PROPS", customMessage: $"step '{step}': '{line.Trim()}' lacks unquoted $RELEASE_PROPS");
+            line.ShouldNotContain("\"$RELEASE_PROPS\"", customMessage: $"step '{step}': quoted $RELEASE_PROPS passes one argument");
+        }
+    }
+
+    [Fact]
+    public void Every_pack_carries_the_release_props_unquoted() => EveryCallCarriesProps(Pack, "dotnet pack");
+
+    [Fact]
+    public void Every_publish_carries_the_release_props_unquoted() => EveryCallCarriesProps(Publish, "dotnet publish");
+
+    [Fact]
+    public void Compute_version_defines_the_release_props_and_refuses_an_empty_version()
+    {
+        var run = RunOf(Compute);
+
+        run.ShouldContain("RELEASE_PROPS=-p:Version=$semver -p:DisableGitVersionTask=true");
+        var guard = run.IndexOf("test -n \"$semver\"", StringComparison.Ordinal);
+        guard.ShouldBeGreaterThan(-1, "no empty-version guard");
+        guard.ShouldBeLessThan(run.IndexOf("GITHUB_ENV", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void No_dotnet_build_call_after_compute_version_misses_the_release_props()
+    {
+        var steps = ReleaseSteps();
+        var after = steps.Skip(steps.FindIndex(s => s.GetValueOrDefault("name") as string == Compute) + 1);
+        var calls = after.Select(s => s.GetValueOrDefault("run") as string).OfType<string>()
+            .SelectMany(r => r.Split('\n'))
+            .Where(l => l.Contains("dotnet "))
+            .Where(l => !l.Contains("-getProperty:") && !l.Contains("dotnet nuget"))
+            .ToList();
+
+        calls.ShouldNotBeEmpty();
+        foreach (var line in calls)
+        {
+            line.ShouldContain("$RELEASE_PROPS", customMessage: $"'{line.Trim()}' lacks $RELEASE_PROPS");
+        }
+    }
+
+    [Fact]
+    public void A_failed_pack_or_publish_stops_the_job_before_any_tag_release_or_feed_upload()
+    {
+        var steps = ReleaseSteps();
+        int Index(string name) => steps.FindIndex(s => s.GetValueOrDefault("name") as string == name);
+
+        Index(Pack).ShouldBeGreaterThan(-1);
+        Index(Pack).ShouldBeLessThan(Index(Publish));
+        Index(Publish).ShouldBeLessThan(Index("GitHub Release"));
+        Index("GitHub Release").ShouldBeLessThan(Index("Push NuGet packages"));
+        foreach (var name in new[] { Pack, "Keep packages as artifact", Publish, "GitHub Release" })
+        {
+            var step = StepNamed(name);
+            step.ContainsKey("continue-on-error").ShouldBeFalse($"{name} must not continue on error");
+            step.ContainsKey("if").ShouldBeFalse($"{name} must run unconditionally");
+        }
+
+        var script = RunOf(Pack) + RunOf(Publish);
+        script.ShouldNotContain("|| true");
+        script.ShouldNotContain("set +e");
+    }
 }
