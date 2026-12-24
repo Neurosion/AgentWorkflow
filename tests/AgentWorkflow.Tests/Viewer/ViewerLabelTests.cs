@@ -344,7 +344,7 @@ public sealed class ViewerLabelTests
 
     private static JsHost MapHost(string exportJson)
     {
-        var host = new JsHost("vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-map.js");
+        var host = new JsHost("vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-motion.js", "viewer-map.js");
         host.Run(DumpScript);
         host.Run($"globalThis.wf = AwExport.parse({JsHost.Literal(exportJson)}, 'x.json').workflow;");
         host.Run(StubScript);

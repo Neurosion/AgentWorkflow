@@ -139,7 +139,7 @@ public sealed class ViewerPageTests
         var scripts = Regex.Matches(html, @"<script\s+src=""([^""]*)""").Select(m => m.Groups[1].Value).ToList();
 
         scripts.Distinct().Count().ShouldBe(scripts.Count);
-        scripts.ShouldBe(["vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-detail.js", "viewer-nav.js", "viewer-load.js", "viewer-map.js", "viewer.js"]);
+        scripts.ShouldBe(["vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-detail.js", "viewer-nav.js", "viewer-load.js", "viewer-motion.js", "viewer-map.js", "viewer.js"]);
         html.ShouldNotContain("type=\"module\"");
         Viewer("viewer.js").ShouldContain("AwLoad.readQuery");
         Viewer("viewer.js").ShouldContain("AwLoad.writeQuery");

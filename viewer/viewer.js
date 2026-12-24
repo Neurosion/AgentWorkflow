@@ -278,8 +278,9 @@
     const at = box.getBoundingClientRect();
     const pane = mapPane.getBoundingClientRect();
     const shift = (low, high, from, to, rest) => (low < from ? low - from - rest : high > to ? high - to + rest : 0);
-    mapPane.scrollLeft += shift(at.left, at.right, pane.left, pane.right, pane.width / 4);
-    mapPane.scrollTop += shift(at.top, at.bottom, pane.top, pane.bottom, pane.height / 4);
+    const left = shift(at.left, at.right, pane.left, pane.right, pane.width / 4);
+    const top = shift(at.top, at.bottom, pane.top, pane.bottom, pane.height / 4);
+    if (left !== 0 || top !== 0) AwMotion.glide(mapPane, { left: mapPane.scrollLeft + left, top: mapPane.scrollTop + top });
   }
 
   // ---- tabs and the overview line
@@ -300,15 +301,23 @@
     }
     const choose = (name) => () => setNav(AwNav.selectType(view.nav, name), { reveal: true });
     const first = $('tabs');
+    const second = $('family');
+    const kept = [AwMotion.carry(first, '.tab', tabKey, tabFlags), AwMotion.carry(second, '.tab', tabKey, tabFlags)];
     first.textContent = '';
     first.appendChild(tab('All types', nav.type === null, false, choose(null)));
     for (const name of families.first) first.appendChild(tab(name, name === group, name === group && nav.type !== name, choose(name)));
-    const second = $('family');
     second.textContent = '';
     const children = group === null ? [] : families.under[group] || [];
     for (const name of children) second.appendChild(tab(name, name === nav.type, false, choose(name)));
     show(second, children.length > 0);
+    AwMotion.mark(first, kept[0], '.tab', tabKey, tabFlags);
+    AwMotion.mark(second, kept[1], '.tab', tabKey, tabFlags);
   }
+
+  const tabKey = (node) => node.textContent;
+  const tabFlags = (node) => (node.classList.contains('selected') ? ['selected'] : []);
+  const cardKey = (node) => node.getAttribute('data-move');
+  const cardFlags = (node) => ['sel', 'dim'].filter((flag) => node.classList.contains(flag));
 
   function drawOverview() {
     const nav = view.nav;
@@ -433,7 +442,7 @@
     const nav = view.nav;
     const chosen = nav.move === index;
     const dim = nav.roles.length > 0 && !move.roles.some((r) => nav.roles.includes(r));
-    const card = el('div', { class: 'mv ' + KIND_CLASS[kind] + (chosen ? ' sel' : '') + (dim ? ' dim' : '') });
+    const card = el('div', { class: 'mv ' + KIND_CLASS[kind] + (chosen ? ' sel' : '') + (dim ? ' dim' : ''), 'data-move': String(index) });
     const leaves = move.to !== undefined && move.to !== state.name && type.states.some((s) => s.name === move.to);
     const target = move.to !== undefined ? (move.to === state.name ? 'stays in ' + move.to : '\u2192 ' + move.to) : move.returns ? '\u21A9 returns to where it paused' : 'stays here';
     const head = el('div', { class: 'move-head' });
@@ -500,8 +509,12 @@
     const nav = view.nav;
     const guide = $('guide');
     const key = nav.type === null ? '' : nav.type + '/' + nav.state;
-    const keep = view.shownKey === key ? guide.scrollTop : 0;
+    const same = view.shownKey === key;
+    const keep = same ? guide.scrollTop : 0;
+    const shown = view.shownKey;
+    const kept = same ? AwMotion.carry(guide, '.mv[data-move]', cardKey, cardFlags) : null;
     view.shownKey = key;
+    if (!same && shown) restartEnter(guide);
     guide.textContent = '';
     if (nav.type === null || nav.state === null) {
       guideOverview(guide);
@@ -535,6 +548,14 @@
     if (everywhere.length > 0) guide.append(...section('From any open state', '', everywhere, true));
     if (state.moves.length === 0) intro.appendChild(text('p', { class: 'muted' }, 'No moves out of this state.'));
     guide.scrollTop = keep;
+    if (kept !== null) AwMotion.mark(guide, kept, '.mv[data-move]', cardKey, cardFlags);
+  }
+
+  // The detail content fades in on a real state change; a second change while it plays starts it over.
+  function restartEnter(guide) {
+    guide.classList.remove('enter');
+    void guide.offsetWidth;
+    guide.classList.add('enter');
   }
 
   // ---- source pane
@@ -558,7 +579,7 @@
 
   function scrollSource(line) {
     const row = view.rows[line];
-    if (row) $('source').scrollTop = row.offsetTop - 40;
+    if (row) AwMotion.glide($('source'), { top: row.offsetTop - 40 });
   }
 
   // The lines of the selected move, or of every move of the selected state that only this state offers.

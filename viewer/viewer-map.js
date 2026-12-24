@@ -251,6 +251,22 @@
     return clamp(Math.min(most, cw / drawing.width, ch / drawing.height));
   }
 
+  // What the map rebuilds each paint, keyed so a fade can tell the old part from the new one. `faded` is the dimmed look: dimmed map and not lit.
+  const PARTS = '.sheet .node, .sheet .region, .sheet .edge, .sheet .wire';
+  function partKey(node) {
+    const get = (name) => node.getAttribute(name);
+    const kind = ['node', 'region', 'edge', 'wire'].find((name) => node.classList.contains(name));
+    const id = kind === 'node' ? get('data-key') : kind === 'region' ? get('data-type') : kind === 'edge' ? [get('data-type'), get('data-from'), get('data-to')].join('/') : get('data-lines');
+    return id ? kind + ':' + id : '';
+  }
+  function partFlags(node) {
+    const flags = [];
+    if (node.classList.contains('selected')) flags.push('selected');
+    const map = node.closest ? node.closest('svg') : null;
+    if (map && map.classList.contains('dimmed') && !node.classList.contains('lit')) flags.push('faded');
+    return flags;
+  }
+
   // svg: the map element inside a scrolling pane; workflow: normalized export; nav: AwNav state; drawing: AwGraph.layout result.
   // handlers: { state(type, state), focus(type, state), line(index), region(type), background() }.
   function render(svg, workflow, nav, drawing, handlers) {
@@ -261,6 +277,7 @@
     view.nav = nav;
     view.handlers = handlers || {};
     const make = builder(svg);
+    const kept = globalThis.AwMotion.carry(svg, PARTS, partKey, partFlags);
     while (svg.firstChild) svg.removeChild(svg.firstChild);
     svg.setAttribute('viewBox', '0 0 ' + drawing.width + ' ' + drawing.height);
     svg.append(markers(make));
@@ -275,6 +292,7 @@
     else sizeTo(view, view.zoom);
     bindPan(pane, view);
     repaint(view);
+    globalThis.AwMotion.mark(svg, kept, PARTS, partKey, partFlags);
   }
 
   // ---- zoom, pan, fit, focus
@@ -399,6 +417,7 @@
 
   // box: an element to fill. handlers: { kind(kind), role(role), showAll() }. Lines first, then the roles acting in the shown type.
   function legend(box, workflow, nav, handlers) {
+    const kept = globalThis.AwMotion.carry(box, '.role-btn', roleKey, roleFlags);
     while (box.firstChild) box.removeChild(box.firstChild);
     const heading = (text) => {
       const node = document.createElement('div');
@@ -432,6 +451,7 @@
       glyph.textContent = look.shape;
       item.append(glyph, document.createTextNode(' ' + role));
       item.setAttribute('aria-pressed', picked ? 'true' : 'false');
+      item.setAttribute('data-role', role);
       roles.append(item);
     }
     const all = button('role-all', 'Show all roles', () => handlers.showAll && handlers.showAll());
@@ -439,7 +459,11 @@
     all.hidden = nav.roles.length === 0;
     roles.append(all);
     box.append(heading('Lines'), kinds, heading('Roles'), roles);
+    globalThis.AwMotion.mark(box, kept, '.role-btn', roleKey, roleFlags);
   }
+
+  const roleKey = (node) => node.getAttribute('data-role');
+  const roleFlags = (node) => (node.classList.contains('on') ? ['on'] : []);
 
   // ---- PNG, painted from the layout geometry
 

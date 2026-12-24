@@ -139,6 +139,15 @@ The pane shows the definition file (`sourceFile` in the export) with line number
 - The pane shows at most 20,000 lines, then `Showing the first 20000 of <n> lines. Download the source for the rest.`
 - `Download` saves the whole source under the file name of the definition, for example `default.workflow.yaml`, as plain text.
 
+## Motion
+
+Every change of view moves; every movement lasts under half a second.
+
+- **State change.** Selecting another state (a click, the arrow keys, `Back`, a `View →` link or a tab) fades the new highlight in on the map, fades and slides the detail panel content in (250 ms), and scrolls the configuration panel to the defining lines with an eased glide (250 ms).
+- **Action unfold.** Picking a move card unfolds its details (200 ms).
+- **Fades.** Highlight colour and dimming changes fade (150 ms): the picked card, dimmed cards, tabs, role buttons, buttons, the lit lines of the configuration panel, and the dimming of the map when a state is selected, a role is picked or the pointer hovers a state.
+- **Reduced motion.** With the system setting `prefers-reduced-motion: reduce`, all of the above stop: the view changes at once and the panels jump to their lines. Dragging, zooming and fitting the map never animate.
+
 ## Downloads
 
 - **PNG.** `Image` saves the map as it is now, with the line key, named after the definition: `default.workflow.yaml` gives `default.workflow.png`, `kanban` gives `kanban.png`. It is drawn in the page from the layout; no image is fetched from anywhere.

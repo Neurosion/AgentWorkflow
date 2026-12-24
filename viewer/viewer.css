@@ -7,7 +7,7 @@ body { margin: 0; font: 14px/1.45 system-ui, sans-serif; }
 .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .topbar h1 { font-size: 16px; margin: 0 8px 0 0; }
 .address { flex: 1 1 280px; min-width: 200px; padding: 5px 8px; }
-.btn { padding: 5px 12px; cursor: pointer; }
+.btn { padding: 5px 12px; cursor: pointer; transition: background-color 150ms, opacity 150ms, box-shadow 150ms, border-color 150ms; }
 .btn.small { padding: 1px 8px; font-size: 12px; }
 .btn:disabled { cursor: not-allowed; }
 .note, .notice, .empty { margin: 8px 16px; }
@@ -97,7 +97,7 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 
 /* configuration */
 .code { background: #111827; color: #9ca3af; font: 12px/1.55 Consolas, monospace; padding: 6px 0; }
-.code .line { display: flex; border-left: 4px solid transparent; min-height: 1.55em; }
+.code .line { display: flex; border-left: 4px solid transparent; min-height: 1.55em; transition: background-color 150ms, border-color 150ms; }
 .code .no { flex: none; width: 52px; padding-right: 10px; text-align: right; color: #4b5563; user-select: none; }
 .code .src { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 10px; }
 .code .line.hl { background: #1f2a40; color: #e5e7eb; border-left-color: #fbbf24; }
@@ -116,6 +116,7 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .map-pane.dragging { cursor: grabbing; user-select: none; }
 .map-pane svg { display: block; }
 .map-pane svg:focus { outline: none; }
+.sheet .region > .frame, .sheet .region .head, .sheet .region > .sm { transition: opacity 150ms; }
 .sheet .region > .frame { fill: var(--bg-box); stroke: #8892a6; stroke-width: 1.2; }
 .sheet .region.selected > .frame { stroke: #d99a00; stroke-width: 2.5; }
 .sheet .region .bar { fill: #8892a633; cursor: pointer; }
@@ -123,7 +124,7 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .sheet .region .head:focus { outline: none; }
 .sheet .region .name { fill: currentColor; font-size: 13px; font-weight: 700; pointer-events: none; }
 .sheet .region .sm { fill: currentColor; font-size: 11px; opacity: 0.7; }
-.sheet .node { cursor: pointer; }
+.sheet .node { cursor: pointer; transition: opacity 150ms; }
 .sheet .node .box { fill: var(--bg-box); stroke: #8892a6; stroke-width: 1.5; }
 .sheet .node.end .box { stroke-dasharray: 4 3; }
 .sheet .node:hover .box, .sheet .node:focus .box { stroke: currentColor; stroke-width: 2.5; }
@@ -132,9 +133,11 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .sheet .node .label { fill: currentColor; font-size: 13px; font-weight: 700; text-anchor: middle; }
 .sheet .node .tag { fill: currentColor; font-size: 10px; opacity: 0.65; text-anchor: end; }
 .sheet .node .glyph { font-size: 12px; }
+.sheet .edge { transition: opacity 150ms; }
 .sheet .edge .route { fill: none; stroke: #7c879d; stroke-width: 1.2; }
 .sheet .edge .trigger { fill: currentColor; font: 11px Consolas, monospace; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; }
 .sheet .edge.lit .route { stroke: #2f3b57; stroke-width: 2.4; }
+.sheet .wire { transition: opacity 150ms; }
 .sheet .wire .route { fill: none; stroke-width: 1.6; opacity: 0.85; }
 .sheet .wire .touch { fill: none; stroke: transparent; stroke-width: 10; cursor: pointer; }
 .sheet .wire .act { fill: currentColor; font: 11px Consolas, monospace; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: var(--paper); stroke-width: 4px; stroke-linejoin: round; cursor: pointer; }
@@ -165,3 +168,39 @@ svg.dimmed .sheet .region.lit.closed > .frame { stroke: #d99a00; stroke-width: 2
 .role-btn.on { border-color: var(--rc); box-shadow: inset 0 0 0 1px var(--rc); font-weight: 700; }
 .role-btn.off { opacity: 0.5; }
 .role-all { font: inherit; border: 0; background: none; color: inherit; text-decoration: underline; cursor: pointer; }
+
+/* motion: durations repeat AwMotion.STATE_MS 250, OPEN_MS 200, FADE_MS 150; elements rebuilt on every paint get a keyframe class from AwMotion.mark, persistent ones a transition */
+#guide.enter > * { animation: aw-enter 250ms ease-out; }
+.mv.sel-in { animation: aw-sel-in 150ms ease-out; }
+.mv.sel-out { animation: aw-sel-out 150ms ease-out; }
+.mv.sel-in .body { overflow: hidden; animation: aw-open 200ms ease-out; }
+.mv.dim-in { animation: aw-dim-in 150ms ease-out; }
+.mv.dim-out { animation: aw-dim-out 150ms ease-out; }
+.tab.selected-in { animation: aw-tab-in 150ms ease-out; }
+.tab.selected-out { animation: aw-tab-out 150ms ease-out; }
+.role-btn.on-in { animation: aw-role-in 150ms ease-out; }
+.role-btn.on-out { animation: aw-role-out 150ms ease-out; }
+.sheet .node.selected-in .box { animation: aw-pick 250ms ease-out; }
+.sheet .node.selected-out .box { animation: aw-unpick 250ms ease-out; }
+.sheet .node.faded-in, .sheet .edge.faded-in, .sheet .wire.faded-in { animation: aw-faded-in 150ms ease-out; }
+.sheet .node.faded-out, .sheet .edge.faded-out, .sheet .wire.faded-out { animation: aw-faded-out 150ms ease-out; }
+.sheet .region.faded-in > .frame, .sheet .region.faded-in .head, .sheet .region.faded-in > .sm { animation: aw-faded-in 150ms ease-out; }
+.sheet .region.faded-out > .frame, .sheet .region.faded-out .head, .sheet .region.faded-out > .sm { animation: aw-region-out 150ms ease-out; }
+@keyframes aw-enter { from { opacity: 0; transform: translateY(6px); } }
+@keyframes aw-open { from { max-height: 0; opacity: 0; } to { max-height: 260px; opacity: 1; } }
+@keyframes aw-sel-in { from { background-color: transparent; } }
+@keyframes aw-sel-out { from { background-color: #d99a0022; } }
+@keyframes aw-dim-in { from { opacity: 1; } }
+@keyframes aw-dim-out { from { opacity: 0.4; } }
+@keyframes aw-tab-in { from { background-color: transparent; color: var(--muted); } }
+@keyframes aw-tab-out { from { background-color: var(--bg-box); color: inherit; } }
+@keyframes aw-role-in { from { box-shadow: inset 0 0 0 0 transparent; border-color: var(--line); } }
+@keyframes aw-role-out { from { box-shadow: inset 0 0 0 1px var(--rc); border-color: var(--rc); } }
+@keyframes aw-pick { from { stroke: #8892a6; } }
+@keyframes aw-unpick { from { stroke: #d99a00; } }
+@keyframes aw-faded-in { from { opacity: 1; } }
+@keyframes aw-faded-out { from { opacity: 0.16; } }
+@keyframes aw-region-out { from { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

@@ -123,7 +123,7 @@ A private NuGet feed works the same way: upload the `.nupkg` there and swap `--a
 
 ## README walkthrough GIF
 
-`scripts/record-readme-gif.ps1` records the animated GIF at the top of the README: one frame per state of the readme workflow, in the order of the built export, each a screenshot of the [workflow viewer](workflow-viewer.md) opened on that state.
+`scripts/record-readme-gif.ps1` records the animated GIF at the top of the README: the readme workflow in the [workflow viewer](workflow-viewer.md), one rest picture per state in the order of the built export, and the in-between pictures of every step change (the viewer's state-change motion), ending with a step back to the first state so the loop has no hard cut.
 
 ```sh
 pwsh scripts/record-readme-gif.ps1
@@ -132,14 +132,16 @@ pwsh scripts/record-readme-gif.ps1 -Browser 'C:/Program Files/Google/Chrome/Appl
 
 | Tool | Use |
 |---|---|
-| Edge or Chrome | Headless screenshots. Found in the usual Windows install folders, then on `PATH`; `-Browser` names an executable |
-| ffmpeg | Encodes the frames into one looping GIF |
+| Edge or Chrome | One headless session driven over the DevTools protocol on `127.0.0.1` (a throwaway profile under `artifacts/readme-gif/profile`; the browser is stopped by process id when the script ends). Found in the usual Windows install folders, then on `PATH`; `-Browser` names an executable |
+| ffmpeg | Encodes the pictures, with their own delays, into one looping GIF |
 | Python | Serves the locally built site on `127.0.0.1` (the viewer needs http, not `file://`) |
 
 - The script builds the site into `artifacts/readme-gif/` with `scripts/build-workflow-pages.ps1`, so the committed `docs/workflows` stays untouched and no deployed site is needed.
-- Output: `docs/images/readme-walkthrough.gif`, written under a temp name and moved only after every check passes (diagram rendered per frame, frames differ, size under 5000000 bytes). A failed run leaves the committed GIF as it was.
+- It clicks each state node in turn and keeps the screencast pictures (fallback: `Page.captureScreenshot` polling). Rests last 2.5 s; in-between pictures keep their real delay (40 to 400 ms).
+- Checks, each failing the run with a message naming the step: every step change has at least 2 consecutive in-between pictures that differ from each other and from both rests (`no in-between picture for <from> -> <to>`); each rest shows the diagram with that state selected, its detail panel and the highlighted configuration lines; the viewer's computed durations are real (detail panel, selection, highlight, dimming fade, action unfold: more than 0 and under 0.5 s); with reduced motion on, a state click and an action click show no in-between picture and every duration is 0.
+- Output: `docs/images/readme-walkthrough.gif`, written under a temp name and moved only after every check passes and the size is under 5000000 bytes. A failed run keeps the committed GIF as it was.
 - `-Aw <command>` passes the command that runs `aw` (for example `dotnet,<path>/AgentWorkflow.Cli.dll`) to `scripts/build-workflow-pages.ps1`; without it that script builds the Release CLI once.
-- Rerun after a change to the viewer UI or to `samples/readme.workflow.yaml`, then commit the GIF.
+- Rerun after a change to the viewer UI, its motion or to `samples/readme.workflow.yaml`, then commit the GIF. CI does not run it (no browser there); `ReadmeViewerLinkTests` checks the committed GIF's frame delays and size.
 - A missing tool stops the run with `record-readme-gif: <tool> not found`.
 
 ## Role agents and models

@@ -48,6 +48,23 @@ public sealed class WorkflowViewerDocsTests
         Guide.ShouldContain("Each move name on a state line is labelled on its own, placed apart from the other labels");
     }
 
+    // US-502 M15
+    [Fact]
+    public void Guide_lists_motion_its_bound_and_reduced_motion()
+    {
+        var motion = Section(Guide, "Motion");
+
+        motion.ShouldContain("under half a second");
+        motion.ShouldContain("**State change.**");
+        motion.ShouldContain("detail panel");
+        motion.ShouldContain("configuration panel");
+        motion.ShouldContain("**Action unfold.**");
+        motion.ShouldContain("**Fades.**");
+        motion.ShouldContain("dimming");
+        motion.ShouldContain("prefers-reduced-motion: reduce");
+        motion.ShouldContain("all of the above stop");
+    }
+
     // TC41
     [Fact]
     public void Guide_shows_absolute_and_relative_url_forms_type_state_copy_link_and_the_picked_file_sentence()

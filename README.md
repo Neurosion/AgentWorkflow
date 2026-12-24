@@ -10,6 +10,15 @@ AgentWorkflow keeps a team of AI agents on your process. You write the process o
 
 [![The readme workflow in the workflow viewer, stepping through backlog, ready, in-review and done with each state's moves](docs/images/readme-walkthrough.gif)](https://neurosion.github.io/AgentWorkflow/viewer/index.html?url=../workflows/readme.json)
 
+The GIF shows the readme workflow, the one story workflow the examples below use. A story moves through these steps in order:
+
+1. `backlog`: an analyst defines the story.
+2. `ready`: a dev builds it.
+3. `in-review`: a reviewer checks it.
+4. `done`: the story is finished.
+
+The viewer has three panels. The diagram shows the steps and the moves between them. The detail panel shows the selected step: who may act, and each move with its roles and rules. The configuration panel shows the workflow file, with the lines that define the selected step highlighted.
+
 Explore this workflow yourself in the [workflow viewer](https://neurosion.github.io/AgentWorkflow/viewer/index.html?url=../workflows/readme.json).
 
 - [The problem](#the-problem)
