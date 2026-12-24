@@ -49,6 +49,20 @@ public sealed class ViewerLabelTests
         return host;
     }
 
+    // Shared by the cases that read every shipped sample. The Jint host is not thread-safe: the caches stay private to this class, whose cases run one at a time.
+    private static readonly OnceCache<string, JsHost> Hosts = new(file => GraphHost(WorkflowExportTests.Export(file)));
+
+    private static readonly OnceCache<(string File, string Opened), Dump> Layouts = new(key => Laid(Hosts.Get(key.File), key.Opened));
+
+    // Cases only read the returned Dump; it is shared.
+    private static Dump SampleLayout(string file, string opened = "everyType()")
+    {
+        var key = (Path.GetFullPath(file), opened);
+        var dump = Layouts.Get(key);
+        TestContext.Current.TestOutputHelper?.WriteLine($"layout {Path.GetFileName(file)} {opened}: computed {Layouts.Computed(key)}");
+        return dump;
+    }
+
     private static Label ReadLabel(JsonElement e) =>
         new(e.GetProperty("text").GetString()!, e.GetProperty("full").GetString()!, e.GetProperty("cx").GetDouble(), e.GetProperty("cy").GetDouble(), e.GetProperty("w").GetDouble(), e.GetProperty("h").GetDouble());
 
@@ -194,7 +208,7 @@ public sealed class ViewerLabelTests
         var found = new List<string>();
         foreach (var file in files)
         {
-            var dump = Laid(GraphHost(WorkflowExportTests.Export(file)));
+            var dump = SampleLayout(file);
             found.AddRange(StateMapCollisions(Path.GetFileName(file), dump));
         }
 
@@ -209,10 +223,9 @@ public sealed class ViewerLabelTests
         var labelled = 0;
         foreach (var file in SampleFiles())
         {
-            var host = GraphHost(WorkflowExportTests.Export(file));
             foreach (var opened in new[] { "everyType()", "new Set()" })
             {
-                var dump = Laid(host, opened);
+                var dump = SampleLayout(file, opened);
                 labelled += dump.Lines.Length;
                 foreach (var group in dump.Lines.GroupBy(l => (l.Type, l.ToType, l.Kind)))
                 {
@@ -428,7 +441,7 @@ public sealed class ViewerLabelTests
     [Fact]
     public void A_wire_group_label_joins_the_distinct_triggers_of_its_members()
     {
-        var dump = Laid(GraphHost(WorkflowExportTests.Export(Path.Combine(Samples, "agentworkflow.workflow.yaml"))));
+        var dump = SampleLayout(Path.Combine(Samples, "agentworkflow.workflow.yaml"));
 
         var joined = 0;
         foreach (var group in dump.Lines.GroupBy(l => (l.Type, l.ToType, l.Kind)))
@@ -448,7 +461,7 @@ public sealed class ViewerLabelTests
         var found = new List<string>();
         foreach (var file in SampleFiles())
         {
-            found.AddRange(OffRoute(Path.GetFileName(file), Laid(GraphHost(WorkflowExportTests.Export(file)))));
+            found.AddRange(OffRoute(Path.GetFileName(file), SampleLayout(file)));
         }
 
         found.AddRange(OffRoute("labels-three-moves.json", Laid(GraphHost(Fixture("labels-three-moves.json")))));
