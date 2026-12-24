@@ -5,7 +5,7 @@ namespace AgentWorkflow.Cli.Agents.Sessions;
 
 // Builds what one agent may see: its own credential, an allowlisted environment, a server config and key-dir deny
 // rules. The parent environment is read only through getEnv, only for allowlisted names.
-public sealed class AgentSessionFactory(AgentSessionOptions options, Func<string, string?> getEnv)
+public sealed class AgentSessionFactory(AgentSessionOptions options, Func<string, string?> getEnv, TimeProvider? time = null)
 {
     public const string ServerName = "agentworkflow";
     public const string CredentialVariable = "Identity__Credential";
@@ -59,11 +59,11 @@ public sealed class AgentSessionFactory(AgentSessionOptions options, Func<string
             }));
             WriteUserOnly(settings, JsonSerializer.Serialize(new { permissions = new { deny = denyRules } }));
 
-            return Outcome.Ok(new AgentSession(directory, mcpConfig, settings, child, denyRules));
+            return Outcome.Ok(new AgentSession(directory, mcpConfig, settings, child, denyRules, time ?? TimeProvider.System));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException)
         {
-            SessionFiles.DeleteDirectory(directory);
+            SessionFiles.TryDeleteDirectory(directory);
             return Fail($"Agent session could not be created ({ex.GetType().Name}).", launch.Item);
         }
     }

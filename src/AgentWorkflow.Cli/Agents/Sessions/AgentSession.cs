@@ -1,10 +1,15 @@
 namespace AgentWorkflow.Cli.Agents.Sessions;
 
 // Owns the per-agent temp directory holding the MCP config (which carries the credential). The text forms never
-// show the credential; Discard (after server init) or Dispose deletes the directory.
+// show the credential; Discard (after server init) or Dispose deletes the directory. A delete another process blocks
+// (an open handle on Windows) blanks the credential and is retried until the directory is gone or the session is disposed.
 public sealed class AgentSession : IDisposable
 {
+    internal static readonly TimeSpan RetryPeriod = TimeSpan.FromMilliseconds(100);
+
     private readonly object _gate = new();
+    private readonly TimeProvider _time;
+    private ITimer? _retry;
     private bool _discarded;
 
     internal AgentSession(
@@ -12,8 +17,10 @@ public sealed class AgentSession : IDisposable
         string mcpConfigPath,
         string settingsPath,
         IReadOnlyDictionary<string, string> childEnvironment,
-        IReadOnlyList<string> denyRules)
+        IReadOnlyList<string> denyRules,
+        TimeProvider time)
     {
+        _time = time;
         Directory = directory;
         McpConfigPath = mcpConfigPath;
         SettingsPath = settingsPath;
@@ -41,19 +48,54 @@ public sealed class AgentSession : IDisposable
                 return;
             }
 
-            _discarded = true;
-            SessionFiles.DeleteDirectory(Directory);
+            if (SessionFiles.TryDeleteDirectory(Directory))
+            {
+                _discarded = true;
+                return;
+            }
+
+            _retry ??= _time.CreateTimer(_ => Retry(), null, RetryPeriod, RetryPeriod);
         }
     }
 
-    public void Dispose() => Discard();
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            if (_discarded)
+            {
+                return;
+            }
+
+            _discarded = true;
+            _retry?.Dispose();
+            _retry = null;
+            SessionFiles.TryDeleteDirectory(Directory);
+        }
+    }
+
+    private void Retry()
+    {
+        lock (_gate)
+        {
+            if (_discarded || !SessionFiles.TryDeleteDirectory(Directory))
+            {
+                return;
+            }
+
+            _discarded = true;
+            _retry?.Dispose();
+            _retry = null;
+        }
+    }
 
     public override string ToString() => $"AgentSession {{ Directory = {Directory} }}";
 }
 
 internal static class SessionFiles
 {
-    public static void DeleteDirectory(string directory)
+    // True when the directory no longer exists.
+    public static bool TryDeleteDirectory(string directory)
     {
         try
         {
@@ -76,5 +118,7 @@ internal static class SessionFiles
                 }
             }
         }
+
+        return !System.IO.Directory.Exists(directory);
     }
 }

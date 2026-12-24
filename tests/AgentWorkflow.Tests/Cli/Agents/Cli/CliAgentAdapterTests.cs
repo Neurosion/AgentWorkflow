@@ -294,6 +294,12 @@ public sealed class CliAgentAdapterTests : IDisposable
         transcript.ShouldContain(CliAgentAdapter.CutMarker);
     }
 
+    private string ListLeftovers() =>
+        $"Set-Content -LiteralPath '{Out("leftover-after-init.txt")}' ((Get-ChildItem -LiteralPath (Split-Path $cfg) -Force -ErrorAction SilentlyContinue | ForEach-Object {{ $_.Name }}) -join ',')";
+
+    private string[] Leftovers() =>
+        File.ReadAllText(Out("leftover-after-init.txt")).Trim().Split(',', StringSplitOptions.RemoveEmptyEntries);
+
     [Fact]
     public async Task The_session_files_are_deleted_once_the_server_has_initialised_not_only_at_the_end()
     {
@@ -301,13 +307,34 @@ public sealed class CliAgentAdapterTests : IDisposable
         [
             Init(),
             "for ($i = 0; $i -lt 100 -and (Test-Path -LiteralPath $cfg); $i++) { Start-Sleep -Milliseconds 100 }",
-            $"Set-Content -LiteralPath '{Out("config-after-init.txt")}' (Test-Path -LiteralPath $cfg)",
+            ListLeftovers(),
             Result(),
         ]);
 
         await adapter.RunAsync(Launch(), new Recorder(), Ct);
 
-        File.ReadAllText(Out("config-after-init.txt")).Trim().ShouldBe("False");
+        var leftovers = Leftovers();
+        leftovers.ShouldBeEmpty($"files left in the session directory after init: {string.Join(", ", leftovers)}");
+    }
+
+    [Fact]
+    public async Task A_cli_agent_that_holds_the_config_briefly_still_ends_with_no_session_files()
+    {
+        var adapter = Adapter(
+        [
+            "$hold = [System.IO.File]::Open($cfg, 'Open', 'Read', 'ReadWrite')",
+            Init(),
+            "Start-Sleep -Milliseconds 300",
+            "$hold.Dispose()",
+            "for ($i = 0; $i -lt 100 -and (Test-Path -LiteralPath $cfg); $i++) { Start-Sleep -Milliseconds 100 }",
+            ListLeftovers(),
+            Result(),
+        ]);
+
+        await adapter.RunAsync(Launch(), new Recorder(), Ct);
+
+        var leftovers = Leftovers();
+        leftovers.ShouldBeEmpty($"files left in the session directory after init: {string.Join(", ", leftovers)}");
     }
 
     [Fact]

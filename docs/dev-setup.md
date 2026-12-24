@@ -86,6 +86,21 @@ dotnet test
 
 `samples/agentworkflow.dogfood.workflow.yaml` is the copy of `agentworkflow.workflow.yaml` this repo serves for its own items (prefixes `AGENTWF-US-`, `AGENTWF-SPIKE-`, `AGENTWF-IMPR-`). After editing the sample, run `scripts/new-dogfood-workflow.ps1`.
 
+### Test under load
+
+A busy CI runner can break a check that passes on an idle machine. `scripts/test-under-load.ps1` repeats the session-cleanup checks (`The_session_files_are_deleted_once_the_server_has_initialised_not_only_at_the_end` and `An_acp_agent_that_holds_the_config_briefly_still_ends_with_no_session_files`) under load and reports how many runs pass.
+
+```powershell
+./scripts/test-under-load.ps1            # 50 runs, one CPU burner per logical core, one disk writer
+./scripts/test-under-load.ps1 -Runs 10   # fewer runs
+```
+
+- It builds the test project once, starts the load, then runs the two tests `-Runs` times (default 50; below 1 is refused and starts no load).
+- `-Burners` sets the burner count (default: logical cores); `-Configuration` the build configuration (default `Release`).
+- Only the processes it starts are stopped, by id, in `finally`: on a normal end, a failure and Ctrl+C.
+- Log: `.scratch/test-under-load.log` (the process ids, one line per run, the output of each failing run). The last line reads `result: 50/50 passed`.
+- Exit code 0 when every run passed, 1 otherwise.
+
 ## Local pack
 
 `scripts/pack-local.ps1` packs both tools (`AgentWorkflow.Cli` and `AgentWorkflow.Mcp`) into a local folder feed.

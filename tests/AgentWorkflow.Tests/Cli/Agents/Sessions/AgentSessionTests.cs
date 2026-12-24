@@ -46,8 +46,42 @@ public sealed class AgentSessionTests : IDisposable
     private SignedTokenValidator Validator() => SignedTokenValidator.Ecdsa(
         Options.Create(new TokenOptions { PublicKeyPath = TestKeys.Primary.PublicKeyPath }), _clock);
 
-    private AgentSessionFactory Factory(AgentSessionOptions? options = null) =>
-        new(options ?? SessionOptions(), name => _parentEnv.GetValueOrDefault(name));
+    private AgentSessionFactory Factory(AgentSessionOptions? options = null, TimeProvider? time = null) =>
+        new(options ?? SessionOptions(), name => _parentEnv.GetValueOrDefault(name), time);
+
+    private sealed class CountingClock(DateTimeOffset start) : FakeTimeProvider(start)
+    {
+        public int Created { get; private set; }
+
+        public int Disposed { get; private set; }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Created++;
+            return new Tracked(base.CreateTimer(callback, state, dueTime, period), this);
+        }
+
+        private sealed class Tracked(ITimer inner, CountingClock owner) : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                owner.Disposed++;
+                inner.Dispose();
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
+    // A handle another process would hold: delete fails while it is open (Windows).
+    private static FileStream Hold(AgentSession session) =>
+        new(session.McpConfigPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
 
     private AgentSessionOptions SessionOptions() => new(
         "aw",
@@ -240,6 +274,173 @@ public sealed class AgentSessionTests : IDisposable
 
         Directory.Exists(session.Directory).ShouldBeFalse();
         AllFileText().ShouldNotContain(text => text.Contains(launch.Credential));
+    }
+
+    [Fact]
+    public async Task A_delete_blocked_by_another_handle_is_retried_until_the_directory_is_gone()
+    {
+        var clock = new FakeTimeProvider(Start);
+        var launch = await LaunchAsync();
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(launch)).Value;
+        if (!OperatingSystem.IsWindows())
+        {
+            session.Discard();
+            Directory.Exists(session.Directory).ShouldBeFalse();
+            return;
+        }
+
+        var handle = Hold(session);
+        session.Discard();
+
+        Directory.Exists(session.Directory).ShouldBeTrue();
+        File.ReadAllText(session.McpConfigPath).ShouldNotContain(launch.Credential);
+        handle.Dispose();
+        clock.Advance(AgentSession.RetryPeriod);
+        Directory.Exists(session.Directory).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task Repeated_discard_while_locked_starts_one_retry_timer()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var clock = new CountingClock(Start);
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(await LaunchAsync())).Value;
+        var handle = Hold(session);
+
+        for (var i = 0; i < 5; i++)
+        {
+            session.Discard();
+        }
+
+        clock.Created.ShouldBe(1);
+        handle.Dispose();
+        clock.Advance(AgentSession.RetryPeriod);
+        Directory.Exists(session.Directory).ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Dispose_during_retry_stops_the_timer_and_makes_one_last_attempt(bool stillHeld)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var clock = new CountingClock(Start);
+        var launch = await LaunchAsync();
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(launch)).Value;
+        var handle = Hold(session);
+        session.Discard();
+        if (!stillHeld)
+        {
+            handle.Dispose();
+        }
+
+        session.Dispose();
+        clock.Advance(AgentSession.RetryPeriod * 5);
+
+        clock.Disposed.ShouldBe(1);
+        if (stillHeld)
+        {
+            File.ReadAllText(session.McpConfigPath).ShouldNotContain(launch.Credential);
+            handle.Dispose();
+        }
+        else
+        {
+            Directory.Exists(session.Directory).ShouldBeFalse();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Discard_and_dispose_are_idempotent(bool held)
+    {
+        var clock = new CountingClock(Start);
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(await LaunchAsync())).Value;
+        var handle = held && OperatingSystem.IsWindows() ? Hold(session) : null;
+
+        session.Discard();
+        session.Dispose();
+        var createdBefore = clock.Created;
+        session.Dispose();
+        session.Discard();
+        clock.Advance(AgentSession.RetryPeriod * 3);
+        handle?.Dispose();
+
+        clock.Created.ShouldBe(createdBefore);
+    }
+
+    [Fact]
+    public async Task A_directory_removed_by_someone_else_counts_as_gone()
+    {
+        var clock = new CountingClock(Start);
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(await LaunchAsync())).Value;
+        Directory.Delete(session.Directory, true);
+
+        session.Discard();
+
+        clock.Created.ShouldBe(0);
+    }
+
+    [Fact]
+    public void TryDeleteDirectory_reports_whether_the_directory_is_gone()
+    {
+        var plain = Path.Combine(_root, "plain");
+        Directory.CreateDirectory(plain);
+        File.WriteAllText(Path.Combine(plain, "a.txt"), "x");
+        SessionFiles.TryDeleteDirectory(plain).ShouldBeTrue();
+        Directory.Exists(plain).ShouldBeFalse();
+
+        SessionFiles.TryDeleteDirectory(Path.Combine(_root, "missing")).ShouldBeTrue();
+
+        if (OperatingSystem.IsWindows())
+        {
+            var locked = Path.Combine(_root, "locked");
+            Directory.CreateDirectory(locked);
+            var file = Path.Combine(locked, "a.txt");
+            File.WriteAllText(file, "x");
+            using (new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read))
+            {
+                SessionFiles.TryDeleteDirectory(locked).ShouldBeFalse();
+            }
+
+            Directory.Exists(locked).ShouldBeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task The_retry_fires_on_the_period_not_before()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var clock = new FakeTimeProvider(Start);
+        var launch = await LaunchAsync();
+        var session = ((Outcome<AgentSession>.Ok)Factory(time: clock).Create(launch)).Value;
+        var handle = Hold(session);
+        session.Discard();
+
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(AgentSession.RetryPeriod);
+            Directory.Exists(session.Directory).ShouldBeTrue();
+            File.ReadAllText(session.McpConfigPath).ShouldNotContain(launch.Credential);
+        }
+
+        handle.Dispose();
+        clock.Advance(AgentSession.RetryPeriod - TimeSpan.FromMilliseconds(1));
+        Directory.Exists(session.Directory).ShouldBeTrue();
+        clock.Advance(TimeSpan.FromMilliseconds(1));
+        Directory.Exists(session.Directory).ShouldBeFalse();
     }
 
     [Fact]

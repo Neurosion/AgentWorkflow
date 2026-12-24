@@ -170,6 +170,61 @@ public sealed class AcpAgentAdapterTests : IDisposable
 
     private static string TranscriptOf(AgentExit exit) => File.ReadAllText(exit.Transcript!);
 
+    // The adapter reads the config and discards the session before the agent starts, so a spinning watcher plays the
+    // process that holds mcp.json open (Windows). It can lose the race for one run; the test repeats until it wins once.
+    [Fact]
+    public async Task An_acp_agent_that_holds_the_config_briefly_still_ends_with_no_session_files()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var held = 0;
+        for (var attempt = 0; attempt < 30 && held == 0; attempt++)
+        {
+            var before = Directory.GetDirectories(_root, "aw-agent-*").ToHashSet();
+            using var over = new CancellationTokenSource();
+            var watcher = Task.Run(() => HoldConfigBriefly(before, over.Token));
+            var exit = await Within(Adapter().RunAsync(Launch("silent"), new Reports(), Ct));
+            await over.CancelAsync();
+            held += await watcher;
+
+            exit.Kind.ShouldBe(ExitKind.Completed);
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (Directory.GetDirectories(_root, "aw-agent-*").Except(before).Any() && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(50, Ct);
+            }
+
+            var left = Directory.GetDirectories(_root, "aw-agent-*").Except(before).SelectMany(d => Directory.GetFileSystemEntries(d)).ToList();
+            left.ShouldBeEmpty($"session files left after the holder closed: {string.Join(", ", left)}");
+        }
+
+        held.ShouldBeGreaterThan(0, "the watcher never got a handle on mcp.json before the adapter discarded it");
+    }
+
+    private int HoldConfigBriefly(HashSet<string> before, CancellationToken over)
+    {
+        while (!over.IsCancellationRequested)
+        {
+            foreach (var dir in Directory.GetDirectories(_root, "aw-agent-*").Except(before))
+            {
+                try
+                {
+                    using var handle = new FileStream(Path.Combine(dir, "mcp.json"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    Thread.Sleep(300);
+                    return 1;
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+
+        return 0;
+    }
+
     // What ACP reports is what is recorded; turns are not reported, so they stay unknown.
     [Fact]
     public async Task A_finished_turn_reports_the_tokens_ACP_gave_and_unknown_turns()
