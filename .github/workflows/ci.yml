@@ -37,9 +37,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
-    # Measured locally: full test run about 4 min; CI runners get 3x headroom. The per-project test session timeout below fails a hang
-    # with a message before this limit cancels the job silently.
-    timeout-minutes: 30
+    # Three nested limits on the Test step, innermost first: test-run --timeout 25m, step timeout-minutes 35, this job 45. The test-run
+    # timeout fails a hang with a message before the step or job cancels it silently.
+    # Measured: full local `dotnet test --no-build -c Release` 6m 13s wall. CI run 51472930622 AgentWorkflow.Tests: Windows 15m 14s,
+    # macOS 15m 03s, Linux 14m 38s (Windows was 10m 03s in the previous run); the old 15m test-run timeout sat just under that.
+    timeout-minutes: 45
     steps:
       # Full history: GitVersion derives the version from it.
       - uses: actions/checkout@v4
@@ -88,8 +90,8 @@ jobs:
           ./scripts/check-checkout-untouched.ps1 -Repo . -State "$env:RUNNER_TEMP/aw-checkout.state" -Mode Record
 
       - name: Test
-        timeout-minutes: 25
-        run: dotnet test --no-build -c Release --timeout 15m
+        timeout-minutes: 35
+        run: dotnet test --no-build -c Release --timeout 25m
 
       - name: Check the test run left the checkout untouched
         shell: pwsh
