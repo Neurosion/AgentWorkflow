@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using Shouldly;
 using YamlDotNet.RepresentationModel;
 namespace AgentWorkflow.Core.Tests;
@@ -28,7 +29,7 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
         var source = RepoRoot();
         Directory.CreateDirectory(Path.Combine(repo, "scripts"));
         File.Copy(Path.Combine(source, ".gitignore"), Path.Combine(repo, ".gitignore"), overwrite: true);
-        foreach (var script in new[] { "remove-review-checkouts.ps1", "clean-merged-worktrees.ps1" })
+        foreach (var script in new[] { "remove-review-checkouts.ps1", "clean-merged-worktrees.ps1", "cleanup-flags.ps1" })
             File.Copy(Path.Combine(source, "scripts", script), Path.Combine(repo, "scripts", script), overwrite: true);
         Run("git", repo, "add", "-A");
         Run("git", repo, "commit", "-q", "-m", "kit");
@@ -254,6 +255,496 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
         second.Exit.ShouldBe(0, second.Err);
         Directory.Exists(Checkout("rv-T-1")).ShouldBeFalse();
         Directory.Exists(Checkout("rv-T-12")).ShouldBeTrue("rv-T-12 is not a checkout of T-1");
+    }
+
+    // ---- cleanup rules and flag output (clean-merged-worktrees.ps1, remove-review-checkouts.ps1 -EmitFlags) ----
+
+    private string AddTask(string name, string? from = null)
+    {
+        Run("git", Repo, "worktree", "add", "-q", "-b", "task/" + name, Checkout(name), from ?? "main").Exit.ShouldBe(0);
+        return Checkout(name);
+    }
+
+    private static void Commit(string dir, string file, string content, string message = "work")
+    {
+        var full = Path.Combine(dir, file);
+        Directory.CreateDirectory(Path.GetDirectoryName(full)!);
+        File.WriteAllText(full, content);
+        Run("git", dir, "add", "-A", "--", file).Exit.ShouldBe(0);
+        Run("git", dir, "commit", "-q", "-m", message).Exit.ShouldBe(0);
+    }
+
+    private static string Git(string dir, params string[] args)
+    {
+        var r = Run("git", dir, args);
+        r.Exit.ShouldBe(0, r.Err);
+        return r.Out;
+    }
+
+    private (int Exit, string Out, string Err) Clean(string[] ids, params string[] flags)
+    {
+        var args = new[] { "-NoProfile", "-NonInteractive", "-File", Path.Combine(Repo, "scripts", "clean-merged-worktrees.ps1"), "-Id", string.Join(",", ids) };
+        return Run("pwsh", Repo, args.Concat(flags).ToArray());
+    }
+
+    private bool BranchExists(string branch) => Run("git", Repo, "branch", "--list", branch).Out.Length > 0;
+
+    private static List<JsonElement> Items(string stdout)
+    {
+        if (string.IsNullOrWhiteSpace(stdout)) return [];
+        using var doc = JsonDocument.Parse(stdout);
+        doc.RootElement.EnumerateObject().Select(p => p.Name).ShouldBe(["items"]);
+        return doc.RootElement.GetProperty("items").EnumerateArray().Select(e => e.Clone()).ToList();
+    }
+
+    private static string Prop(JsonElement e, string name) => e.GetProperty(name).GetString()!;
+
+    // Story branch s2 and a task whose merge of it is not an ancestor of main; main holds both changes by other commits.
+    private string MergedStoryTask(string name, bool extraInMerge)
+    {
+        Run("git", Repo, "checkout", "-q", "-b", "story").Exit.ShouldBe(0);
+        Commit(Repo, "a.txt", "s2", "s2");
+        Git(Repo, "checkout", "-q", "main");
+        var wt = AddTask(name);
+        Commit(wt, "b.txt", "t", "t");
+        var t = Git(wt, "rev-parse", "HEAD");
+        Git(wt, "merge", "--no-ff", "--no-commit", "-q", "story");
+        if (extraInMerge) File.WriteAllText(Path.Combine(wt, "c.txt"), "extra");
+        Git(wt, "add", "-A");
+        Git(wt, "commit", "-q", "-m", "Mt");
+        Git(Repo, "merge", "--no-ff", "-q", "-m", "land story", "story");
+        Git(Repo, "cherry-pick", t);
+        return wt;
+    }
+
+    private void Ignored(string wt, string folder)
+    {
+        Directory.CreateDirectory(Path.Combine(wt, folder));
+        File.WriteAllText(Path.Combine(wt, folder, "x.txt"), "x");
+    }
+
+    [Fact]
+    public void Artifacts_and_agentworkflow_folders_do_not_keep_a_merged_copy()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        Ignored(wt, "artifacts");
+        Ignored(wt, ".agentworkflow");
+
+        var r = Clean(["S-1"], "-Apply");
+
+        r.Exit.ShouldBe(0, r.Out + r.Err);
+        Directory.Exists(wt).ShouldBeFalse();
+        BranchExists("task/S-1.a").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_task_that_merged_the_story_in_is_removed_and_its_branch_force_deleted()
+    {
+        Init();
+        var wt = MergedStoryTask("S-1.a", extraInMerge: false);
+        Run("git", Repo, "merge-base", "--is-ancestor", "task/S-1.a", "main").Exit.ShouldNotBe(0);
+        Git(Repo, "cherry", "main", "task/S-1.a").ShouldNotContain("+");
+
+        var r = Clean(["S-1"], "-Apply");
+
+        r.Exit.ShouldBe(0, r.Out + r.Err);
+        Directory.Exists(wt).ShouldBeFalse();
+        BranchExists("task/S-1.a").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void A_merge_that_holds_content_main_lacks_keeps_the_copy_with_an_unmerged_flag()
+    {
+        Init();
+        var wt = MergedStoryTask("S-1.a", extraInMerge: true);
+        Git(Repo, "cherry", "main", "task/S-1.a").ShouldNotContain("+");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(wt).ShouldBeTrue();
+        BranchExists("task/S-1.a").ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|unmerged-commits");
+    }
+
+    [Fact]
+    public void A_unique_commit_keeps_the_copy_and_files_one_flag_in_landing_mode()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        Commit(wt, "u.txt", "u");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(wt).ShouldBeTrue();
+        BranchExists("task/S-1.a").ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "type").ShouldBe("flag");
+        Prop(items[0], "category").ShouldBe("cleanup-skipped");
+        Prop(items[0], "title").ShouldContain("agents/worktrees/S-1.a");
+        Prop(items[0], "title").ShouldContain("unmerged commits on task/S-1.a");
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|unmerged-commits");
+    }
+
+    [Fact]
+    public void Unsaved_tracked_changes_are_kept_byte_identical_and_flagged()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        File.WriteAllText(Path.Combine(wt, "README.md"), "edited");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        File.ReadAllText(Path.Combine(wt, "README.md")).ShouldBe("edited");
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldEndWith("unsaved changes to tracked files");
+        Prop(items[0], "description").ShouldContain("README.md");
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|unsaved-changes");
+    }
+
+    [Fact]
+    public void An_untracked_file_keeps_the_copy_and_is_named_in_the_flag()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        File.WriteAllText(Path.Combine(wt, "notes.txt"), "n");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        File.Exists(Path.Combine(wt, "notes.txt")).ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldEndWith("untracked files: notes.txt");
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|untracked-files");
+    }
+
+    [Theory]
+    [InlineData(".env")]
+    [InlineData("artifacts2/x.txt")]
+    [InlineData("x/artifacts/y.txt")]
+    public void An_ignored_file_outside_the_removable_folders_keeps_the_copy(string file)
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        File.AppendAllText(Path.Combine(Repo, ".git", "info", "exclude"), "\n.env\nartifacts2/\nx/artifacts/\n");
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(wt, file))!);
+        File.WriteAllText(Path.Combine(wt, file), "x");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        Directory.Exists(wt).ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldContain("ignored files present: ");
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|ignored-files");
+    }
+
+    [Fact]
+    public void Obsolete_story_removes_the_story_copy_and_all_task_copies_with_their_branches_and_no_flag()
+    {
+        Init();
+        Run("git", Repo, "worktree", "add", "-q", "-b", "agents/worktrees/S-1", Checkout("S-1")).Exit.ShouldBe(0);
+        AddTask("S-1.a");
+        AddTask("S-1.b");
+
+        var r = Clean(["S-1"], "-KeepUnmergedBranch", "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBeEmpty();
+        foreach (var n in new[] { "S-1", "S-1.a", "S-1.b" }) Directory.Exists(Checkout(n)).ShouldBeFalse(n);
+        BranchExists("task/S-1.a").ShouldBeFalse();
+        BranchExists("task/S-1.b").ShouldBeFalse();
+        BranchExists("agents/worktrees/S-1").ShouldBeFalse();
+    }
+
+    [Fact]
+    public void Obsolete_task_leaves_its_sibling_untouched()
+    {
+        Init();
+        AddTask("S-1.a");
+        var b = AddTask("S-1.b");
+        var head = Git(b, "rev-parse", "HEAD");
+
+        var r = Clean(["S-1.a"], "-KeepUnmergedBranch", "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(Checkout("S-1.a")).ShouldBeFalse();
+        BranchExists("task/S-1.a").ShouldBeFalse();
+        Directory.Exists(b).ShouldBeTrue();
+        BranchExists("task/S-1.b").ShouldBeTrue();
+        Git(b, "rev-parse", "HEAD").ShouldBe(head);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Obsolete_with_a_dirty_copy_keeps_it_and_flags_it(bool untracked)
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        File.WriteAllText(Path.Combine(wt, untracked ? "new.txt" : "README.md"), "dirty");
+
+        var r = Clean(["S-1.a"], "-KeepUnmergedBranch", "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        File.ReadAllText(Path.Combine(wt, untracked ? "new.txt" : "README.md")).ShouldBe("dirty");
+        BranchExists("task/S-1.a").ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "signature").ShouldBe(untracked ? "cleanup-skipped|system|untracked-files" : "cleanup-skipped|system|unsaved-changes");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void An_id_matches_itself_and_its_dotted_children_but_not_longer_ids(bool keepUnmerged)
+    {
+        Init();
+        foreach (var n in new[] { "S-1", "S-1.a", "S-10", "S-10.a", "S-1x" }) AddTask(n);
+        var flags = keepUnmerged ? new[] { "-KeepUnmergedBranch", "-Apply" } : new[] { "-Apply" };
+
+        var r = Clean(["S-1"], flags);
+
+        r.Exit.ShouldBe(0, r.Out + r.Err);
+        foreach (var n in new[] { "S-1", "S-1.a" }) { Directory.Exists(Checkout(n)).ShouldBeFalse(n); BranchExists("task/" + n).ShouldBeFalse(n); }
+        foreach (var n in new[] { "S-10", "S-10.a", "S-1x" }) { Directory.Exists(Checkout(n)).ShouldBeTrue(n); BranchExists("task/" + n).ShouldBeTrue(n); }
+    }
+
+    [Fact]
+    public void A_trailing_dot_on_the_id_matches_like_the_bare_id()
+    {
+        Init();
+        foreach (var n in new[] { "S-1", "S-1.a", "S-10" }) AddTask(n);
+
+        var r = Clean(["S-1."], "-Apply");
+
+        r.Exit.ShouldBe(0, r.Out + r.Err);
+        Directory.Exists(Checkout("S-1")).ShouldBeFalse();
+        Directory.Exists(Checkout("S-1.a")).ShouldBeFalse();
+        Directory.Exists(Checkout("S-10")).ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Assistant_isolation_copies_are_never_touched(bool obsolete)
+    {
+        Init();
+        var claude = Path.Combine(Repo, ".claude", "worktrees");
+        Git(Repo, "worktree", "add", "-q", "-b", "claude/S-1.a", Path.Combine(claude, "S-1.a"));
+        Git(Repo, "worktree", "add", "-q", "-b", "claude/agent-abc", Path.Combine(claude, "agent-abc"));
+        var heads = new[] { "S-1.a", "agent-abc" }.Select(n => Git(Path.Combine(claude, n), "rev-parse", "HEAD")).ToArray();
+
+        var r = Clean(["S-1"], obsolete ? new[] { "-KeepUnmergedBranch", "-EmitFlags", "-Apply" } : new[] { "-EmitFlags", "-Apply" });
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBeEmpty();
+        foreach (var n in new[] { "S-1.a", "agent-abc" }) Directory.Exists(Path.Combine(claude, n)).ShouldBeTrue(n);
+        BranchExists("claude/S-1.a").ShouldBeTrue();
+        BranchExists("claude/agent-abc").ShouldBeTrue();
+        Git(Path.Combine(claude, "S-1.a"), "rev-parse", "HEAD").ShouldBe(heads[0]);
+    }
+
+    [Fact]
+    public void Obsolete_removes_a_clean_copy_with_unique_commits_but_keeps_its_branch_without_a_flag()
+    {
+        Init();
+        var wt = AddTask("S-1.c");
+        Commit(wt, "u1.txt", "1");
+        Commit(wt, "u2.txt", "2");
+        var shas = Git(Repo, "rev-list", "main..task/S-1.c").Split('\n');
+
+        var r = Clean(["S-1.c"], "-KeepUnmergedBranch", "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBeEmpty();
+        r.Err.ShouldContain("KEEP branch task/S-1.c");
+        Directory.Exists(wt).ShouldBeFalse();
+        Git(Repo, "rev-list", "main..task/S-1.c").Split('\n').ShouldBe(shas, ignoreOrder: true);
+    }
+
+    [Fact]
+    public void Stdout_is_one_json_object_with_one_entry_per_kept_copy_and_logs_go_to_stderr()
+    {
+        Init();
+        var dirty = AddTask("S-1.a");
+        File.WriteAllText(Path.Combine(dirty, "README.md"), "edited");
+        var untracked = AddTask("S-1.b");
+        File.WriteAllText(Path.Combine(untracked, "n.txt"), "n");
+        var unmerged = AddTask("S-1.c");
+        Commit(unmerged, "u.txt", "u");
+        var removable = AddTask("S-1.d");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        var items = Items(r.Out);
+        items.Select(i => Prop(i, "signature")).ShouldBe(
+            ["cleanup-skipped|system|unsaved-changes", "cleanup-skipped|system|untracked-files", "cleanup-skipped|system|unmerged-commits"], ignoreOrder: true);
+        r.Err.ShouldContain("DO   remove worktree S-1.d");
+        r.Err.ShouldContain("SKIP S-1.c");
+        Directory.Exists(removable).ShouldBeFalse();
+    }
+
+    [Fact]
+    public void No_kept_copies_means_empty_stdout()
+    {
+        Init();
+        AddTask("S-1.a");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_main_tree_off_main_aborts_with_one_flag_and_exit_0()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        Git(Repo, "checkout", "-q", "-b", "other");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(wt).ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldContain("cleanup did not run:");
+    }
+
+    [Fact]
+    public void A_detached_copy_is_kept_with_a_detached_head_flag()
+    {
+        Init();
+        AddCheckout("S-1.a");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        Directory.Exists(Checkout("S-1.a")).ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldEndWith("detached HEAD");
+    }
+
+    [Fact]
+    public void A_locked_copy_is_flagged_and_the_others_are_still_cleaned()
+    {
+        Init();
+        var locked = AddTask("S-1.a");
+        var other = AddTask("S-1.b");
+        Git(Repo, "worktree", "lock", locked);
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(other).ShouldBeFalse();
+        Directory.Exists(locked).ShouldBeTrue();
+        BranchExists("task/S-1.a").ShouldBeTrue();
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldEndWith("worktree remove failed");
+    }
+
+    [Fact]
+    public void A_leftover_branch_with_a_merged_history_is_deleted_and_a_unique_one_follows_the_mode()
+    {
+        Init();
+        MergedStoryTask("S-1.a", extraInMerge: false);
+        Git(Repo, "branch", "task/S-1.d", "task/S-1.a");
+        Git(Repo, "checkout", "-q", "-b", "task/S-1.e");
+        Commit(Repo, "e.txt", "e");
+        Git(Repo, "checkout", "-q", "main");
+
+        var landing = Clean(["S-1.d", "S-1.e"], "-EmitFlags", "-Apply");
+
+        BranchExists("task/S-1.d").ShouldBeFalse();
+        BranchExists("task/S-1.e").ShouldBeTrue();
+        var items = Items(landing.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|unmerged-commits");
+
+        var obsolete = Clean(["S-1.e"], "-KeepUnmergedBranch", "-EmitFlags", "-Apply");
+
+        BranchExists("task/S-1.e").ShouldBeTrue();
+        obsolete.Out.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void A_second_run_is_a_no_op()
+    {
+        Init();
+        AddTask("S-1.a");
+        Clean(["S-1"], "-EmitFlags", "-Apply").Exit.ShouldBe(0);
+
+        var again = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        again.Exit.ShouldBe(0, again.Err);
+        again.Out.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void Odd_file_names_round_trip_through_the_flag_json()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        var names = new[] { "with space.txt", "caf\u00e9 \u65e5\u672c.txt", new string('n', 150) + ".txt" };
+        foreach (var n in names) File.WriteAllText(Path.Combine(wt, n), "x");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        foreach (var n in names) Prop(items[0], "description").ShouldContain(n);
+        Prop(items[0], "title").ShouldNotContain("\n");
+    }
+
+    [Fact]
+    public void A_dry_run_removes_nothing_and_emits_no_json()
+    {
+        Init();
+        var clean = AddTask("S-1.a");
+        var dirty = AddTask("S-1.b");
+        File.WriteAllText(Path.Combine(dirty, "README.md"), "edited");
+
+        var r = Clean(["S-1"], "-EmitFlags");
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBeEmpty();
+        Directory.Exists(clean).ShouldBeTrue();
+        Directory.Exists(dirty).ShouldBeTrue();
+        BranchExists("task/S-1.a").ShouldBeTrue();
+    }
+
+    [Fact]
+    public void Review_checkout_cleanup_emits_one_flag_per_kept_checkout_and_exits_0()
+    {
+        Init();
+        AddCheckout("rv-T-1");
+        File.WriteAllText(Path.Combine(Checkout("rv-T-1"), "stray.txt"), "x");
+        AddCheckout("rv-T-1.b");
+        var script = Path.Combine(Repo, "scripts", "remove-review-checkouts.ps1");
+
+        var r = Run("pwsh", Repo, "-NoProfile", "-NonInteractive", "-File", script, "-Repo", Repo, "-Id", "T-1", "-EmitFlags");
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Err.ShouldContain("kept agents/worktrees/rv-T-1 for T-1: uncommitted changes");
+        var items = Items(r.Out);
+        items.Count.ShouldBe(1);
+        Prop(items[0], "title").ShouldBe("Cleanup kept agents/worktrees/rv-T-1: uncommitted changes");
+        Prop(items[0], "category").ShouldBe("cleanup-skipped");
+        Directory.Exists(Checkout("rv-T-1.b")).ShouldBeFalse();
+        var none = Run("pwsh", Repo, "-NoProfile", "-NonInteractive", "-File", script, "-Repo", Repo, "-Id", "T-9", "-EmitFlags");
+        none.Exit.ShouldBe(0);
+        none.Out.ShouldBeEmpty();
     }
 
     public static TheoryData<string, string, string> ReviewTransitions() => new()

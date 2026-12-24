@@ -21,24 +21,29 @@ public sealed class EffectsExecutor<TPlan>(IPlanExecutor<TPlan> inner, ICommandR
         if (!result.IsOk) return result;
 
         var failures = new List<AfterFailure>(result.Value!.AfterFailures);
+        var followUps = new List<Event>(result.Value.FollowUps ?? []);
         foreach (var after in plan.Effects)
         {
-            var failure = await Run(after, ct);
+            var (failure, followUp) = await Run(after, ct);
             if (failure is not null) failures.Add(failure);
+            if (followUp is not null) followUps.Add(followUp);
         }
-        return new Outcome<ExecResult>.Ok(result.Value with { AfterFailures = failures });
+        return new Outcome<ExecResult>.Ok(result.Value with { AfterFailures = failures, FollowUps = followUps });
     }
 
-    private async Task<AfterFailure?> Run(PlannedAfter after, CancellationToken ct)
+    // A `fire` step that ran gives the event the caller submits; a failure (including stdout that is not one JSON object) gives no event.
+    private async Task<(AfterFailure? Failure, Event? FollowUp)> Run(PlannedAfter after, CancellationToken ct)
     {
         var fetched = await store.Fetch(after.ItemId, ct);
-        if (!fetched.IsOk) return Fail(after, fetched.Violation!);
+        if (!fetched.IsOk) return (Fail(after, fetched.Violation!), null);
         var item = fetched.Value;
-        if (item is null) return Fail(after, new Violation("unknown-item", $"Unknown item '{after.ItemId}'."));
+        if (item is null) return (Fail(after, new Violation("unknown-item", $"Unknown item '{after.ItemId}'.")), null);
         var inputs = Resolve(after.Call.Inputs, after.Bag);
-        if (!inputs.IsOk) return Fail(after, inputs.Violation!);
+        if (!inputs.IsOk) return (Fail(after, inputs.Violation!), null);
         var invoked = await registry.Invoke(after.Call.Name, new CommandContext(item, after.Actor, inputs.Value!, new DiscardBuffer(), store as IItemIndex), ct);
-        return invoked.IsOk ? null : Fail(after, invoked.Violation!);
+        if (!invoked.IsOk) return (Fail(after, invoked.Violation!), null);
+        var followed = AfterFire.Follow(after.Call, after.ItemId, Engine.ActorName(after.Bag), invoked.Value!.Value);
+        return followed.IsOk ? (null, followed.Value) : (Fail(after, followed.Violation!), null);
     }
 
     private static AfterFailure Fail(PlannedAfter after, Violation v) => new(after.Action, after.Call.Name, v);

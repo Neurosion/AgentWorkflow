@@ -42,9 +42,11 @@ Every claiming role may `ask` and `release`. Definition readers (orchestrator) h
 - Code work only in the claim's worktree `agents/worktrees/<task-id>`, branch `task/<task-id>`.
 - The task claim opens it (`before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]` in `samples/agentworkflow.workflow.yaml`): a new branch is cut from the tip of `main`; an existing branch or worktree is reused, so a re-claim changes nothing. If the claim is refused with `before-failed`, nothing was opened: `report-issue(tooling)`, never create the worktree by hand.
 - Merge only at a `merging` stage (dev); landing submits `{}`, server runs the merge, then removes the story worktree and deletes its branch (`-d`, so unmerged work is kept). If landing reports `unfired` cleanup, tell the human.
-- Story landing removes the story's task worktrees (`agents/worktrees/<story id>.*`) and their `.scratch/`.
+- Story landing removes the story's task worktrees (`agents/worktrees/<story id>.*`) and their `.scratch/`. A copy holding only ignored `artifacts/`, `.agentworkflow/`, `bin/`, `obj/` or `.scratch/` counts as clean; a task branch whose commits are all on main (also by patch equivalence) is deleted.
+- A copy cleanup keeps (unsaved changes, untracked or other ignored files, unmerged commits) becomes one open `flag` child of the item (`cleanup-skipped`, role `system`), also under an item already `done`; the item then shows `blocked`. Find them with `query_work_items {type: flag, status: open}`.
+- Moving a story or task to `obsolete` (`obsoleted`, task `retired`) removes its clean copies; a branch with commits not on main is kept, with no flag. Another story's copies (`S-10` vs `S-1`) and `.claude/worktrees/` are never touched.
 - A reviewer needing a code checkout makes one per item: `git -C <repo-root> worktree add --detach agents/worktrees/rv-<item-id> <ref>`; `<item-id>` is the item you claimed.
-- Workflow `after` steps (`remove-review-checkouts`, see `samples/commands.yaml`) remove a clean `rv-<item-id>` when the review passes or is sent back, and at landing. A dirty one is kept and named in the submit result's `unfired`: copy that line into your report Blockers.
+- Workflow `after` steps (`remove-review-checkouts`, see `samples/commands.yaml`) remove a clean `rv-<item-id>` when the review passes or is sent back, and at landing. At landing and obsolete moves a dirty one is kept and filed as a flag (above); at review transitions it is kept and named in the submit result's `unfired`: copy that line into your report Blockers.
 
 ## Scope and filed children
 

@@ -5,7 +5,10 @@ namespace AgentWorkflow.Core.Contracts;
 // Input values: a "$name" string resolves from the run bag (event data plus earlier `As` outputs); anything else is a literal.
 // Link: set on an action-level guard that came from a link kind's `if:`. A false result (or a `link-unsatisfied` violation from the
 // command) then refuses the action with `link-unsatisfied` naming the link, instead of the guard's own code.
-public sealed record CommandCall(string Name, IReadOnlyDictionary<string, object?>? Inputs = null, string? As = null, CommandCall? If = null, string? Link = null);
+// Fire: on an `after` call only. When the command succeeds with non-blank stdout, the stdout (one JSON object) is submitted as this
+// trigger on the same item, as role `system`, once the move has committed (see AfterFire).
+public sealed record CommandCall(
+    string Name, IReadOnlyDictionary<string, object?>? Inputs = null, string? As = null, CommandCall? If = null, string? Link = null, string? Fire = null);
 
 // Matches when Name equals and every Data entry equals the event's Data entry.
 public sealed record EventMatch(string Name, IReadOnlyDictionary<string, object?>? Data = null);

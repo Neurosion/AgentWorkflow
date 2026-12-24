@@ -87,6 +87,12 @@ actions:
     description: "Flags a problem found along the way and leaves the item as it is."
     roles: everyone
     output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
+  # Fired by a cleanup step (`fire: cleanup-skipped`) with the step's JSON output: files one flag per work copy the cleanup kept. No `after`, so a
+  # fired submit starts no further command.
+  cleanup-skipped:
+    description: "Files one flag per work copy that cleanup kept."
+    roles: system
+    output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}
   # Files an improvement under the item it fires on; `aw improve intake` fires it on the improvements item (docs/configuration.md#improve-aw-improve).
   file-improvement:
     description: "Files an improvement under the improvements item."
@@ -284,6 +290,9 @@ types:
               - {children: {type: finding, all-in: {class: terminal}, min: 0}}
               - {children: {type: code-review, all-in: {class: terminal}, min: 0}}
               - {children: {type: security-review, all-in: {class: terminal}, min: 0}}
+            after:
+              - {command: clean-obsolete-worktrees, fire: cleanup-skipped}
+              - {command: remove-review-checkouts, with: {report: flags}, fire: cleanup-skipped}
           report-issue:
           priority-set:
           # Terminates every open descendant in the same action; each child type needs a system exit (checked at load).
@@ -306,6 +315,9 @@ types:
               - {target: children, types: [finding], states: {class: non-terminal}, fire: cancelled}
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
             description: "A human records work landed outside the workflow as done."
+      - in: [done, obsolete]
+        actions:
+          cleanup-skipped:
       - in: [non-terminal, terminal]
         actions:
           tags-added:
@@ -542,8 +554,8 @@ types:
               - remove-worktree
               - {command: delete-branch, with: {ref: "agents/worktrees/{item.id}"}}
               # Task worktrees of the story and any review checkouts; a dirty one is kept and reported as unfired.
-              - clean-task-worktrees
-              - remove-review-checkouts
+              - {command: clean-task-worktrees, fire: cleanup-skipped}
+              - {command: remove-review-checkouts, with: {report: flags}, fire: cleanup-skipped}
             description: "A dev lands the story branch into main once the checks pass."
           # A quick fix lands its own branch; the checks of its submit run again first, on the head that is merged.
           quick-landed:
@@ -568,7 +580,7 @@ types:
             after:
               - remove-worktree
               - {command: delete-branch, with: {ref: "{branch}"}}
-              - remove-review-checkouts
+              - {command: remove-review-checkouts, with: {report: flags}, fire: cleanup-skipped}
             description: "A dev lands a quick fix's branch into main after its checks run again."
           # A refused landing of a task-based story: back to the architect with fresh reviews for the new head. The merge worktree goes; passed
           # reviews stay passed, the new pending ones hold reviews-passed until they are done. A quick fix uses `rebuild`.
@@ -692,6 +704,9 @@ types:
             effects:
               - {target: children, types: [finding], states: {class: non-terminal}, fire: cancelled}
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
+            after:
+              - {command: clean-obsolete-worktrees, fire: cleanup-skipped}
+              - {command: remove-review-checkouts, with: {report: flags}, fire: cleanup-skipped}
           report-issue:
           scope-revised: {roles: [architect, human]}
       # In place only while the task waits in backlog: in-review a reviewer is reading, and a dev builds in-progress.
@@ -703,6 +718,12 @@ types:
             effects:
               - {target: children, types: [finding], states: {class: non-terminal}, fire: cancelled}
               - {target: children, types: [flag], states: {class: non-terminal}, fire: superseded}
+            after:
+              - {command: clean-obsolete-worktrees, fire: cleanup-skipped}
+              - {command: remove-review-checkouts, with: {report: flags}, fire: cleanup-skipped}
+      - in: obsolete
+        actions:
+          cleanup-skipped:
       - in: [non-terminal, terminal]
         actions:
           tags-added:

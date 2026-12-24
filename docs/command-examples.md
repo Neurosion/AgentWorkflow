@@ -16,6 +16,7 @@ How steps behave:
 - `env` lists the only variables the child process sees. The examples leave it out unless it matters; the sample catalog sets it on every command.
 - The examples show only the action. A real action also needs `uses: leave` (or its own lease handling), as in the samples.
 - Steps in `before` run in order; after a failure the later ones do not run.
+- `fire: <trigger>` on an `after` step submits the command's JSON stdout as that trigger on the same item (role `system`) once the item is committed. Example: `{command: clean-task-worktrees, fire: cleanup-skipped}` files one flag per work copy the cleanup kept. Blank stdout files nothing; a failure goes to `unfired`. See [workflow reference](workflow-reference.md#commands).
 - Without `--commands`, `validate-workflow` fails a workflow that names a command.
 
 ## Lint gate

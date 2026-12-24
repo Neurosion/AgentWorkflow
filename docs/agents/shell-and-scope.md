@@ -14,6 +14,7 @@ For every role that edits or runs git. Loop rules: [workflow-loop.md](workflow-l
 - A claim may open the worktree for you. If that claim is refused with `before-failed`, nothing was opened: raise it, and never create the worktree by hand.
 - Push, merge and worktree removal only where your workflow move or role prompt says so.
 - A submit that reports `unfired` cleanup: tell the human.
+- Where the workflow files a flag for a work copy that cleanup kept (a landing or an obsolete move), the flag is an open child of the item, and the item shows `blocked` while it is open. Read the flag for the copy and the reason, then commit or discard the work and rerun the cleanup script named in it.
 
 ## Scratch and review checkouts
 

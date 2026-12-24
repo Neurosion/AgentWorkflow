@@ -162,6 +162,7 @@ flowchart LR
    - `RollForwardExecutor` applies the writes with token-checked puts, the moved item last, then closes the log.
    - A stale token is `stale-token`, retried by `RetryingEngine`.
 4. `after` commands run once the plan has committed. A failure is reported in `unfired`.
+   - A step with `fire: <trigger>` whose command prints a JSON object gives a follow-up event (`AfterFire.Follow`): a `submit` of that trigger on the same item, as role `system`. `EffectsExecutor` returns it in `ExecResult.FollowUps`; `PlanningEngine` submits each as its own run once the commit is done. A refused follow-up is an after failure and the committed move stays.
 
 `submit(..., dryRun: true)` runs steps 1 and 2 only and returns the preview.
 

@@ -85,7 +85,10 @@ public interface IPlanner
     Task<Outcome<Plan>> Plan(Event @event, CancellationToken ct = default);
 }
 
-public sealed record ExecResult(IReadOnlyList<string> Applied, IReadOnlyList<AfterFailure> AfterFailures, IReadOnlyList<string> Warnings, bool RolledBack);
+// FollowUps: events built from `fire` after-steps, for the caller to submit once the plan has committed.
+public sealed record ExecResult(
+    IReadOnlyList<string> Applied, IReadOnlyList<AfterFailure> AfterFailures, IReadOnlyList<string> Warnings, bool RolledBack,
+    IReadOnlyList<Event>? FollowUps = null);
 
 public interface IPlanExecutor<in TPlan>
 {

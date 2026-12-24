@@ -290,9 +290,37 @@ public sealed class PlanningEngine : IMovesEngine, IPreviewEngine
         Outcome<ExecResult> executed;
         using (_tracer?.Begin(EngineSteps.Commit))
             executed = await _executor.Execute(plan, ct);
-        return executed.IsOk
-            ? new Outcome<FireResult>.Ok(new FireResult(
-                plan.Applied, planned.Value.Steps, executed.Value!.AfterFailures, executed.Value!.Warnings, PlanChanges.Of(plan), PlanChanges.Created(plan)))
-            : Outcome<FireResult>.Fail(executed.Violation!);
+        if (!executed.IsOk) return Outcome<FireResult>.Fail(executed.Violation!);
+        var committed = new FireResult(
+            plan.Applied, planned.Value.Steps, executed.Value!.AfterFailures, executed.Value!.Warnings, PlanChanges.Of(plan), PlanChanges.Created(plan));
+        return new Outcome<FireResult>.Ok(await SubmitFollowUps(committed, executed.Value.FollowUps ?? [], ct));
+    }
+
+    // Each `fire` after-step's event, in step order, as its own run once the move has committed. A refused one is an after failure
+    // named by its trigger; the committed move and the earlier follow-ups stay.
+    private async Task<FireResult> SubmitFollowUps(FireResult committed, IReadOnlyList<Event> followUps, CancellationToken ct)
+    {
+        var result = committed;
+        foreach (var followUp in followUps)
+        {
+            var fired = await FireOnce(followUp, ct);
+            if (!fired.IsOk)
+            {
+                var failure = new AfterFailure((string)followUp.Data["trigger"]!, "fire", fired.Violation!);
+                result = result with { AfterFailures = [.. result.AfterFailures, failure] };
+                continue;
+            }
+            var next = fired.Value!;
+            result = result with
+            {
+                Applied = [.. result.Applied, .. next.Applied],
+                Steps = result.Steps + next.Steps,
+                AfterFailures = [.. result.AfterFailures, .. next.AfterFailures],
+                Warnings = [.. result.Warnings ?? [], .. next.Warnings ?? []],
+                Changes = [.. result.Changes ?? [], .. next.Changes ?? []],
+                Created = [.. result.Created ?? [], .. next.Created ?? []],
+            };
+        }
+        return result;
     }
 }

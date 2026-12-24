@@ -269,19 +269,42 @@ commands:
     env: [PATH, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, DOTNET_ROOT, AW_LOCAL_FEED, DOTNET_NOLOGO: "1", MSBUILDDISABLENODEREUSE: "1", DOTNET_CLI_USE_MSBUILD_SERVER: "0", UseSharedCompilation: "false"]
 
   # Removes the clean review checkouts agents/worktrees/rv-<id> and rv-<id>.*; a dirty one is kept and named on stderr (exit 1).
+  # With `report: flags` a kept checkout is printed as a report-issue JSON object instead (exit 0), for a workflow step that sets `fire`.
   remove-review-checkouts:
     executable:
       name: pwsh
-      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/remove-review-checkouts.ps1", -Repo, "{repo}", -Id, "{item.id}"]
+      args:
+        - -NoProfile
+        - -NonInteractive
+        - -File
+        - "{repo}/scripts/remove-review-checkouts.ps1"
+        - -Repo
+        - "{repo}"
+        - -Id
+        - "{item.id}"
+        - {if: report, args: [-EmitFlags]}
+    working-directory: "{repo}"
+    inputs:
+      report: {pattern: "flags", required: false}
+    timeout: 2m
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData]
+
+  # Removes the merged task worktrees and branches of a story (agents/worktrees/<story id>.*). A copy it keeps is printed as one flag entry of a
+  # report-issue JSON object on stdout (exit 0), for a workflow step that sets `fire`.
+  clean-task-worktrees:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/clean-merged-worktrees.ps1", -Id, "{item.id}", -EmitFlags, -Apply]
     working-directory: "{repo}"
     timeout: 2m
     env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData]
 
-  # Removes the merged task worktrees and branches of a story (agents/worktrees/<story id>.*).
-  clean-task-worktrees:
+  # Cleans the work copies of an obsolete item (agents/worktrees/<id> and <id>.*): a clean copy loses its folder, a branch with commits main lacks is
+  # kept without a flag. Dirty copies are printed as flags like clean-task-worktrees.
+  clean-obsolete-worktrees:
     executable:
       name: pwsh
-      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/clean-merged-worktrees.ps1", -Id, "{item.id}.", -Apply]
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/clean-merged-worktrees.ps1", -Id, "{item.id}", -KeepUnmergedBranch, -EmitFlags, -Apply]
     working-directory: "{repo}"
     timeout: 2m
     env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData]

@@ -340,7 +340,7 @@ internal sealed partial class Engine(IStateStore store, ICommandRegistry registr
     }
 
     // The actor whose action produced this move: its own identity, else the one it inherited through an effect.
-    private static string ActorName(Dictionary<string, object?> bag) =>
+    internal static string ActorName(IReadOnlyDictionary<string, object?> bag) =>
         bag.GetValueOrDefault("actor") as string ?? bag.GetValueOrDefault(CausedBy) as string ?? "";
 
     private static IReadOnlyDictionary<string, object?> WithCausedBy(IReadOnlyDictionary<string, object?> data, string causedBy)

@@ -51,6 +51,8 @@ public sealed class DogfoodLandingTests : IDisposable
         Git(dir, "commit", "-q", "-m", file);
     }
 
+    private WorkflowService Service { get; set; } = null!;
+
     private string Repo => Path.Combine(_root, "repo");
 
     private string Worktree => Path.Combine(Repo, "agents", "worktrees", "S-1");
@@ -104,7 +106,9 @@ public sealed class DogfoodLandingTests : IDisposable
         var store = new InMemoryStateStore();
         store.Seed(new ItemSnapshot("S-1", storyState,
             D((HierarchyFields.Type, "story"), ("criteria", new List<object?> { D(("id", "AC1"), ("text", "done")) })), 0));
-        return (EngineRig.Create(store, def.Registry, def.Actions, def.ToEngineOptions(clock)), store);
+        var engine = EngineRig.Create(store, def.Registry, def.Actions, def.ToEngineOptions(clock));
+        Service = new WorkflowService(engine, store, new Dispatcher(engine, store), new Dictionary<string, IReadOnlyList<ClaimRoute>>(), def.Derived, store, clock);
+        return (engine, store);
     }
 
     private static void Child(InMemoryStateStore store, string id, string type, string state) =>
@@ -218,7 +222,7 @@ public sealed class DogfoodLandingTests : IDisposable
     }
 
     [Fact]
-    public async Task A_dirty_task_worktree_at_landing_is_kept_and_reported_unfired_while_the_move_stands()
+    public async Task A_dirty_task_worktree_at_landing_is_kept_and_filed_as_an_open_flag_under_the_story()
     {
         var (engine, store) = World("merging");
         Settled(store);
@@ -229,15 +233,37 @@ public sealed class DogfoodLandingTests : IDisposable
         var landed = await Fire(engine, "landed", "dev");
 
         landed.IsOk.ShouldBeTrue($"{landed.Violation?.Code}: {landed.Violation?.Message}");
-        var failure = landed.Value!.AfterFailures.ShouldHaveSingleItem();
-        failure.Command.ShouldBe("clean-task-worktrees");
-        failure.Violation.Message.ShouldContain("SKIP S-1.a (uncommitted changes)");
+        landed.Value!.AfterFailures.ShouldBeEmpty();
         (await store.Get("S-1", Ct))!.State.ShouldBe("done");
         Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-1.a")).ShouldBeTrue();
+        File.ReadAllText(Path.Combine(Repo, "agents", "worktrees", "S-1.a", "README.md")).ShouldBe("edited");
+        var flag = (await OpenFlags(store)).ShouldHaveSingleItem();
+        Parent(flag).ShouldBe("S-1");
+        FlagText(flag).ShouldContain("agents/worktrees/S-1.a");
+        FlagText(flag).ShouldContain("unsaved changes to tracked files");
     }
 
     [Fact]
-    public async Task A_dirty_review_checkout_at_landing_is_reported_unfired_with_the_stderr_line_while_the_move_stands()
+    public async Task A_flag_under_a_landed_story_shows_the_derived_blocked_label_and_keeps_the_state_done()
+    {
+        var (engine, store) = World("merging");
+        Settled(store);
+        AddTaskWorktree("S-1.a", "task/S-1.a");
+        File.WriteAllText(Path.Combine(Repo, "agents", "worktrees", "S-1.a", "README.md"), "edited");
+        (await Fire(engine, "claim", "dev")).IsOk.ShouldBeTrue();
+        (await Fire(engine, "landed", "dev")).IsOk.ShouldBeTrue();
+
+        var view = await Service.GetItem("S-1", "dev", "me", Ct);
+
+        view.IsOk.ShouldBeTrue(view.Violation?.Message);
+        view.Value!.Item.State.ShouldBe("done");
+        view.Value.Derived!.ShouldBe(["blocked"]);
+        var flag = (await OpenFlags(store)).Single();
+        Parent(flag).ShouldBe("S-1");
+    }
+
+    [Fact]
+    public async Task A_dirty_review_checkout_at_landing_is_kept_and_filed_as_an_open_flag_naming_it()
     {
         var (engine, store) = World("merging");
         Settled(store);
@@ -249,12 +275,152 @@ public sealed class DogfoodLandingTests : IDisposable
         var landed = await Fire(engine, "landed", "dev");
 
         landed.IsOk.ShouldBeTrue($"{landed.Violation?.Code}: {landed.Violation?.Message}");
-        var failure = landed.Value!.AfterFailures.ShouldHaveSingleItem();
-        failure.Command.ShouldBe("remove-review-checkouts");
-        failure.Violation.Message.ShouldContain("kept agents/worktrees/rv-S-1.a for S-1: uncommitted changes");
+        landed.Value!.AfterFailures.ShouldBeEmpty();
         (await store.Get("S-1", Ct))!.State.ShouldBe("done");
         Directory.Exists(rv).ShouldBeTrue();
+        FlagText((await OpenFlags(store)).ShouldHaveSingleItem()).ShouldContain("agents/worktrees/rv-S-1.a");
     }
+
+    [Fact]
+    public async Task Landing_cleans_artifact_and_merged_copies_and_flags_only_the_dirty_one_without_touching_other_stories()
+    {
+        var (engine, store) = World("merging");
+        Settled(store);
+        AddTaskWorktree("S-1.a", "task/S-1.a");
+        AddTaskWorktree("S-1.c", "task/S-1.c");
+        AddTaskWorktree("S-10", "task/S-10");
+        AddTaskWorktree("S-10.a", "task/S-10.a");
+        var a = Path.Combine(Repo, "agents", "worktrees", "S-1.a");
+        Directory.CreateDirectory(Path.Combine(a, "artifacts"));
+        File.WriteAllText(Path.Combine(a, "artifacts", "x.txt"), "x");
+        File.WriteAllText(Path.Combine(Repo, "agents", "worktrees", "S-1.c", "README.md"), "edited");
+        var tenHead = Git(Path.Combine(Repo, "agents", "worktrees", "S-10"), "rev-parse", "HEAD");
+        (await Fire(engine, "claim", "dev")).IsOk.ShouldBeTrue();
+
+        var landed = await Fire(engine, "landed", "dev");
+
+        landed.IsOk.ShouldBeTrue($"{landed.Violation?.Code}: {landed.Violation?.Message}");
+        landed.Value!.AfterFailures.ShouldBeEmpty();
+        Directory.Exists(a).ShouldBeFalse();
+        Git(Repo, "branch", "--list", "task/S-1.a").ShouldBeEmpty();
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-1.c")).ShouldBeTrue();
+        Git(Repo, "branch", "--list", "task/S-1.c").ShouldNotBeEmpty();
+        var flag = (await OpenFlags(store)).ShouldHaveSingleItem();
+        FlagText(flag).ShouldContain("agents/worktrees/S-1.c");
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-10")).ShouldBeTrue();
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-10.a")).ShouldBeTrue();
+        Git(Path.Combine(Repo, "agents", "worktrees", "S-10"), "rev-parse", "HEAD").ShouldBe(tenHead);
+    }
+
+    [Fact]
+    public async Task A_cleanup_script_that_cannot_run_is_unfired_and_files_no_flag_while_the_landing_stands()
+    {
+        var (engine, store) = World("merging");
+        Settled(store);
+        File.Delete(Path.Combine(Repo, "scripts", "clean-merged-worktrees.ps1"));
+        (await Fire(engine, "claim", "dev")).IsOk.ShouldBeTrue();
+
+        var landed = await Fire(engine, "landed", "dev");
+
+        landed.IsOk.ShouldBeTrue($"{landed.Violation?.Code}: {landed.Violation?.Message}");
+        landed.Value!.AfterFailures.Select(f => f.Command).ShouldBe(["clean-task-worktrees"]);
+        (await store.Get("S-1", Ct))!.State.ShouldBe("done");
+        (await OpenFlags(store)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task An_obsolete_story_loses_every_clean_work_copy_with_no_flag_and_leaves_other_stories_alone()
+    {
+        var (engine, store) = World("in-progress");
+        AddTaskWorktree("S-1.a", "task/S-1.a");
+        AddTaskWorktree("S-1.b", "task/S-1.b");
+        AddTaskWorktree("S-10.a", "task/S-10.a");
+        var rv = Path.Combine(Repo, "agents", "worktrees", "rv-S-1.a");
+        Git(Repo, "worktree", "add", "-q", "--detach", rv, "HEAD");
+
+        var obsoleted = await Fire(engine, "obsoleted", "human");
+
+        obsoleted.IsOk.ShouldBeTrue($"{obsoleted.Violation?.Code}: {obsoleted.Violation?.Message}");
+        obsoleted.Value!.AfterFailures.ShouldBeEmpty();
+        (await store.Get("S-1", Ct))!.State.ShouldBe("obsolete");
+        Directory.Exists(Worktree).ShouldBeFalse();
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-1.a")).ShouldBeFalse();
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-1.b")).ShouldBeFalse();
+        Directory.Exists(rv).ShouldBeFalse();
+        Directory.Exists(Path.Combine(Repo, "agents", "worktrees", "S-10.a")).ShouldBeTrue();
+        (await OpenFlags(store)).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_obsolete_task_with_unsaved_work_keeps_the_copy_and_files_an_open_flag_under_the_task(bool retired)
+    {
+        var (engine, store) = World("in-progress");
+        AddTaskWorktree("S-1.a", "task/S-1.a");
+        var copy = Path.Combine(Repo, "agents", "worktrees", "S-1.a");
+        File.WriteAllText(Path.Combine(copy, "notes.txt"), "keep");
+        store.Seed(new ItemSnapshot("S-1.a", "backlog", D((HierarchyFields.Type, "task"), (HierarchyFields.Parent, "S-1")), 0));
+
+        var ended = await FireOn(engine, "S-1.a", retired ? "retired" : "obsoleted", retired ? "architect" : "human");
+
+        ended.IsOk.ShouldBeTrue($"{ended.Violation?.Code}: {ended.Violation?.Message}");
+        ended.Value!.AfterFailures.ShouldBeEmpty();
+        (await store.Get("S-1.a", Ct))!.State.ShouldBe("obsolete");
+        File.ReadAllText(Path.Combine(copy, "notes.txt")).ShouldBe("keep");
+        var flag = (await OpenFlags(store)).ShouldHaveSingleItem();
+        Parent(flag).ShouldBe("S-1.a");
+        FlagText(flag).ShouldContain("agents/worktrees/S-1.a");
+        FlagText(flag).ShouldContain("untracked files");
+    }
+
+    [Fact]
+    public async Task An_obsolete_task_loses_its_clean_copy_but_keeps_its_branch_and_commits_with_no_flag_and_siblings_stay()
+    {
+        var (engine, store) = World("in-progress");
+        AddTaskWorktree("S-1.a", "task/S-1.a");
+        AddTaskWorktree("S-1.b", "task/S-1.b");
+        var copy = Path.Combine(Repo, "agents", "worktrees", "S-1.a");
+        CommitFile(copy, "unique.txt", "u");
+        var siblingHead = Git(Path.Combine(Repo, "agents", "worktrees", "S-1.b"), "rev-parse", "HEAD");
+        store.Seed(new ItemSnapshot("S-1.a", "backlog", D((HierarchyFields.Type, "task"), (HierarchyFields.Parent, "S-1")), 0));
+
+        var ended = await FireOn(engine, "S-1.a", "obsoleted", "human");
+
+        ended.IsOk.ShouldBeTrue($"{ended.Violation?.Code}: {ended.Violation?.Message}");
+        ended.Value!.AfterFailures.ShouldBeEmpty();
+        Directory.Exists(copy).ShouldBeFalse();
+        Git(Repo, "rev-list", "main..task/S-1.a").ShouldNotBeEmpty("the unique commit survives on its branch");
+        (await OpenFlags(store)).ShouldBeEmpty();
+        Git(Path.Combine(Repo, "agents", "worktrees", "S-1.b"), "rev-parse", "HEAD").ShouldBe(siblingHead);
+        Git(Repo, "branch", "--list", "task/S-1.b").ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task Assistant_isolation_copies_are_never_touched_by_landing_or_obsoleting()
+    {
+        var (engine, store) = World("merging");
+        Settled(store);
+        var assistant = Path.Combine(Repo, ".claude", "worktrees", "agent-abc");
+        Git(Repo, "worktree", "add", "-q", "-b", "worktree-agent-abc", assistant);
+        (await Fire(engine, "claim", "dev")).IsOk.ShouldBeTrue();
+
+        (await Fire(engine, "landed", "dev")).IsOk.ShouldBeTrue();
+
+        Directory.Exists(assistant).ShouldBeTrue();
+        Git(Repo, "branch", "--list", "worktree-agent-abc").ShouldNotBeEmpty();
+        (await OpenFlags(store)).ShouldBeEmpty();
+    }
+
+    private static Task<Outcome<FireResult>> FireOn(PlanningEngine engine, string id, string trigger, string role) =>
+        engine.Fire(new Event("submit", id, role, D(("trigger", trigger), ("actor", "a"))), Ct);
+
+    private static async Task<IReadOnlyList<ItemSnapshot>> OpenFlags(InMemoryStateStore store) =>
+        [.. (await store.Find(new ItemFilter(States: ["open"], Fields: D((HierarchyFields.Type, "flag"))), Ct))];
+
+    private static string Parent(ItemSnapshot flag) => flag.Fields[HierarchyFields.Parent]!.ToString()!;
+
+    private static string FlagText(ItemSnapshot flag) => string.Join(" | ", flag.Fields.Values.Select(v => v?.ToString()));
 
     [Fact]
     public async Task A_merge_conflict_leaves_the_story_in_merging_and_main_untouched()

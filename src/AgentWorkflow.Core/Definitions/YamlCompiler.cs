@@ -16,7 +16,7 @@ internal sealed class YamlCompiler
     private static readonly string[] MoveKeys = ["trigger", "from", "to", "roles"];
     private static readonly string[] TemplateKeys = ["from", "on", "roles", "if", "before", "do", "after"];
     private static readonly string[] ActionKeys = ["name", "uses", .. TemplateKeys];
-    private static readonly string[] CallKeys = ["command", "inputs", "as", "if", "link"];
+    private static readonly string[] CallKeys = ["command", "inputs", "as", "if", "link", "fire"];
 
     private readonly YMap _top;
     private readonly List<string> _states = [];
@@ -351,7 +351,8 @@ internal sealed class YamlCompiler
             inputs,
             OptStr(m, "as", path),
             Opt(m, "if") is { } cond ? ReadCall(cond, Join(path, "if")) : null,
-            OptStr(m, "link", path));
+            OptStr(m, "link", path),
+            OptStr(m, "fire", path));
     }
 
     // transition(to: literal) must name a declared state; "$ref" values resolve at run time.

@@ -185,6 +185,8 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
             foreach (var shape in shapes.Values)
                 foreach (var r in shape.Resolved.Where(r => r.Body.Items.ContainsKey("on")))
                     OnEvents(r.Body.Items["on"], Join(r.Path, "on"), r.Body, r.Path, world);
+            foreach (var shape in shapes.Values)
+                CheckAfterFire(shape);
             foreach (var (name, shape) in shapes)
                 CheckLeases(name, shape, world);
             foreach (var (name, shape) in shapes)
@@ -1245,7 +1247,8 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
     // `with` values pass through as inputs; "{...}" placeholders are not lowered here. A catalog command (IExpandsPlaceholders) expands them at run time.
     // A value using {output.<key>} gets the submitted output as an extra `output` input for that.
     // part-has / part-add / part-set get what the named part's declaration says; the scope commands get the type's file-scope part.
-    private List<YNode> HookCalls(YNode? node, string path, string type, World world)
+    // `fire: <trigger>` is allowed on `after` entries only (allowFire): the command's stdout is then submitted as that trigger on the same item.
+    private List<YNode> HookCalls(YNode? node, string path, string type, World world, bool allowFire = false)
     {
         var calls = new List<YNode>();
         if (node is null) return calls;
@@ -1253,7 +1256,9 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         {
             var ep = $"{path}[{i}]";
             if (entry is YScalar) { calls.Add(Call(RenameValue(HistoryContext.CommandName, Str(entry, ep), ep))); continue; }
-            var m = Map(entry, ep, "command", "with", "as");
+            var m = Map(entry, ep, "command", "with", "as", "fire");
+            if (!allowFire && m.Items.ContainsKey("fire"))
+                throw FireRefusal("unsupported", Join(ep, "fire"), "fire is only valid on an after step");
             var command = RenameValue(HistoryContext.CommandName, Str(Req(m, "command", ep), Join(ep, "command")), Join(ep, "command"));
             string? bagKey = null;
             if (Opt(m, "as") is { } asNode)
@@ -1282,7 +1287,10 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
             if (needsOutput && inputs.All(x => x.Key != "output")) inputs.Add(("output", Scalar("$output")));
             PartInputs(command, inputs, Join(ep, "with"), type, world);
             var call = Call(command, [.. inputs]);
-            calls.Add(bagKey is null ? call : new YMap(new Dictionary<string, YNode>(call.Items, StringComparer.Ordinal) { ["as"] = Scalar(bagKey) }));
+            var props = new Dictionary<string, YNode>(call.Items, StringComparer.Ordinal);
+            if (bagKey is not null) props["as"] = Scalar(bagKey);
+            if (Opt(m, "fire") is { } fireNode) props["fire"] = Scalar(Str(fireNode, Join(ep, "fire")));
+            calls.Add(props.Count == call.Items.Count ? call : new YMap(props));
         }
         return calls;
     }
@@ -1398,7 +1406,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         if (Opt(body, "when") is { } when) guards.Add(WhenCall(when, Join(path, "when")));
         var events = Opt(body, "on") is not null ? OnNames(body) : null; // checked in Load by OnEvents
         var before = HookCalls(Opt(body, "before"), Join(path, "before"), typeName, world);
-        var after = HookCalls(Opt(body, "after"), Join(path, "after"), typeName, world);
+        var after = HookCalls(Opt(body, "after"), Join(path, "after"), typeName, world, allowFire: true);
         var written = new List<YNode>();
         if (trigger == ReleaseTrigger && events is null)
         {
@@ -1581,8 +1589,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
                     var shape = world.Shapes[tname];
                     foreach (var from in stateFilter is null ? shape.Names : shape.Names.Where(stateFilter.Contains))
                         if (!shape.HasRoute(from, trigger))
-                            throw YamlLoadException.At("no-fire-route", Join(ep, "fire"),
-                                $"type '{tname}' state '{from}' has no roles: system action '{trigger}'");
+                            throw FireRefusal("no-fire-route", Join(ep, "fire"), $"type '{tname}' state '{from}' has no roles: system action '{trigger}'");
                 }
             }
             // `output` is only wired when the effect reads it: an action without output has none to resolve.
@@ -1590,6 +1597,28 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
             calls.Add(Call("emit-effect", [.. inputs]));
         }
         return calls;
+    }
+
+    private static YamlLoadException FireRefusal(string code, string path, string message) => YamlLoadException.At(code, path, message);
+
+    // A `fire` after-step submits its trigger on the item once the move has landed, so the state the move lands in must have a
+    // `roles: system` action for it (`no-fire-route`). A move that returns to an earlier state has no fixed landing state.
+    private static void CheckAfterFire(Shape shape)
+    {
+        foreach (var (state, _, path, body) in shape.Resolved)
+        {
+            if (Opt(body, "after") is not YSeq steps) continue;
+            for (var i = 0; i < steps.Items.Count; i++)
+            {
+                if (steps.Items[i] is not YMap step || !step.Items.TryGetValue("fire", out var fireNode)) continue;
+                var fp = Join(Join(path, $"after[{i}]"), "fire");
+                var trigger = Str(fireNode, fp);
+                var landing = Opt(body, "to") is { } to ? Str(to, Join(path, "to")) : state;
+                if (landing == "return") throw FireRefusal("unsupported", fp, "fire is not supported on a move that returns to an earlier state");
+                if (!shape.HasRoute(landing, trigger))
+                    throw FireRefusal("no-fire-route", fp, $"state '{landing}' has no roles: system action '{trigger}'");
+            }
+        }
     }
 
     // A state set read against the types it applies to (see Selector).

@@ -1259,10 +1259,15 @@ effects:
 | `before` | Before the move is committed. Also works on a claim. | Refuses the move. |
 | `after` | Once the move is committed. | Goes to `unfired`. Never rolls back. |
 
-- An entry is a bare catalog name or `{command: <name>, with: {<input>: <template>}, as: <name>}`.
+- An entry is a bare catalog name or `{command: <name>, with: {<input>: <template>}, as: <name>}`; an `after` entry may add `fire: <trigger>`.
 - `as` keeps the command's result (a catalog command's trimmed stdout) for later steps in the same action: `with: {paths: "$changed"}`. A name is lowercase letters, digits and `-`, and not `output`, `actor` or `trigger`.
 - Commands live in the catalog YAML (`Commands:Path`, or `--commands` for `validate-workflow`), which is the allowlist. An unknown command or input fails load (`unknown-command`).
 - Commands re-run on retry. Make them idempotent.
+- `fire: <trigger>` on an `after` entry turns the command's stdout into a follow-up move. When the command succeeds with non-blank stdout, the engine parses it as one JSON object and submits it as `<trigger>` on the same item, as role `system`, once the move has committed. Blank stdout files nothing.
+  - The landing state needs a `roles: system` action for the trigger, else load fails (`no-fire-route`). `fire` on `before`, `do` or `if` is `unsupported`.
+  - A command that fails, stdout that is not one JSON object (`after-fire-output`) or a refused follow-up goes to `unfired`. The committed move stays.
+  - The history entry of the follow-up names role `system` and the actor whose move ran the step.
+  - Example: `after: [{command: clean-task-worktrees, fire: cleanup-skipped}]` on a move to `done`, with `cleanup-skipped: {roles: system, output: {schema: schemas/report-issue.json, children: {items: {types: [flag]}}}}` in `done`. The script prints a `report-issue` object, and the engine files its flags under the item.
 
 ```yaml actions
 submitted:
