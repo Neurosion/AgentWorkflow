@@ -2,6 +2,10 @@
 
 Build, test and run AgentWorkflow from source. Code layout: [architecture.md](architecture.md). Contributor workflow: [CONTRIBUTING.md](../CONTRIBUTING.md). CI and releases: [releasing.md](releasing.md).
 
+## Publishing
+
+- Push to `staging`, never `main`. CI builds and tests the commit, then fast-forwards `main` to it and releases. `main` is protected: see [releasing.md](releasing.md#main-protection).
+
 ## Development setup
 
 Needs the .NET 10 SDK (`global.json` pins 10.0.100 with `rollForward: latestFeature`). Cloud sessions: `apt-get install dotnet-sdk-10.0`.

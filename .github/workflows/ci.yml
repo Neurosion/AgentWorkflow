@@ -1,16 +1,19 @@
 name: CI
 
-# Build and test on every change to main (and PRs into it). Every push to main also releases:
+# Build and test on every push to staging and on PRs into main. When all three build-and-test legs pass on a staging push,
+# the promote job fast-forwards main to that commit (scripts/promote-main.ps1), then release and pages run in the same run:
 # GitVersion (gitversion.yml) bumps the patch past the last release tag, the release job tags v<version>,
 # uploads binaries to a GitHub Release and optionally pushes packages to a NuGet source.
 #
-# Repository settings used on release (Settings > Secrets and variables > Actions):
+# Repository settings used here (Settings > Secrets and variables > Actions):
+#   secrets.PROMOTE_TOKEN fine-grained PAT (Contents + Workflows: write) that pushes main; GITHUB_TOKEN cannot push commits
+#                         that change .github/workflows/. Used in the promote job only (docs/releasing.md#promote-token).
 #   vars.NUGET_SOURCE     feed URL to push to (e.g. https://api.nuget.org/v3/index.json). Unset = skip NuGet push.
 #   secrets.NUGET_API_KEY API key for that feed. Required only when NUGET_SOURCE is set.
 
 on:
   push:
-    branches: [main]
+    branches: [staging]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -18,7 +21,7 @@ on:
 permissions:
   contents: read
 
-# Supersede stale PR runs; never cancel a main (release) run in progress. Runs on main queue in this group, so two
+# Supersede stale PR runs; never cancel a staging (promote and release) run in progress. Runs on staging queue in this group, so two
 # pushes release two consecutive versions. GitHub keeps one pending run per group: a third rapid push cancels the
 # queued second run, and the next push's release includes its commits, so version numbers have no gap
 # (docs/releasing.md#runs-queue). No second job-level group: it would add nothing.
@@ -112,9 +115,47 @@ jobs:
           AW: dotnet ${{ github.workspace }}/src/AgentWorkflow.Cli/bin/Release/net10.0/AgentWorkflow.Cli.dll
         run: ./tests/shell/loop.ps1
 
-  release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+  # Fast-forwards main to the commit all three build-and-test legs passed, with a PAT: GITHUB_TOKEN is refused a push of commits
+  # that change .github/workflows/. publish says whether release and pages run (scripts/promote-main.ps1).
+  promote:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/staging'
     needs: build-and-test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      promoted: ${{ steps.promote.outputs.promoted }}
+      publish: ${{ steps.promote.outputs.publish }}
+    steps:
+      - name: Require promote token
+        env:
+          PROMOTE_TOKEN: ${{ secrets.PROMOTE_TOKEN }}
+        run: |
+          if [ -z "$PROMOTE_TOKEN" ]; then
+            echo "::error::PROMOTE_TOKEN secret is not set. Create it: docs/releasing.md#promote-token. main unchanged."
+            exit 1
+          fi
+
+      # The token stays in this job's git config; only the two steps below run after it.
+      - id: checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          token: ${{ secrets.PROMOTE_TOKEN }}
+
+      - name: Explain rejected token
+        if: failure() && steps.checkout.outcome == 'failure'
+        run: |
+          echo "::error::PROMOTE_TOKEN was rejected (expired, revoked or no access to this repo). Renew it: docs/releasing.md#promote-token. main unchanged."
+
+      - id: promote
+        shell: pwsh
+        run: ./scripts/promote-main.ps1 -Sha $env:GITHUB_SHA
+
+  release:
+    if: needs.promote.outputs.publish == 'true'
+    needs: promote
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -210,8 +251,8 @@ jobs:
   # Publishes the workflow site (artifacts/site from scripts/build-workflow-pages.ps1). Needs Settings > Pages > Source = GitHub Actions;
   # until a human enables Pages, configure-pages fails this job and nothing else (release does not need it).
   pages:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: build-and-test
+    if: needs.promote.outputs.publish == 'true'
+    needs: promote
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

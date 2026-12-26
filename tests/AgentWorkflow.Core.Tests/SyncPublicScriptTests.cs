@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using Shouldly;
 namespace AgentWorkflow.Core.Tests;
 
@@ -91,6 +92,42 @@ public sealed class SyncPublicScriptTests : IDisposable
         Git(repo, "rev-list", "--count", "public-release").ShouldBe("2");
         Git(repo, "log", "-1", "--format=%s", x).ShouldBe("sync: publish " + shortSource);
         Git(repo, "log", "-1", "--format=%B", x).Split('\n').Select(l => l.TrimEnd('\r')).ShouldContain("Synced-From: " + source);
+    }
+
+    [Fact]
+    public void A_sync_after_the_re_sync_merge_builds_on_the_merge_tip_and_keeps_the_ported_change()
+    {
+        var baseSha = MakeRepo(out var repo);
+        Commit(repo, "one.txt", "1", "fix: one");
+        Sync(repo, "-Since", baseSha).Exit.ShouldBe(0);
+        var firstPublish = Rev(repo, "public-release");
+        // A pull request lands on the public main: a commit that descends from the first publish only.
+        Git(repo, "branch", "origin-main", firstPublish);
+        Git(repo, "checkout", "-q", "origin-main");
+        Commit(repo, "pr.txt", "pr", "fix: from the pull request");
+        Git(repo, "checkout", "-q", "main");
+        var secondSource = Commit(repo, "two.txt", "2", "feat: two");
+        Sync(repo).Exit.ShouldBe(0);
+        var diverged = Rev(repo, "public-release");
+
+        // Documented recipe: merge on public-release itself, keep the sync point, port the change into main.
+        var pub = Path.Combine(_root, "pub");
+        Git(repo, "worktree", "add", "-q", pub, "public-release");
+        Git(pub, "merge", "-q", "--no-ff", "-m", "merge: bring main into public-release", "-m", "Synced-From: " + secondSource, "origin-main");
+        Git(repo, "worktree", "remove", pub);
+        var merge = Rev(repo, "public-release");
+        Commit(repo, "pr.txt", "pr", "fix: from the pull request");
+        Commit(repo, "three.txt", "3", "feat: three");
+
+        var result = Sync(repo);
+
+        result.Exit.ShouldBe(0, result.Out + result.Err);
+        var next = Rev(repo, "public-release");
+        Git(repo, "rev-list", "--parents", "-n1", next).ShouldBe(next + " " + merge);
+        Run("git", repo, "merge-base", "--is-ancestor", "origin-main", next).Exit.ShouldBe(0);
+        Run("git", repo, "merge-base", "--is-ancestor", diverged, next).Exit.ShouldBe(0);
+        Rev(repo, next + "^{tree}").ShouldBe(Rev(repo, "main^{tree}"));
+        Git(repo, "show", next + ":pr.txt").ShouldBe("pr");
     }
 
     [Fact]
@@ -290,7 +327,7 @@ public sealed class SyncPublicScriptTests : IDisposable
         var result = Sync(repo, "-Since", baseSha);
 
         result.Exit.ShouldBe(0, result.Out + result.Err);
-        result.Out.Split('\n').Last().Trim().ShouldBe("git push origin public-release:main");
+        result.Out.Split('\n').Last().Trim().ShouldBe("git push origin public-release:staging");
         Git(repo, "ls-remote", "origin").ShouldBeEmpty();
     }
 
@@ -303,7 +340,7 @@ public sealed class SyncPublicScriptTests : IDisposable
         doc.ShouldContain("sync-public.ps1");
         doc.ShouldContain("-Since");
         doc.ShouldContain("denylist");
-        doc.ShouldContain("git push origin public-release:main");
+        doc.ShouldContain("git push origin public-release:staging");
         doc.ShouldContain("before:");
         doc.ShouldContain("after:");
     }
@@ -371,6 +408,104 @@ public sealed class SyncPublicScriptTests : IDisposable
         result.Exit.ShouldNotBe(0);
         (result.Out + result.Err).ShouldContain(file);
         Rev(repo, "public-release").ShouldBe(before);
+    }
+
+    private static string Slug(string heading) =>
+        Regex.Replace(heading.Trim().ToLowerInvariant(), @"[^a-z0-9 \-]", "").Replace(' ', '-');
+
+    // Text under the heading whose GitHub anchor is `anchor`, up to the next heading of the same or higher level.
+    private static string Section(string doc, string anchor)
+    {
+        var lines = doc.Replace("\r\n", "\n").Split('\n');
+        var start = Array.FindIndex(lines, l => l.StartsWith('#') && Slug(l.TrimStart('#')) == anchor);
+        start.ShouldBeGreaterThanOrEqualTo(0, $"no heading for #{anchor}");
+        var level = lines[start].TakeWhile(c => c == '#').Count();
+        var body = lines.Skip(start + 1).TakeWhile(l => !(l.StartsWith('#') && l.TakeWhile(c => c == '#').Count() <= level));
+        return string.Join('\n', body);
+    }
+
+    [Fact]
+    public void The_sync_script_example_and_output_push_to_staging_never_main()
+    {
+        var script = File.ReadAllText(RepoFile("scripts", "sync-public.ps1"));
+
+        script.ShouldContain("git push origin public-release:staging");
+        script.ShouldContain("git push origin ${Target}:staging");
+        script.ShouldNotContain("public-release:main");
+        script.ShouldNotContain("${Target}:main");
+    }
+
+    [Fact]
+    public void The_dev_setup_publishing_bullet_says_push_to_staging_and_links_main_protection()
+    {
+        var doc = File.ReadAllText(RepoFile("docs", "dev-setup.md"));
+
+        doc.ShouldContain("staging");
+        doc.ShouldContain("releasing.md#main-protection");
+    }
+
+    [Fact]
+    public void The_release_doc_has_the_promotion_sections_and_the_rerun_rule()
+    {
+        var doc = File.ReadAllText(RepoFile("docs", "releasing.md"));
+
+        foreach (var anchor in new[] { "re-sync-staging", "promote-token", "main-protection", "runs-queue" })
+            Section(doc, anchor).Trim().ShouldNotBeEmpty(anchor);
+        var resync = Section(doc, "re-sync-staging");
+        resync.ShouldContain("worktree add");
+        resync.ShouldContain("Synced-From:");
+        resync.ShouldContain("into local `main`");
+        resync.ShouldNotContain("switch -c");
+        var reruns = Section(doc, "re-runs");
+        reruns.ShouldContain("Re-run failed jobs");
+        reruns.ShouldContain("after the tag");
+        reruns.ShouldContain("publish=false");
+    }
+
+    [Fact]
+    public void The_main_protection_section_lists_exactly_the_matrix_checks_and_the_manual_settings()
+    {
+        var ci = File.ReadAllText(RepoFile(".github", "workflows", "ci.yml"));
+        var oses = Regex.Match(ci, @"os:\s*\[([^\]]+)\]").Groups[1].Value.Split(',', StringSplitOptions.TrimEntries);
+        oses.Length.ShouldBe(3);
+        var expected = oses.Select(o => $"build-and-test ({o})").Order().ToArray();
+        var section = Section(File.ReadAllText(RepoFile("docs", "releasing.md")), "main-protection");
+
+        var listed = Regex.Matches(section, @"`(build-and-test \([^)]+\))`").Select(m => m.Groups[1].Value).Distinct().Order().ToArray();
+
+        listed.ShouldBe(expected);
+        Regex.Matches(section, @"`promote`").Count.ShouldBe(1);
+        section.ShouldContain("never");
+        section.ShouldContain("Require a pull request");
+        section.ShouldContain("bypass");
+        section.ShouldContain("github-pages");
+        section.ShouldContain("`staging`");
+    }
+
+    [Fact]
+    public void Every_releasing_anchor_cited_by_the_promote_script_and_ci_resolves_to_a_heading()
+    {
+        var doc = File.ReadAllText(RepoFile("docs", "releasing.md"));
+        var cited = new[] { RepoFile("scripts", "promote-main.ps1"), RepoFile(".github", "workflows", "ci.yml") }
+            .SelectMany(f => Regex.Matches(File.ReadAllText(f), @"docs/releasing\.md#([a-z0-9-]+)").Select(m => m.Groups[1].Value))
+            .Distinct().ToArray();
+
+        cited.ShouldNotBeEmpty();
+        foreach (var anchor in cited) Section(doc, anchor).Trim().ShouldNotBeEmpty(anchor);
+    }
+
+    [Fact]
+    public void The_promote_token_section_names_the_two_permissions_one_repo_expiry_and_renewal()
+    {
+        var section = Section(File.ReadAllText(RepoFile("docs", "releasing.md")), "promote-token");
+
+        section.ShouldContain("PROMOTE_TOKEN");
+        section.ShouldContain("Only select repositories");
+        section.ShouldContain("expir");
+        section.ShouldContain("renew");
+        var permissions = Regex.Matches(section, @"([A-Z][a-z]+): Read and write").Select(m => m.Groups[1].Value).Distinct().Order().ToArray();
+        permissions.ShouldBe(["Contents", "Workflows"]);
+        section.ShouldNotContain("Read-only");
     }
 
     [Theory]

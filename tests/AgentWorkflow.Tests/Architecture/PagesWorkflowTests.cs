@@ -25,12 +25,12 @@ public sealed class PagesWorkflowTests
 
     // TC5
     [Fact]
-    public void The_pages_job_runs_only_after_build_and_test_on_a_main_push()
+    public void The_pages_job_runs_only_after_promote_says_publish()
     {
         var pages = Job("pages");
 
-        pages["needs"].ShouldBe("build-and-test");
-        pages["if"].ShouldBe("github.event_name != 'pull_request' && github.ref == 'refs/heads/main'");
+        pages["needs"].ShouldBe("promote");
+        pages["if"].ShouldBe("needs.promote.outputs.publish == 'true'");
     }
 
     // TC5

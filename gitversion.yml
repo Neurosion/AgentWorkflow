@@ -1,8 +1,18 @@
 # Each main release tags v<version>; the next push to main is last tag + 1 patch.
 # "+semver: minor" or "+semver: major" in a commit message bumps more.
 # Not the Mainline strategy: in 6.8.2 it gave two commits the same version.
+# staging versions like main (no label), so a promoted commit keeps its v0.1.N with no -staging suffix.
+# Keep staging equal to main on mode, label and increment (GitVersionConfigTests).
 workflow: GitHubFlow/v1
 next-version: 0.1.0
 branches:
   main:
     mode: ContinuousDeployment
+    label: ''
+    increment: Patch
+  staging:
+    regex: ^staging$
+    mode: ContinuousDeployment
+    label: ''
+    increment: Patch
+    source-branches: [main]

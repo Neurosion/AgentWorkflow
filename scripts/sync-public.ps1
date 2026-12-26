@@ -20,7 +20,7 @@
     - any path segment starting `.scratch`
 .EXAMPLE
   ./scripts/sync-public.ps1 -Since <main sha>   # first run; later runs read the trailer
-  git push origin public-release:main         # printed by the script, run by a human
+  git push origin public-release:staging      # printed by the script, run by a human
 .NOTES
   -Since is the Source commit whose tree equals the Target tip. Find it:
     git rev-parse public-release^{tree}
@@ -110,5 +110,5 @@ git -C $Repo update-ref "refs/heads/$Target" $new $targetSha
 if ($LASTEXITCODE -ne 0) { Fail "git update-ref failed; '$Target' unchanged" }
 
 Write-Output "Synced ${Target}: $new (tree of $Source $short)"
-Write-Output "git push origin ${Target}:main"
+Write-Output "git push origin ${Target}:staging"
 exit 0
