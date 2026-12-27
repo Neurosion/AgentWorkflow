@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using AgentWorkflow.Application.Security;
 using AgentWorkflow.Cli;
 using AgentWorkflow.Cli.Hosting;
@@ -94,6 +95,19 @@ if (DiagramCommand.Matches(args))
 if (ExportWorkflowCommand.Matches(args))
 {
     return await ExportWorkflowCommand.RunAsync(() => ValidateHost.CreateBuilder(ExportWorkflowCommand.Options(args)).Build(), Console.Out, Console.Error);
+}
+
+if (ViewCommand.Matches(args))
+{
+    // Ctrl+C ends the view with exit 0.
+    using var interrupt = new CancellationTokenSource();
+    Console.CancelKeyPress += (_, e) =>
+    {
+        e.Cancel = true;
+        interrupt.Cancel();
+    };
+
+    return await ViewCommand.RunAsync(ViewCommand.Options(args), a => ValidateHost.CreateBuilder(a).Build(), Console.Out, Console.Error, url => Process.Start(new ProcessStartInfo(url.ToString()) { UseShellExecute = true })?.Dispose(), interrupt.Token);
 }
 
 if (ToolCommand.Matches(args))

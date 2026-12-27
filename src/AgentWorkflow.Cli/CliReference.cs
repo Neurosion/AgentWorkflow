@@ -21,6 +21,7 @@ public static class CliReference
         ("validate-workflow", Normalize(ValidateWorkflowCommand.Usage)),
         ("diagram", Normalize(DiagramCommand.Usage)),
         ("export-workflow", Normalize(ExportWorkflowCommand.Usage)),
+        ("view", Normalize(ViewCommand.Usage)),
         ("setup", Normalize(SetupCommand.Usage)),
         ("hook", Normalize(HookCommand.Usage)),
     ];

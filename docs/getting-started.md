@@ -156,6 +156,14 @@ aw validate-workflow --file workflows/default.workflow.yaml
 
 It prints `OK <file>`, or one line per problem with its place in the file. A `warning` line does not fail the check.
 
+To see the workflow as a diagram, open it in the viewer:
+
+```sh
+aw view --file workflows/default.workflow.yaml
+```
+
+Your browser opens on the workflow. Press Ctrl+C to stop, then carry on. All options: [CLI reference](cli-reference.md).
+
 | Line | Meaning |
 |---|---|
 | `roles: [dev, reviewer, human]` | The two jobs, plus `human`. Each agent acts as `dev` or `reviewer`; `human` takes no work. |

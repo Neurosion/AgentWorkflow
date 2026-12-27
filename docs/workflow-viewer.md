@@ -2,6 +2,27 @@
 
 The workflow viewer is a static web page that shows a [workflow export](workflow-export.md): one map of every item type, tabs to pick a type, a panel with the details of the selected state, and the definition source beside them. It is the folder `viewer/` in the repository. It needs no build step, no server and no network access except the address you ask it to load.
 
+## View a definition file
+
+`aw view` opens a workflow definition in the viewer in one step, with no export file to make or host:
+
+```sh
+aw view --file samples/kanban.workflow.yaml
+```
+
+It loads the file with the checks `validate-workflow` uses to load it, then serves the viewer and that one workflow, and your default browser opens on it without the load controls. Press Ctrl+C to stop; the address then stops responding.
+
+- The server listens on loopback only, so the address works on this computer alone.
+- `--no-open` prints the address and opens no browser.
+- A file that does not load prints its errors, and nothing is opened or served.
+- A definition that needs further settings to load takes them as `validate-workflow` does, for example `--commands` for a command catalog and `--repo-root` for the repository location. From a clone of this repository:
+
+```sh
+aw view --file samples/agentworkflow.dogfood.workflow.yaml --commands samples/commands.yaml --repo-root <abs path of the clone>
+```
+
+The page shows the file as it was when the command started. Restart the command to see later edits. All options: [CLI reference](cli-reference.md).
+
 ## Export a workflow
 
 ```sh

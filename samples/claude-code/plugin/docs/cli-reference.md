@@ -123,6 +123,12 @@ usage: diagram --file <workflow.yaml> [--type <type>] [--detail summary|full] [-
 usage: export-workflow --file <workflow.yaml> [--out <file.json>] [--commands <catalog.yaml>] [--repo-root <abs path>]
 ```
 
+### `view`
+
+```text
+usage: view --file <workflow.yaml> [--commands <catalog.yaml>] [--repo-root <abs path>] [--no-open]
+```
+
 ### `setup`
 
 ```text
@@ -203,6 +209,7 @@ Each verb is a short name for one tool; `call <tool>` reaches any tool.
 
 - `run`: the credential is never written to the run log. Transcript lines replace it with `[redacted]` before they reach disk. Stopping (Ctrl+C or `Run:Stop:File`) kills each running agent as a process tree.
 - `dashboard`: loopback only. The one write, `POST /api/act`, needs the `X-Dashboard: 1` header and, when an `Origin` is sent, a loopback origin on the dashboard's port. Other non-GET requests and a `Host` that is not loopback are refused. A busy port moves to the next free one. A second `dashboard` on the same `--env-file` waits up to 5 s for the running one to answer, then prints `Dashboard already running on <url>` and opens that one. A listener that accepts but does not answer within 5 s is not treated as the dashboard.
+- `view`: loopback only, `GET` only; it returns the viewer and the one exported workflow and nothing else. `view` checks that the definition loads, not the store layout, so it does not print the layout warnings `validate-workflow --Store:Kind <kind>` adds. It takes the first free port from 5150 (20 tried), writes no files and stops on Ctrl+C.
 - `improve`: a flag's `signature` is normalised before grouping and verifying: Unicode NFC, each `|` field trimmed, whitespace collapsed, lower case.
 - Tool verbs: `--param @-` reads stdin as UTF-8, skips a leading UTF-8 BOM and exits 2 on invalid bytes, UTF-16 and UTF-32 BOMs included.
 - `setup`: for a tool without an import syntax, the agent block sits between `<!-- agentworkflow:begin -->` and `<!-- agentworkflow:end -->` in the instructions file and is replaced in place on re-run. A schema file with different content aborts with exit 1, every path listed and nothing written.

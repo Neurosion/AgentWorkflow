@@ -3,59 +3,42 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AgentWorkflow.Application.Telemetry;
+using AgentWorkflow.Cli.Serving;
 
 namespace AgentWorkflow.Cli.Dashboard;
 
 // Loopback-only. Reads are GET; the one write (POST /api/act) needs the custom X-Dashboard header, which a cross-site form cannot send and a cross-origin script cannot send without a preflight this server never answers.
-// The Host header must name loopback so a web page cannot reach it through DNS rebinding.
+// LoopbackListener refuses requests that do not come from, and name, this computer.
 public sealed class DashboardServer : IDisposable
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
 
-    private readonly HttpListener _listener;
+    private static readonly LoopbackReply Refused = new(403, "text/plain", "Loopback only."u8.ToArray());
+
+    private readonly LoopbackListener _listener;
     private readonly Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> _data;
     private readonly string _page;
     private readonly ICallLogReader? _calls;
     private readonly string _identity;
     private readonly Func<ActRequest, CancellationToken, Task<ActResult>>? _act;
-    private int _closed;
 
-    private DashboardServer(HttpListener listener, int port, Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> data, string page, ICallLogReader? calls, string identity, Func<ActRequest, CancellationToken, Task<ActResult>>? act)
+    private DashboardServer(int preferred, int attempts, Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> data, string page, ICallLogReader? calls, string identity, Func<ActRequest, CancellationToken, Task<ActResult>>? act)
     {
-        _listener = listener;
-        Port = port;
         _data = data;
         _page = page;
         _calls = calls;
         _identity = identity;
         _act = act;
+        _listener = LoopbackListener.Start(preferred, attempts, ReplyAsync, Refused);
     }
 
-    public int Port { get; }
+    public int Port => _listener.Port;
 
-    public Uri Url => new($"http://127.0.0.1:{Port}/");
+    public Uri Url => _listener.Url;
 
     // First free port from `preferred`, so several dashboards (one per project) can run side by side.
-    public static DashboardServer Start(int preferred, Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> data, string page, int attempts = 20, ICallLogReader? calls = null, string identity = "", Func<ActRequest, CancellationToken, Task<ActResult>>? act = null)
-    {
-        for (var port = preferred; port < preferred + attempts; port++)
-        {
-            // A listener that failed to start is unusable, so each attempt gets its own.
-            var listener = new HttpListener();
-            listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-            try
-            {
-                listener.Start();
-                return new DashboardServer(listener, port, data, page, calls, identity, act);
-            }
-            catch (HttpListenerException)
-            {
-                listener.Close();
-            }
-        }
-
-        throw new IOException($"No free port in {preferred}-{preferred + attempts - 1}.");
-    }
+    public static DashboardServer Start(int preferred, Func<CancellationToken, Task<IReadOnlyList<ProjectView>>> data, string page, int attempts = 20, ICallLogReader? calls = null, string identity = "", Func<ActRequest, CancellationToken, Task<ActResult>>? act = null) =>
+        new(preferred, attempts, data, page, calls, identity, act);
 
     // Connect is short so free ports cost little; once something accepted, a busy dashboard gets time to answer.
     private static readonly TimeSpan ConnectTimeout = TimeSpan.FromMilliseconds(500);
@@ -108,45 +91,18 @@ public sealed class DashboardServer : IDisposable
         return null;
     }
 
-    public async Task RunAsync(CancellationToken ct)
-    {
-        await using var _ = ct.Register(Shutdown);
-        while (!ct.IsCancellationRequested)
-        {
-            HttpListenerContext context;
-            try
-            {
-                context = await _listener.GetContextAsync();
-            }
-            catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException)
-            {
-                return;
-            }
+    public Task RunAsync(CancellationToken ct) => _listener.RunAsync(ct);
 
-            await HandleAsync(context, ct);
-        }
-    }
-
-    private async Task HandleAsync(HttpListenerContext context, CancellationToken ct)
+    private async Task<LoopbackReply> ReplyAsync(HttpListenerRequest request, CancellationToken ct)
     {
-        var (status, type, body) = await RouteAsync(context.Request, ct);
-        var bytes = Encoding.UTF8.GetBytes(body);
-        context.Response.StatusCode = status;
-        context.Response.ContentType = type;
-        context.Response.Headers["Cache-Control"] = "no-store";
-        context.Response.ContentLength64 = bytes.Length;
-        await context.Response.OutputStream.WriteAsync(bytes, ct);
-        context.Response.Close();
+        var (status, type, body) = await RouteAsync(request, ct);
+        var reply = new LoopbackReply(status, type, Encoding.UTF8.GetBytes(body));
+        return reply;
     }
 
     private async Task<(int Status, string Type, string Body)> RouteAsync(HttpListenerRequest request, CancellationToken ct)
     {
-        if (request.Url?.Host is not ("127.0.0.1" or "localhost"))
-        {
-            return (403, "text/plain", "Loopback only.");
-        }
-
-        if (request.HttpMethod == "POST" && request.Url.AbsolutePath == "/api/act")
+        if (request.HttpMethod == "POST" && request.Url!.AbsolutePath == "/api/act")
         {
             return await ActAsync(request, ct);
         }
@@ -156,7 +112,7 @@ public sealed class DashboardServer : IDisposable
             return (405, "text/plain", "Read-only.");
         }
 
-        switch (request.Url.AbsolutePath)
+        switch (request.Url!.AbsolutePath)
         {
             case "/":
                 return (200, "text/html; charset=utf-8", _page);
@@ -221,14 +177,5 @@ public sealed class DashboardServer : IDisposable
         }
     }
 
-    public void Dispose() => Shutdown();
-
-    // Cancellation and Dispose both end up here; the managed listener on Linux re-binds the port when a stopped listener is closed again and throws "Address already in use".
-    private void Shutdown()
-    {
-        if (Interlocked.Exchange(ref _closed, 1) == 0)
-        {
-            _listener.Close();
-        }
-    }
+    public void Dispose() => _listener.Dispose();
 }

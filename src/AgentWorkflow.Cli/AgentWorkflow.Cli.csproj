@@ -38,6 +38,15 @@
     <EmbeddedResource Include="@(PresetSchemas)" LogicalName="assets/presets/schemas/%(Filename)%(Extension)" />
     <EmbeddedResource Include="clients.json" LogicalName="assets/clients.json" />
     <EmbeddedResource Include="Dashboard\dashboard.html" LogicalName="assets/dashboard.html" />
+    <!-- `view` serves these. One item per folder, as MSBuild has no brace globs. -->
+    <EmbeddedResource Include="..\..\viewer\*.html;..\..\viewer\*.js;..\..\viewer\*.css" LogicalName="assets/viewer/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\viewer\vendor\*.js" LogicalName="assets/viewer/vendor/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <!-- The package ships the vendored graph layout code, so it ships its notice and licence. -->
+  <ItemGroup>
+    <None Include="..\..\THIRD-PARTY-NOTICES.md" Pack="true" PackagePath="\" />
+    <None Include="..\..\viewer\vendor\LICENSE-elkjs" Pack="true" PackagePath="viewer\vendor\" />
   </ItemGroup>
 
   <ItemGroup>

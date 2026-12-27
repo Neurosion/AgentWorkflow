@@ -81,6 +81,19 @@ public sealed class WorkflowViewerDocsTests
         Section(Guide, "When a load fails").ShouldContain("When the address came from `url`, the load controls come back so you can load something else.");
     }
 
+    // US-518 D1
+    [Fact]
+    public void Viewer_page_and_getting_started_show_aw_view()
+    {
+        var view = Section(Guide, "View a definition file");
+        foreach (var text in new[] { "aw view --file samples/kanban.workflow.yaml", "`--no-open`", "`--commands`", "`--repo-root`", "loopback", "Ctrl+C" })
+        {
+            view.ShouldContain(text);
+        }
+
+        Read("docs/getting-started.md").ShouldContain("```sh\naw view --file workflows/default.workflow.yaml\n```");
+    }
+
     // TC41
     [Fact]
     public void Guide_shows_absolute_and_relative_url_forms_type_state_copy_link_and_the_picked_file_sentence()
