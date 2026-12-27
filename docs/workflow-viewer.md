@@ -18,13 +18,20 @@ Limits: 5 MB per file and 1,000 states across all types; see [When a load fails]
 
 Open `viewer/index.html` in a browser straight from disk, or serve the `viewer/` folder from any static web host. A copy of the folder works anywhere; the files do not depend on their location.
 
+What the page shows depends on the `url` parameter in its own web address:
+
+- With `url` only the workflow shows: there is no `Open file`, address box or `Load`.
+- Without `url` you can pick a file, drop one or enter an address.
+
 ## Load a workflow
 
-Three ways load an export. Each one replaces the view as a whole.
+Three ways load an export when the viewer address has no `url`. Each one replaces the view as a whole.
 
 - **Pick a file.** Select `Open file` and choose the exported `.json` file.
 - **Drop a file.** Drag the file onto the page.
 - **Enter an address.** Type the address of an export in the address box and select `Load`, or press Enter.
+
+A view opened with `url` is a linked view. It hides the load controls while the export loads and after. Dropping a file on a linked view does nothing. Loading by address puts `url` in the viewer address, so reloading the page after a load by address opens the linked view, without the load controls.
 
 The viewer can also load an address given in its own web address, with the `url` parameter:
 
@@ -53,7 +60,7 @@ All text comes from the export. The viewer shows it as plain text and never as H
 
 | Control | What it does |
 |---|---|
-| `Open file`, the address box, `Load` | Load an export. See [Load a workflow](#load-a-workflow). |
+| `Open file`, the address box, `Load` | Load an export. Not shown when the viewer address holds `url`, unless that load fails. See [Load a workflow](#load-a-workflow). |
 | `Copy link` | Copies the viewer address with the export address, type and state. Disabled for a picked or dropped file. |
 | `All types` tab | Shows every type on the map and selects no state. |
 | Type tabs | Select a type and its initial state. Selecting a type clears the picked roles, the picked part, the back path and the picked move. |
@@ -217,6 +224,8 @@ Other sites can embed the viewer page in a frame. This is accepted. GitHub Pages
 ## When a load fails
 
 A failed load never leaves a half-shown workflow. The previous view is cleared and the page shows `Could not load <file name or address>: <problem>`. The viewer never shows a local file path, only the file name.
+
+When the address came from `url`, the load controls come back so you can load something else. They stay until the page is reloaded.
 
 | Problem | Meaning |
 |---|---|

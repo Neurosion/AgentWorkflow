@@ -65,6 +65,22 @@ public sealed class WorkflowViewerDocsTests
         motion.ShouldContain("all of the above stop");
     }
 
+    // US-517 C15
+    [Fact]
+    public void Guide_says_what_a_linked_view_hides_and_when_the_load_controls_return()
+    {
+        var open = Section(Guide, "Open the viewer");
+        open.ShouldContain("With `url` only the workflow shows: there is no `Open file`, address box or `Load`.");
+        open.ShouldContain("Without `url` you can pick a file, drop one or enter an address.");
+
+        var load = Section(Guide, "Load a workflow");
+        load.ShouldContain("Dropping a file on a linked view does nothing.");
+        load.ShouldContain("Reloading the page after a load by address opens the linked view, without the load controls.");
+
+        Section(Guide, "Controls").ShouldContain("Not shown when the viewer address holds `url`, unless that load fails.");
+        Section(Guide, "When a load fails").ShouldContain("When the address came from `url`, the load controls come back so you can load something else.");
+    }
+
     // TC41
     [Fact]
     public void Guide_shows_absolute_and_relative_url_forms_type_state_copy_link_and_the_picked_file_sentence()

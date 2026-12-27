@@ -12,6 +12,10 @@ public sealed partial class ReadmeExampleTests : IDisposable
 {
     private static readonly string ReadmePath = Path.Combine(SourceTree.Root, "README.md");
     private static readonly string Workflow = Path.Combine(SourceTree.Root, "samples", "readme.workflow.yaml");
+    private static readonly string DogfoodWorkflow = Path.Combine(SourceTree.Root, "samples", "agentworkflow.dogfood.workflow.yaml");
+
+    // Its yaml quotes the dogfood workflow, so the story replay and the readme workflow checks leave it out.
+    private const string AdvancedHeading = "## Advanced: how this repo builds itself";
 
     private readonly string _dir = Directory.CreateTempSubdirectory("aw-readme").FullName;
 
@@ -34,7 +38,18 @@ public sealed partial class ReadmeExampleTests : IDisposable
         var start = text.IndexOf("## How it works", StringComparison.Ordinal);
         var end = text.IndexOf("## Quick start", StringComparison.Ordinal);
         (start >= 0 && end > start).ShouldBeTrue("README sections moved");
-        return text[start..end];
+        var story = text[start..end];
+        var advanced = AdvancedSection(story);
+        return advanced.Length == 0 ? story : story.Replace(advanced, "");
+    }
+
+    // From the Advanced heading to the next second-level heading; empty when there is no such section.
+    private static string AdvancedSection(string markdown)
+    {
+        var start = markdown.IndexOf(AdvancedHeading, StringComparison.Ordinal);
+        if (start < 0) return "";
+        var end = markdown.IndexOf("\n## Other checks", start, StringComparison.Ordinal);
+        return end < 0 ? markdown[start..] : markdown[start..(end + 1)];
     }
 
     private static List<DocCall> Calls(string section) =>
@@ -172,6 +187,16 @@ public sealed partial class ReadmeExampleTests : IDisposable
         var blocks = YamlBlock().Matches(Section()).Select(m => m.Groups["body"].Value).ToList();
         blocks.Count.ShouldBeGreaterThan(0);
         foreach (var block in blocks) IsExcerptOf(block, sample).ShouldBeTrue($"README yaml is not an excerpt of samples/readme.workflow.yaml:\n{block}");
+    }
+
+    [Fact]
+    public void Advanced_section_yaml_is_excerpt_of_the_dogfood_workflow()
+    {
+        var sample = File.ReadAllText(DogfoodWorkflow);
+        var section = AdvancedSection(File.ReadAllText(ReadmePath));
+        var blocks = YamlBlock().Matches(section).Select(m => m.Groups["body"].Value).ToList();
+        blocks.Count.ShouldBe(2);
+        foreach (var block in blocks) IsExcerptOf(block, sample).ShouldBeTrue($"README yaml is not an excerpt of samples/agentworkflow.dogfood.workflow.yaml:\n{block}");
     }
 
     [Theory]

@@ -17,13 +17,7 @@ public sealed class DogfoodLandingTests : IDisposable
 
     private readonly string _root = Path.Combine(AppContext.BaseDirectory, "aw-landing-" + Guid.NewGuid().ToString("N"));
 
-    public void Dispose()
-    {
-        if (!Directory.Exists(_root)) return;
-        // Git marks object files read-only on Windows.
-        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-        Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => ReviewCheckoutCleanupTests.DeleteTestRoot(_root);
 
     private static string Samples()
     {

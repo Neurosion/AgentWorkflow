@@ -1,6 +1,17 @@
 # AgentWorkflow
 
-AgentWorkflow keeps a team of AI agents on your process. You write the process once as a workflow file. AgentWorkflow then checks every work-item move an agent makes against it: who may claim a work item, which moves are allowed, and what must pass before work counts as done.
+AgentWorkflow enforces the processes and requirements you define, enabling probabilistic work within deterministic guardrails.
+
+- **Processes**: the states work moves through, the moves between them, and which of your roles may make each move.
+- **Requirements**: checks a move must pass before it is accepted, such as:
+  - commands that must succeed (a build, a test run, a linter)
+  - output that must match a schema
+  - conditions on related items (dependencies finished, sub-tasks complete)
+- **Guardrails**
+  - Focused context: each step gets only the parts you list for it
+  - Work scope boundaries: limit work item changes with a file path allowlist
+  - Leases: one holder per work item, for a set time
+  - History: every move is recorded with who and when
 
 [![linux](https://img.shields.io/github/check-runs/Neurosion/AgentWorkflow/main?nameFilter=build-and-test%20%28ubuntu-latest%29&label=linux)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
 [![windows](https://img.shields.io/github/check-runs/Neurosion/AgentWorkflow/main?nameFilter=build-and-test%20%28windows-latest%29&label=windows)](https://github.com/Neurosion/AgentWorkflow/actions/workflows/ci.yml)
@@ -24,6 +35,7 @@ Explore this workflow yourself in the [workflow viewer](https://neurosion.github
 - [The problem](#the-problem)
 - [How it works](#how-it-works)
 - [End-to-end work item walkthrough](#end-to-end-work-item-walkthrough)
+- [Advanced: how this repo builds itself](#advanced-how-this-repo-builds-itself)
 - [Other checks](#other-checks)
 - [Quick start](#quick-start)
 - [Example requests](#example-requests)
@@ -597,6 +609,91 @@ Anyone calls `get_item`:
 </details>
 
 The reply lists all seven moves; the first two are shown. Each lists who made it and when.
+
+## Advanced: how this repo builds itself
+
+AgentWorkflow is built with AgentWorkflow. This repo's workflow, [samples/agentworkflow.dogfood.workflow.yaml](samples/agentworkflow.dogfood.workflow.yaml), adds planning reviews, sub-tasks, separate reviewers and server-run landing to the basic one. [Explore it in the viewer](https://neurosion.github.io/AgentWorkflow/viewer/index.html?url=../workflows/agentworkflow.dogfood.json).
+
+```mermaid
+flowchart LR
+  backlog -->|analyst drafts| DR[definition-review]
+  DR -->|spec reviewer approves| defined
+  defined -->|architect drafts| DSR[design-review]
+  DSR -->|approves| architected
+  architected -->|QA drafts test plan| PR[plan-review]
+  PR -->|approves| TP[test-planned]
+  TP -->|first task claimed| IP[in-progress]
+  IP -->|all tasks done| IR[in-review]
+  IR -->|code + security reviews pass, human approves| merging
+  merging -->|checks pass, merged| done
+  DR -. changes-requested .-> backlog
+  DSR -. changes-requested .-> defined
+  PR -. changes-requested .-> architected
+```
+
+| Problem | What stops it | Refusal |
+|---|---|---|
+| A bad plan reaches code | On a full story, a spec reviewer checks the definition, the design and the test plan before any dev starts. Each review must mark every criterion met or unmet. | `criteria-uncovered` |
+| Agents read more than they need | Each role gets its own parts. The architect gets the brief, description, use cases and criteria. A task's dev gets the story's technical direction and test plan, one part at a time. | |
+| An agent edits files outside its task | Each task has a file scope. A submit whose branch changes any other file is refused. | `out-of-scope-files` |
+| An agent says tests pass | Submitting a code task and landing both run `dotnet format --verify-no-changes`, build and the full test suite. | `command-failed` |
+| One reviewer misses a class of bug | Code review and security review are separate items. The story cannot be approved until both pass, and a reviewer cannot pass while its own findings are open. | `children-incomplete` |
+| Review loops forever | Each agent review allows 2 send-backs. Then the item goes to a human. | `iterations-exceeded` |
+| Work starts before what it depends on | A `depends-on` link blocks the claim. | `no-ready-task` (message names `link-unsatisfied`) |
+| Landing by hand | Landing re-checks the merged tree, merges with `--no-ff`, then removes the worktree and branch. A task worktree that cleanup has to keep raises a flag. | `command-failed` |
+
+Task file scope (dogfood YAML :696, :745-746):
+
+```yaml
+file-scope: scope
+# ...
+          - {command: task-changed-files, with: {base: main}, as: changed}
+          - {command: scope-offenders, with: {paths: "$changed"}}
+```
+
+Refusal:
+
+```json
+{
+  "violations": [
+    {
+      "code": "out-of-scope-files",
+      "message": "1 file(s) outside the item's file scope (src/AgentWorkflow.Cli/**): src/AgentWorkflow.Core/Planning/Engine.cs."
+    }
+  ]
+}
+```
+
+Both reviewers (dogfood YAML :191-194):
+
+```yaml
+- {children: {type: code-review, all-in: [passed, retired, obsolete]}}
+- {children: {type: security-review, all-in: [passed, retired, obsolete]}}
+- {children: {type: code-review, any-in: passed}}
+- {children: {type: security-review, any-in: passed}}
+```
+
+### In practice: one real story
+
+`AGENTWF-US-505`: landed and obsolete stories leave no worktrees or branches behind. 13 criteria. History, abridged (2026-12-24, UTC):
+
+| Time | Move | By |
+|---|---|---|
+| 05:28 | drafted, to definition-review | business-analyst-1 |
+| 06:18 | changes-requested, back to backlog | spec-reviewer-1 |
+| 08:08 to 08:09 | redrafted, sent back again, redrafted, approved | analyst, spec reviewer |
+| 08:17 | design drafted | architect-1 |
+| 08:58 | design approved | spec-reviewer-1 |
+| 09:01 | test plan drafted | qa-1 |
+| 09:16 | plan approved | spec-reviewer-1 |
+| 09:17 to 19:09 | 3 tasks built and code-reviewed (`fire`, `scripts`, `wiring`) | dev-1, dev-2 |
+| 19:09 | all tasks done, story to in-review | system |
+| 19:18 | approved after code review (7,090 tests, 0 failed, 26 skipped) and security review | human-1 |
+| 19:33 | landed: checks re-run, merged, worktrees removed | dev-1 |
+
+The definition review sent the story back twice before any design work started. Among the gaps it caught: the criteria did not say that obsolete work with unmerged commits keeps its branch, or what happens to the branch when all its commits are already on main.
+
+Source: the recorded history of the story and its code review.
 
 ## Other checks
 

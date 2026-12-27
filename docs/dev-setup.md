@@ -97,9 +97,13 @@ A busy CI runner can break a check that passes on an idle machine. `scripts/test
 ```powershell
 ./scripts/test-under-load.ps1            # 50 runs, one CPU burner per logical core, one disk writer
 ./scripts/test-under-load.ps1 -Runs 10   # fewer runs
+./scripts/test-under-load.ps1 -Target tests/AgentWorkflow.Core.Tests/AgentWorkflow.Core.Tests.csproj -All -Runs 10   # every test of one project
+./scripts/test-under-load.ps1 -Target AgentWorkflow.slnx -All -Runs 10             # every test of the solution
 ```
 
-- It builds the test project once, starts the load, then runs the two tests `-Runs` times (default 50; below 1 is refused and starts no load).
+- It builds the target once, starts the load, then runs the selected tests `-Runs` times (default 50; below 1 is refused and starts no load). By default these are the two session tests (`-Methods`).
+- `-Target` is a `.csproj` or `.slnx` path relative to the repo root (default: the `AgentWorkflow.Tests` project). A path that is absolute, outside the repo, missing or of another type is refused with exit code 2 and starts no load.
+- `-All` runs every test of `-Target` instead of the two session tests; `-Methods` is ignored. A solution `-Target` needs `-All`. A run passes when the exit code is 0 and every project ran at least one test. With `-Methods`, each method first runs alone before any load starts; a name that matches no passing test is refused with exit code 2. A loaded run then passes when its total equals the sum of those counts (a theory counts once per case).
 - `-Burners` sets the burner count (default: logical cores); `-Configuration` the build configuration (default `Release`).
 - Only the processes it starts are stopped, by id, in `finally`: on a normal end, a failure and Ctrl+C.
 - Log: `.scratch/test-under-load.log` (the process ids, one line per run, the output of each failing run). The last line reads `result: 50/50 passed`.

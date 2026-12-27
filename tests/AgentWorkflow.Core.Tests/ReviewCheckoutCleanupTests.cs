@@ -9,12 +9,7 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
 {
     private readonly string _root = Path.Combine(AppContext.BaseDirectory, "aw-rv-" + Guid.NewGuid().ToString("N"));
 
-    public void Dispose()
-    {
-        if (!Directory.Exists(_root)) return;
-        foreach (var f in Directory.EnumerateFiles(_root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
-        Directory.Delete(_root, recursive: true);
-    }
+    public void Dispose() => DeleteTestRoot(_root);
 
     private static string RepoRoot()
     {
@@ -28,12 +23,47 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
     {
         var source = RepoRoot();
         Directory.CreateDirectory(Path.Combine(repo, "scripts"));
-        File.Copy(Path.Combine(source, ".gitignore"), Path.Combine(repo, ".gitignore"), overwrite: true);
+        CopyKitFile(Path.Combine(source, ".gitignore"), Path.Combine(repo, ".gitignore"));
         foreach (var script in new[] { "remove-review-checkouts.ps1", "clean-merged-worktrees.ps1", "cleanup-flags.ps1" })
-            File.Copy(Path.Combine(source, "scripts", script), Path.Combine(repo, "scripts", script), overwrite: true);
+            CopyKitFile(Path.Combine(source, "scripts", script), Path.Combine(repo, "scripts", script));
         Run("git", repo, "add", "-A");
         Run("git", repo, "commit", "-q", "-m", "kit");
     }
+
+    private const int SharingViolation = unchecked((int)0x80070020);
+    private const int LockAttempts = 5;
+
+    // An unidentified outside process can briefly hold a file of the kit open without sharing it (22f40903~1).
+    // Only that sharing violation is tolerated; the last attempt and every other failure throw.
+    internal static void TolerateShareLock(string what, Action operation, Action<string>? log = null)
+    {
+        log ??= line => TestContext.Current.TestOutputHelper?.WriteLine(line);
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                operation();
+                return;
+            }
+            catch (IOException e) when (e.HResult == SharingViolation && attempt < LockAttempts)
+            {
+                log($"{what} tolerated share lock, attempt {attempt} of {LockAttempts}: {e.Message}");
+                Thread.Sleep(100);
+            }
+        }
+    }
+
+    internal static void CopyKitFile(string source, string dest, Action<string>? log = null) =>
+        TolerateShareLock("kit copy", () => File.Copy(source, dest, overwrite: true), log);
+
+    internal static void DeleteTestRoot(string root, Action<string>? log = null) =>
+        TolerateShareLock("test root delete", () =>
+        {
+            if (!Directory.Exists(root)) return;
+            // Git marks object files read-only on Windows.
+            foreach (var f in Directory.EnumerateFiles(root, "*", SearchOption.AllDirectories)) File.SetAttributes(f, FileAttributes.Normal);
+            Directory.Delete(root, recursive: true);
+        }, log);
 
     internal static (int Exit, string Out, string Err) Run(string exe, string dir, params string[] args)
     {
@@ -68,6 +98,114 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
 
     private (int Exit, string Out, string Err) Remove(string id) =>
         Run("pwsh", Repo, "-NoProfile", "-NonInteractive", "-File", Path.Combine(Repo, "scripts", "remove-review-checkouts.ps1"), "-Repo", Repo, "-Id", id);
+
+    private (string Source, string Dest) KitFile()
+    {
+        Directory.CreateDirectory(_root);
+        var source = Path.Combine(_root, "source.ps1");
+        File.WriteAllText(source, "kit");
+        return (source, Path.Combine(_root, "dest.ps1"));
+    }
+
+    private static FileStream HoldOpen(string path)
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "share locks raise 0x80070020 on Windows only");
+        return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None);
+    }
+
+    [Fact]
+    public void A_briefly_held_kit_file_is_copied_after_the_tolerated_attempt()
+    {
+        var (source, dest) = KitFile();
+        using var holder = HoldOpen(source);
+        var lines = new List<string>();
+
+        CopyKitFile(source, dest, line => { lines.Add(line); holder.Dispose(); });
+
+        File.ReadAllText(dest).ShouldBe("kit");
+        lines.ShouldHaveSingleItem().ShouldStartWith("kit copy tolerated share lock, attempt 1 of 5: ");
+    }
+
+    [Fact]
+    public void A_kit_file_held_throughout_throws_on_the_fifth_attempt()
+    {
+        var (source, dest) = KitFile();
+        using var holder = HoldOpen(source);
+        var elapsed = Stopwatch.StartNew();
+
+        var error = Should.Throw<IOException>(() => CopyKitFile(source, dest));
+
+        error.HResult.ShouldBe(SharingViolation);
+        // Four 100 ms waits, less timer granularity.
+        elapsed.ElapsedMilliseconds.ShouldBeGreaterThanOrEqualTo(350);
+        var lines = TestContext.Current.TestOutputHelper!.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Select(l => l[..l.IndexOf(':')]).ShouldBe(Enumerable.Range(1, 4).Select(n => $"kit copy tolerated share lock, attempt {n} of 5"));
+    }
+
+    [Fact]
+    public void A_kit_copy_failing_for_another_reason_throws_without_a_second_attempt()
+    {
+        var (source, dest) = KitFile();
+        var lines = new List<string>();
+
+        Should.Throw<FileNotFoundException>(() => CopyKitFile(source + ".missing", dest, lines.Add));
+
+        lines.ShouldBeEmpty();
+    }
+
+    private (string Root, string Held) HeldRoot()
+    {
+        var root = Path.Combine(_root, "doomed");
+        Directory.CreateDirectory(root);
+        var held = Path.Combine(root, "kit.ps1");
+        File.WriteAllText(held, "kit");
+        File.SetAttributes(held, FileAttributes.ReadOnly);
+        return (root, held);
+    }
+
+    [Fact]
+    public void A_briefly_held_test_root_is_deleted_after_the_tolerated_attempts()
+    {
+        var (root, held) = HeldRoot();
+        using var holder = HoldOpen(held);
+        var lines = new List<string>();
+
+        // Released during the second wait, about 150 ms in.
+        DeleteTestRoot(root, line => { lines.Add(line); if (lines.Count == 2) holder.Dispose(); });
+
+        Directory.Exists(root).ShouldBeFalse();
+        lines.Select(l => l[..l.IndexOf(':')]).ShouldBe(Enumerable.Range(1, 2).Select(n => $"test root delete tolerated share lock, attempt {n} of 5"));
+    }
+
+    [Fact]
+    public void A_test_root_held_throughout_throws_on_the_fifth_attempt()
+    {
+        var (root, held) = HeldRoot();
+        using var holder = HoldOpen(held);
+        var elapsed = Stopwatch.StartNew();
+
+        var error = Should.Throw<IOException>(() => DeleteTestRoot(root));
+
+        error.HResult.ShouldBe(SharingViolation);
+        // Four 100 ms waits, less timer granularity.
+        elapsed.ElapsedMilliseconds.ShouldBeGreaterThanOrEqualTo(350);
+        var lines = TestContext.Current.TestOutputHelper!.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Select(l => l[..l.IndexOf(':')]).ShouldBe(Enumerable.Range(1, 4).Select(n => $"test root delete tolerated share lock, attempt {n} of 5"));
+    }
+
+    [Fact]
+    public void A_failure_other_than_a_share_lock_throws_without_a_second_attempt()
+    {
+        var failure = new IOException("disk full");
+        var attempts = 0;
+        var lines = new List<string>();
+
+        var error = Should.Throw<IOException>(() => TolerateShareLock("test root delete", () => { attempts++; throw failure; }, lines.Add));
+
+        error.ShouldBeSameAs(failure);
+        attempts.ShouldBe(1);
+        lines.ShouldBeEmpty();
+    }
 
     [Fact]
     public void The_committed_gitignore_ignores_scratch_and_keeps_it_out_of_status()

@@ -84,10 +84,12 @@ public sealed partial class ReadmeExampleTests
     }
 
     // One message per bad line in every json and yaml fence of the markdown: README.md:<line>: <rule>: <text>.
+    // Yaml in the Advanced section is quoted verbatim from the dogfood workflow, so its style is that file's.
     private static IEnumerable<string> StyleViolations(string markdown)
     {
         var lines = markdown.Replace("\r\n", "\n").Split('\n');
         string? lang = null;
+        var advanced = false;
         for (var i = 0; i < lines.Length; i++)
         {
             var fence = Fence().Match(lines[i]);
@@ -97,7 +99,8 @@ public sealed partial class ReadmeExampleTests
                 continue;
             }
 
-            if (lang is not ("json" or "yaml")) continue;
+            if (lang is null && lines[i].StartsWith("## ", StringComparison.Ordinal)) advanced = lines[i].TrimEnd() == AdvancedHeading;
+            if (lang is not ("json" or "yaml") || (advanced && lang == "yaml")) continue;
             foreach (var rule in LineViolations(lines[i], lang == "yaml")) yield return $"README.md:{i + 1}: {rule}: {lines[i].Trim()}";
         }
     }
@@ -232,6 +235,18 @@ public sealed partial class ReadmeExampleTests
         var markdown = "# Title\n\n## Example requests\n\n```json\n{ \"a\": 1, \"b\": 2 }\n```\n\n## Other\n\n```yaml\nx: {a: 1}\n```";
         StyleViolations(markdown).Select(v => v[..v.IndexOf(": ", StringComparison.Ordinal)]).ShouldBe(["README.md:6", "README.md:12"]);
     }
+
+    [Fact]
+    public void Only_yaml_inside_the_advanced_section_is_exempt_from_the_style()
+    {
+        var fence = "```yaml\nx: {a: 1}\n```";
+        var markdown = $"## How it works\n{fence}\n{AdvancedHeading}\n{fence}\n## Other checks\n{fence}";
+        StyleViolations(markdown).Select(v => v[..v.IndexOf(": ", StringComparison.Ordinal)]).ShouldBe(["README.md:3", "README.md:11"]);
+    }
+
+    [Fact]
+    public void A_json_fence_inside_the_advanced_section_is_still_scanned() =>
+        StyleViolations($"{AdvancedHeading}\n{Snippet("json", "{ \"a\": 1, \"b\": 2 }")}").ShouldHaveSingleItem().ShouldStartWith("README.md:3: ");
 
     [Fact]
     public void A_fence_of_another_language_is_not_scanned() =>

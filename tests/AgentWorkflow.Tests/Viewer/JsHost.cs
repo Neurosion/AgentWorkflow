@@ -102,6 +102,19 @@ internal sealed class JsHost
         return JsonSerializer.Serialize(new { href = result.AbsoluteUri, protocol = result.Scheme.ToLowerInvariant() + ":" });
     }
 
+    // Runs pending jobs and queued timers until both are quiet.
+    public void Drain()
+    {
+        _engine.Advanced.ProcessTasks();
+        for (var turns = 0; turns < 100_000; turns++)
+        {
+            if (_engine.Evaluate("__runTimers()").AsNumber() == 0) return;
+            _engine.Advanced.ProcessTasks();
+        }
+
+        throw new InvalidOperationException("Timers never went quiet.");
+    }
+
     public static string Literal(string text) => JsonSerializer.Serialize(text);
 
     // Runs statements; later calls see the globals they set.

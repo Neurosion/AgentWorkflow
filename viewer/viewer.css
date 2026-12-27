@@ -4,6 +4,7 @@
 body { margin: 0; font: 14px/1.45 system-ui, sans-serif; }
 .hidden { display: none; }
 [hidden] { display: none !important; }
+.load-controls { display: contents; }
 .topbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .topbar h1 { font-size: 16px; margin: 0 8px 0 0; }
 .address { flex: 1 1 280px; min-width: 200px; padding: 5px 8px; }

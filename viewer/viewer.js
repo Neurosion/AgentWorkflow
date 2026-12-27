@@ -117,6 +117,7 @@
 
   function showError(source, problem) {
     clear();
+    show($('load-controls'), true);
     say('error', 'Could not load ' + source + ': ' + problem);
   }
 
@@ -773,7 +774,7 @@
 
   document.addEventListener('dragover', (event) => {
     event.preventDefault();
-    document.body.classList.add('drop-target');
+    if (!$('load-controls').hidden) document.body.classList.add('drop-target');
   });
   document.addEventListener('dragleave', (event) => {
     if (event.relatedTarget === null) document.body.classList.remove('drop-target');
@@ -781,6 +782,7 @@
   document.addEventListener('drop', (event) => {
     event.preventDefault();
     document.body.classList.remove('drop-target');
+    if ($('load-controls').hidden) return;
     const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0];
     if (file) loadFile(file);
   });
@@ -788,4 +790,8 @@
   syncShare();
   const query = AwLoad.readQuery(location.search);
   if (query.url) loadAddress(query.url, query);
+  else {
+    show($('load-controls'), true);
+    show($('empty'), true);
+  }
 })();

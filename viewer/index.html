@@ -10,10 +10,12 @@
 <body>
   <header class="topbar">
     <h1>Workflow viewer</h1>
-    <button type="button" id="open" class="btn">Open file</button>
-    <input type="file" id="file" class="hidden" accept=".json,application/json" aria-label="Workflow export file">
-    <input type="text" id="address" class="address" placeholder="https://example.org/kanban.json" aria-label="Export address" spellcheck="false" autocomplete="off">
-    <button type="button" id="load" class="btn">Load</button>
+    <span id="load-controls" class="load-controls" hidden>
+      <button type="button" id="open" class="btn">Open file</button>
+      <input type="file" id="file" class="hidden" accept=".json,application/json" aria-label="Workflow export file">
+      <input type="text" id="address" class="address" placeholder="https://example.org/kanban.json" aria-label="Export address" spellcheck="false" autocomplete="off">
+      <button type="button" id="load" class="btn">Load</button>
+    </span>
     <button type="button" id="copy" class="btn">Copy link</button>
   </header>
   <p id="share" class="note" role="status" hidden></p>
@@ -70,7 +72,7 @@
       </section>
     </div>
   </main>
-  <p id="empty" class="empty">Open an export file, drop it here, or enter the address of one. Create an export with <code>aw export-workflow</code>.</p>
+  <p id="empty" class="empty" hidden>Open an export file, drop it here, or enter the address of one. Create an export with <code>aw export-workflow</code>.</p>
   <div id="tip" class="tip" role="tooltip" hidden></div>
   <script src="vendor/elk.bundled.js"></script>
   <script src="export-model.js"></script>
