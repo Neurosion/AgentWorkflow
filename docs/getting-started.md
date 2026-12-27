@@ -146,7 +146,21 @@ types:
         satisfies-dependencies: true
 ```
 
-Copy the schema it names from the clone: `samples/schemas/getting-started.task-create.json` to `workflows/schemas/getting-started.task-create.json`.
+| Line | Meaning |
+|---|---|
+| `roles: [dev, reviewer, human]` | The two jobs, plus `human`. Each agent acts as `dev` or `reviewer`; `human` takes no work. |
+| `operators: [human]` | `human` reads the board with `workflow_summary` on the operator connection. It claims and creates nothing, so it may also call `get_workflow`. |
+| `task` | The only work item type. A `dev` creates tasks with `create_item`. Ids are `DEMO-1`, `DEMO-2`, ... |
+| `start ... lease: PT2H` | The dev claims the task for 2 hours. `PT2H` is an ISO 8601 duration: `PT30M` is 30 minutes, `P1D` is 1 day. |
+| `review ... lease: PT1H` | The reviewer claims the task. No `to`, so the state stays the same. |
+| `expire ... on: lease-expired` | When the dev's lease runs out, the task goes back to `open`. |
+| `release` | The holder gives the task up without finishing. The launcher fires it when an agent exits while holding a task, so the task is free to claim again. From `in-progress` the task goes back to `open`; from `in-review` it stays there. |
+| `leave` | Only the lease holder can make the move, and the move frees the lease. Actions reuse it with `uses: leave`. |
+| `description` | Optional text on a type, a state or an action that says what it is for. The engine ignores it; `aw export-workflow` writes it into the export. |
+| `context` | What the claim holder reads. |
+| `done` | The end. No action leaves it. |
+
+Copy the schema the workflow names from the clone: `samples/schemas/getting-started.task-create.json` to `workflows/schemas/getting-started.task-create.json`.
 
 Check the file:
 
@@ -163,20 +177,6 @@ aw view --file workflows/default.workflow.yaml
 ```
 
 Your browser opens on the workflow. Press Ctrl+C to stop, then carry on. All options: [CLI reference](cli-reference.md).
-
-| Line | Meaning |
-|---|---|
-| `roles: [dev, reviewer, human]` | The two jobs, plus `human`. Each agent acts as `dev` or `reviewer`; `human` takes no work. |
-| `operators: [human]` | `human` reads the board with `workflow_summary` on the operator connection. It claims and creates nothing, so it may also call `get_workflow`. |
-| `task` | The only work item type. A `dev` creates tasks with `create_item`. Ids are `DEMO-1`, `DEMO-2`, ... |
-| `start ... lease: PT2H` | The dev claims the task for 2 hours. `PT2H` is an ISO 8601 duration: `PT30M` is 30 minutes, `P1D` is 1 day. |
-| `review ... lease: PT1H` | The reviewer claims the task. No `to`, so the state stays the same. |
-| `expire ... on: lease-expired` | When the dev's lease runs out, the task goes back to `open`. |
-| `release` | The holder gives the task up without finishing. The launcher fires it when an agent exits while holding a task, so the task is free to claim again. From `in-progress` the task goes back to `open`; from `in-review` it stays there. |
-| `leave` | Only the lease holder can make the move, and the move frees the lease. Actions reuse it with `uses: leave`. |
-| `description` | Optional text on a type, a state or an action that says what it is for. The engine ignores it; `aw export-workflow` writes it into the export. |
-| `context` | What the claim holder reads. |
-| `done` | The end. No action leaves it. |
 
 ## 2. Run setup
 

@@ -94,6 +94,55 @@ public sealed class WorkflowViewerDocsTests
         Read("docs/getting-started.md").ShouldContain("```sh\naw view --file workflows/default.workflow.yaml\n```");
     }
 
+    // US-528 TC1, TC3
+    [Fact]
+    public void Table_follows_example_yaml()
+    {
+        const string Table = "| Line | Meaning |";
+        var section = Section(Read("docs/getting-started.md"), "1. Save the workflow");
+        var example = Regex.Match(section, @"^```yaml\n.*?^```\n", RegexOptions.Multiline | RegexOptions.Singleline);
+        example.Success.ShouldBeTrue("example YAML block");
+
+        section[(example.Index + example.Length)..section.IndexOf(Table, StringComparison.Ordinal)].ShouldBeNullOrWhiteSpace();
+
+        var tableEnd = section.IndexOf("\n\n", section.IndexOf(Table, StringComparison.Ordinal), StringComparison.Ordinal);
+        string[] steps =
+        [
+            "Copy the schema the workflow names from the clone:",
+            "aw validate-workflow --file workflows/default.workflow.yaml",
+            "aw view --file",
+        ];
+        var positions = steps.Select(step =>
+        {
+            Regex.Count(section, Regex.Escape(step)).ShouldBe(1, step);
+            return section.IndexOf(step, StringComparison.Ordinal);
+        }).ToList();
+
+        Regex.Count(section, Regex.Escape(Table)).ShouldBe(1);
+        positions.ShouldAllBe(position => position > tableEnd);
+        positions.ShouldBe(positions.Order());
+    }
+
+    // US-528 TC4, TC7
+    [Fact]
+    public void View_exit_codes_documented()
+    {
+        var reference = Read("docs/cli-reference.md");
+        var exits = Section(reference, "view exit codes");
+
+        reference.IndexOf("\n## view exit codes\n", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(reference.IndexOf("\n## Tool verb exit codes\n", StringComparison.Ordinal));
+        reference.IndexOf("\n## Tool verb exit codes\n", StringComparison.Ordinal)
+            .ShouldBeGreaterThan(reference.IndexOf("<!-- END GENERATED: cli-usage -->", StringComparison.Ordinal));
+        Regex.Matches(exits, @"^\| (?<code>\d+) \|", RegexOptions.Multiline).Select(m => m.Groups["code"].Value).ShouldBe(["0", "1"]);
+
+        var bullet = Section(reference, "Behavior the usage text omits").Split('\n').Single(l => l.StartsWith("- `view`:", StringComparison.Ordinal));
+        bullet.ShouldContain("It takes the first free port from 5150 (20 tried), writes no files and stops on Ctrl+C.");
+        bullet.ShouldContain("(#view-exit-codes)");
+
+        Read("docs/getting-started.md").ShouldContain("\n## 1. Save the workflow\n");
+    }
+
     // TC41
     [Fact]
     public void Guide_shows_absolute_and_relative_url_forms_type_state_copy_link_and_the_picked_file_sentence()
