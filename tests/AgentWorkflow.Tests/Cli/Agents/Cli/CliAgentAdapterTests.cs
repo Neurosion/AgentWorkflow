@@ -294,11 +294,18 @@ public sealed class CliAgentAdapterTests : IDisposable
         transcript.ShouldContain(CliAgentAdapter.CutMarker);
     }
 
+    // Session files are deleted one at a time, so the config being gone does not mean the others are.
+    private static string WaitForNoSessionFiles() =>
+        "for ($i = 0; $i -lt 100 -and (Get-ChildItem -LiteralPath (Split-Path $cfg) -Force -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 100 }";
+
     private string ListLeftovers() =>
         $"Set-Content -LiteralPath '{Out("leftover-after-init.txt")}' ((Get-ChildItem -LiteralPath (Split-Path $cfg) -Force -ErrorAction SilentlyContinue | ForEach-Object {{ $_.Name }}) -join ',')";
 
-    private string[] Leftovers() =>
-        File.ReadAllText(Out("leftover-after-init.txt")).Trim().Split(',', StringSplitOptions.RemoveEmptyEntries);
+    private void ShouldHaveNoLeftovers()
+    {
+        var leftovers = File.ReadAllText(Out("leftover-after-init.txt")).Trim().Split(',', StringSplitOptions.RemoveEmptyEntries);
+        leftovers.ShouldBeEmpty($"files left in the session directory after init: {string.Join(", ", leftovers)}");
+    }
 
     [Fact]
     public async Task The_session_files_are_deleted_once_the_server_has_initialised_not_only_at_the_end()
@@ -306,15 +313,14 @@ public sealed class CliAgentAdapterTests : IDisposable
         var adapter = Adapter(
         [
             Init(),
-            "for ($i = 0; $i -lt 100 -and (Test-Path -LiteralPath $cfg); $i++) { Start-Sleep -Milliseconds 100 }",
+            WaitForNoSessionFiles(),
             ListLeftovers(),
             Result(),
         ]);
 
         await adapter.RunAsync(Launch(), new Recorder(), Ct);
 
-        var leftovers = Leftovers();
-        leftovers.ShouldBeEmpty($"files left in the session directory after init: {string.Join(", ", leftovers)}");
+        ShouldHaveNoLeftovers();
     }
 
     [Fact]
@@ -326,15 +332,32 @@ public sealed class CliAgentAdapterTests : IDisposable
             Init(),
             "Start-Sleep -Milliseconds 300",
             "$hold.Dispose()",
-            "for ($i = 0; $i -lt 100 -and (Test-Path -LiteralPath $cfg); $i++) { Start-Sleep -Milliseconds 100 }",
+            WaitForNoSessionFiles(),
             ListLeftovers(),
             Result(),
         ]);
 
         await adapter.RunAsync(Launch(), new Recorder(), Ct);
 
-        var leftovers = Leftovers();
-        leftovers.ShouldBeEmpty($"files left in the session directory after init: {string.Join(", ", leftovers)}");
+        ShouldHaveNoLeftovers();
+    }
+
+    [Fact]
+    public async Task The_wait_outlasts_session_files_that_are_deleted_after_the_config()
+    {
+        // No init event, so the adapter deletes nothing during the run and the script controls the order.
+        var adapter = Adapter(
+        [
+            "Remove-Item -LiteralPath $cfg",
+            "$late = Start-ThreadJob { Start-Sleep -Seconds 1; Remove-Item -LiteralPath $using:set }",
+            WaitForNoSessionFiles(),
+            ListLeftovers(),
+            Result(),
+        ]);
+
+        await adapter.RunAsync(Launch(), new Recorder(), Ct);
+
+        ShouldHaveNoLeftovers();
     }
 
     [Fact]
