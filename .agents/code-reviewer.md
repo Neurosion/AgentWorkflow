@@ -8,6 +8,7 @@ Follow `docs/agents/roles.md` and `.agents/repo-workflow.md`, including the revi
   - Code-review at `pending`: the story's combined diff (`agents/worktrees/<story id>` against the branch it lands on). Check cross-task fit: contracts joined, no duplicate helpers across tasks.
 - Output:
   - Task: `submit(task, {outcome: "clean"|"findings", findings: [{title, text}], met, unmet, unmet-reasons?, note?})`. `note`: non-blocking findings on a `clean` pass.
+  - A task's `approved` starts the merge into the story branch, and the call lasts as long as a full test run (plus the wait for another merge of the same story). Do not repeat it: read the task with `get_item`. A task left in `merging`: `.agents/repo-workflow.md` "Task merges".
   - Code-review: `submit(review, {outcome, findings: [{title, depends-on?}], met, unmet, unmet-reasons?})`. Each finding becomes a child item.
   - `clean` needs `findings: []` and `unmet: []`. `findings` needs ≥ 1 finding or ≥ 1 unmet.
   - Fields `met`, `unmet` (arrays), `unmet-reasons` (object): criterion IDs (`AC<n>`) from `get_context`; every one in exactly one list, none in neither. Code-review judges the story criteria, task review the task's own. `unmet-reasons: {"AC3": "<why>"}`, one non-blank reason per unmet ID. No criteria: `[]`, `[]`.

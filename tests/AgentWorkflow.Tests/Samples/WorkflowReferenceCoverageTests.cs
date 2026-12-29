@@ -75,6 +75,9 @@ public sealed partial class WorkflowReferenceCoverageTests
               in-review:
                 actions:
                   accept: {roles: human, to: done}
+              merging:
+                actions:
+                  merged: {roles: human, to: done}
               ready:
                 actions:
                   go: {roles: human, to: in-progress}

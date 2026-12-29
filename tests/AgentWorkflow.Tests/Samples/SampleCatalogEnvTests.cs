@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using AgentWorkflow.Tests.Architecture;
 using Shouldly;
 using YamlDotNet.RepresentationModel;
@@ -76,9 +78,10 @@ public class SampleCatalogEnvTests
         Flat(entry["read-only"]).ShouldBe("true");
         Flat(entry["executable"]["name"]).ShouldBe("pwsh");
         Flat(entry["executable"]["args"]).ShouldBe(Flat(Load(
-            "[-NoProfile, -NonInteractive, -File, '{repo}/scripts/task-changed-files.ps1', -Worktree, '{worktree}', -Base, '{base}', -Deps, '{links.depends-on.branch}']")));
+            "[-NoProfile, -NonInteractive, -File, '{repo}/scripts/task-changed-files.ps1', -Worktree, '{worktree}', -Base, '{base}', -Deps, '{links.depends-on.branch}', -Story, '{story}']")));
         Flat(entry["working-directory"]).ShouldBe("{repo}");
         Flat(entry["inputs"]["base"]).ShouldBe(Flat(Command("changed-files")["inputs"]["base"]));
+        Flat(entry["inputs"]["story"]).ShouldBe(Flat(Command("changed-files")["inputs"]["base"]));
         Env("task-changed-files").ShouldBe(
             ["PATH", "PATHEXT", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData", "GIT_TERMINAL_PROMPT=0"],
             ignoreOrder: true);
@@ -93,8 +96,78 @@ public class SampleCatalogEnvTests
         Flat(entry["executable"]["args"]).ShouldBe(Flat(Load("[-C, '{worktree}', -c, core.quotepath=off, diff, --name-only, --no-renames, 'refs/heads/{base}...HEAD', --]")));
     }
 
-    private static YamlNode Command(string command) =>
-        Load(File.ReadAllText(Path.Combine(SourceTree.Root, "samples", "commands.yaml")))["commands"][command];
+    private static string CatalogText() => File.ReadAllText(Path.Combine(SourceTree.Root, "samples", "commands.yaml"));
+
+    private static string MergeScript() => File.ReadAllText(Path.Combine(SourceTree.Root, "scripts", "story-merge.ps1")).ReplaceLineEndings("\n");
+
+    // F22: where the two commands that run a suite on a merge, and the merge script, drift from the `run-tests` command.
+    private static List<string> Drift(string catalog, string script)
+    {
+        var commands = Load(catalog)["commands"];
+        var gate = (YamlMappingNode)commands["run-tests"];
+        var result = new List<string>();
+        void Same(string what, string actual, string expected)
+        {
+            if (actual != expected) result.Add($"{what}: {actual} is not {expected}");
+        }
+
+        static string Quoted(string script, string name) =>
+            Regex.Match(script, $@"(?m)^\${name} = '(.*)'$").Groups[1].Value;
+
+        static int Seconds(string script, string name)
+        {
+            var match = Regex.Match(script, $@"(?m)^\${name} = (\d+) \* 60$");
+            return int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture) * 60;
+        }
+
+        static int Minutes(YamlNode command) => int.Parse(Flat(command["timeout"]).TrimEnd('m'), CultureInfo.InvariantCulture);
+
+        var unfiltered = Flat(gate["executable"]["args"]).Split("unless:filter,args:[")[1].TrimEnd(']', '}');
+        var arguments = Regex.Matches(Regex.Match(script, @"(?m)^\$SuiteArguments = @\((.*)\)$").Groups[1].Value, "'([^']*)'").Select(m => m.Groups[1].Value);
+        Same("suite arguments", string.Join(' ', arguments), "test " + unfiltered);
+
+        var block = Regex.Match(script, @"(?ms)^\$SuiteEnvironment = \[ordered\]@\{\n(.*?)^\}").Groups[1].Value;
+        var fixedValues = Regex.Matches(block, @"(?m)^\s*(\w+)\s*= '([^']*)'$").Select(m => $"{m.Groups[1].Value}={m.Groups[2].Value}").Order();
+        var gateEnv = EnvOf(gate);
+        Same("suite environment", string.Join(' ', fixedValues), string.Join(' ', gateEnv.Where(e => e.Contains('=')).Order()));
+
+        Same("expected output", Quoted(script, "SuiteExpectOutput"), Flat(gate["expect-output"]));
+        Same("rejected output", Quoted(script, "SuiteRejectOutput"), Flat(gate["reject-output"]["pattern"]));
+        Same("report lines", Quoted(script, "SuiteReportLines"), Flat(gate["report-lines"]));
+        Same("output limit", Regex.Match(script, @"(?m)^\$SuiteOutputLimit = (\d+)$").Groups[1].Value, Flat(gate["max-output"]));
+        Same("suite time limit", Seconds(script, "SuiteLimitSeconds").ToString(CultureInfo.InvariantCulture), (Minutes(gate) * 60).ToString(CultureInfo.InvariantCulture));
+
+        foreach (var name in new[] { "merge-task", "prepare-task-worktree" })
+        {
+            var command = (YamlMappingNode)commands[name];
+            Same($"{name} environment", string.Join(' ', EnvOf(command).Order()), string.Join(' ', gateEnv.Append("GIT_TERMINAL_PROMPT=0").Order()));
+            var needed = Seconds(script, "LockWaitSeconds") + Seconds(script, "SuiteLimitSeconds");
+            if (Minutes(command) * 60 <= needed) result.Add($"{name} timeout: {Minutes(command)}m does not outlast the lock wait and the suite");
+            if (command.Children.ContainsKey(new YamlScalarNode("read-only"))) result.Add($"{name} is read-only");
+        }
+
+        return result;
+    }
+
+    [Fact]
+    public void The_merge_commands_run_the_suite_of_run_tests_and_outlast_it() => Drift(CatalogText(), MergeScript()).ShouldBeEmpty();
+
+    [Theory]
+    [InlineData("catalog", "timeout: 100m", "timeout: 95m")]
+    [InlineData("catalog", "      - TESTINGPLATFORM_EXITCODE_IGNORE: \"8\"\n      - DOTNET_CLI_UI_LANGUAGE: \"en\"\n      - GIT", "      - TESTINGPLATFORM_EXITCODE_IGNORE: \"0\"\n      - DOTNET_CLI_UI_LANGUAGE: \"en\"\n      - GIT")]
+    [InlineData("script", "$SuiteOutputLimit = 8388608", "$SuiteOutputLimit = 8388609")]
+    [InlineData("script", "$SuiteLimitSeconds = 45 * 60", "$SuiteLimitSeconds = 46 * 60")]
+    [InlineData("script", "'test', '-p:", "'test', '--no-build', '-p:")]
+    public void A_drifted_merge_suite_is_reported(string file, string from, string to)
+    {
+        var catalog = CatalogText().ReplaceLineEndings("\n");
+        var script = MergeScript();
+        (file == "catalog" ? catalog : script).ShouldContain(from);
+
+        Drift(file == "catalog" ? catalog.Replace(from, to) : catalog, file == "script" ? script.Replace(from, to) : script).ShouldNotBeEmpty();
+    }
+
+    private static YamlNode Command(string command) => Load(CatalogText())["commands"][command];
 
     private static YamlNode Load(string text)
     {
@@ -104,8 +177,10 @@ public class SampleCatalogEnvTests
     }
 
     // `NAME` for a passed-through variable, `NAME=value` for a fixed one.
-    private static List<string> Env(string command) =>
-        ((YamlSequenceNode)Command(command)["env"]).Children
+    private static List<string> Env(string command) => EnvOf(Command(command));
+
+    private static List<string> EnvOf(YamlNode command) =>
+        ((YamlSequenceNode)command["env"]).Children
             .Select(n => n is YamlMappingNode m ? string.Join(",", m.Children.Select(c => $"{Flat(c.Key)}={Flat(c.Value)}")) : Flat(n))
             .ToList();
 

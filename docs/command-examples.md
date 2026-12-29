@@ -102,6 +102,7 @@ Merges the task branch when the reviewer approves.
 - A conflict gives a non-zero exit, and the approval is rejected with git's output.
 - Retrying after a resolved conflict is safe. An already-merged branch is a no-op.
 - Optional `message` switches `--no-edit` for `-m`.
+- This example does not test the merged result. The sample workflow instead moves an approved task to `merging` and runs `merge-task` from `after`, which tests the merge in a throwaway worktree before moving the story branch ([user guide](user-guide.md#task-branches-and-the-story-branch)).
 
 ```yaml
 merge-branch:
@@ -281,6 +282,7 @@ The server has no `open_worktree` tool. Commands do it, in this order:
 | `prune-worktrees` | Runs `git worktree prune`: drops the registration of a worktree directory deleted by hand, which git otherwise refuses to attach again | Never skips |
 | `attach-worktree` | Checks an existing branch out | `{worktree}/.git` exists |
 
+- The sample workflow's task claim runs `prepare-task-worktree` instead, which cuts the worktree from the story branch and merges finished dependencies first. Its finding claim uses the three steps above.
 - `base` is a required input of `open-worktree`; without it the claim fails with `invalid-input`. Re-claiming changes nothing. Needs `Worktree:RepoRoot`.
 
 ```yaml

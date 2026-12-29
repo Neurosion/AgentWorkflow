@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "task merged: the commit merge-task printed",
+  "type": "object",
+  "required": [
+    "merge-commit"
+  ],
+  "properties": {
+    "merge-commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$",
+      "description": "Commit that put the task on its story branch."
+    }
+  },
+  "additionalProperties": false
+}

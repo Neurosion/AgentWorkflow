@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "task merge refused: the finding merge-refusal printed",
+  "type": "object",
+  "required": [
+    "outcome",
+    "findings"
+  ],
+  "properties": {
+    "outcome": {
+      "enum": [
+        "findings"
+      ]
+    },
+    "met": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "Not sent: a refused merge reviews no criteria."
+    },
+    "unmet": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "\\S" },
+      "description": "Not sent: a refused merge reviews no criteria."
+    },
+    "unmet-reasons": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "\\S" },
+      "description": "Not sent: a refused merge reviews no criteria."
+    },
+    "findings": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": [
+          "title",
+          "text"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "One-line summary of the refusal."
+          },
+          "text": {
+            "type": "string",
+            "pattern": "\\S",
+            "description": "What the merge was refused for."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}

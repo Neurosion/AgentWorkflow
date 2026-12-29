@@ -33,6 +33,8 @@ internal sealed class FakeCommandRunner(Func<string> state) : ICommandRunner
         return (i.Executable, args.FirstOrDefault(), args.ElementAtOrDefault(1)) switch
         {
             ("gh", _, _) => "open-pr",
+            // merge-task, merge-refusal and prepare-task-worktree are named after their scripts.
+            ("pwsh", _, _) => Path.GetFileNameWithoutExtension(args.SkipWhile(a => a != "-File").ElementAt(1)),
             ("dotnet", "format", _) => "lint",
             ("dotnet", "test", _) => "run-tests",
             ("git", "worktree", "add") => args.Contains("-b") ? "open-worktree" : "attach-worktree",

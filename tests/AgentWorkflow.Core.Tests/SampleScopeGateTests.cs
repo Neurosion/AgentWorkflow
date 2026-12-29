@@ -58,7 +58,7 @@ public sealed class SampleScopeGateTests
         var findingClaim = Array.FindIndex(lines, l => l.Contains("# Like a task claim: agents/worktrees/<id> on task/<id>", StringComparison.Ordinal));
 
         task.Count.ShouldBe(2);
-        task.ShouldAllBe(x => x.l.Contains("with: {base: main}, as: changed", StringComparison.Ordinal));
+        task.ShouldAllBe(x => x.l.Contains("with: {base: main, story: \"agents/worktrees/{item.parent}\"}, as: changed", StringComparison.Ordinal));
         task.ShouldAllBe(x => lines[x.i + 1].Contains("command: scope-offenders", StringComparison.Ordinal));
         taskClaim.ShouldBeGreaterThan(0);
         findingClaim.ShouldBeGreaterThan(taskClaim);

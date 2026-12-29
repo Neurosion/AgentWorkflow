@@ -640,14 +640,15 @@ flowchart LR
 | One reviewer misses a class of bug | Code review and security review are separate items. The story cannot be approved until both pass, and a reviewer cannot pass while its own findings are open. | `children-incomplete` |
 | Review loops forever | Each agent review allows 2 send-backs. Then the item goes to a human. | `iterations-exceeded` |
 | Work starts before what it depends on | A `depends-on` link blocks the claim. | `no-ready-task` (message names `link-unsatisfied`) |
+| Approved task branches pile up | An approved or docs-only task is merged into its story branch, and the full test suite runs on the result. A dependent task's worktree starts from that branch. | finding `Merge refused: ...` |
 | Landing by hand | Landing re-checks the merged tree, merges with `--no-ff`, then removes the worktree and branch. A task worktree that cleanup has to keep raises a flag. | `command-failed` |
 
-Task file scope (dogfood YAML :696, :745-746):
+Task file scope (dogfood YAML :699, :748-749):
 
 ```yaml
 file-scope: scope
 # ...
-          - {command: task-changed-files, with: {base: main}, as: changed}
+          - {command: task-changed-files, with: {base: main, story: "agents/worktrees/{item.parent}"}, as: changed}
           - {command: scope-offenders, with: {paths: "$changed"}}
 ```
 
@@ -664,7 +665,7 @@ Refusal:
 }
 ```
 
-Both reviewers (dogfood YAML :191-194):
+Both reviewers (dogfood YAML :192-195):
 
 ```yaml
 - {children: {type: code-review, all-in: [passed, retired, obsolete]}}

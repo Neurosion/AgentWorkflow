@@ -213,7 +213,7 @@ commands:
       args: [-C, "{worktree}", diff, --quiet, HEAD, "refs/heads/{ref}", --]
     inputs:
       ref: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
-    hint: 'Landing refused: the checked worktree differs from {ref}, so the checks did not run on what merges.'
+    hint: 'Refused: the checked worktree differs from {ref}, so the checks did not run on what merges.'
     env: [PATH, HOME, USERPROFILE, APPDATA, SystemRoot]
 
   remove-worktree:
@@ -332,11 +332,90 @@ commands:
     read-only: true
     executable:
       name: pwsh
-      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/task-changed-files.ps1", -Worktree, "{worktree}", -Base, "{base}", -Deps, "{links.depends-on.branch}"]
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/task-changed-files.ps1", -Worktree, "{worktree}", -Base, "{base}", -Deps, "{links.depends-on.branch}", -Story, "{story}"]
     working-directory: "{repo}"
     inputs:
       base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      story: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
     env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, {GIT_TERMINAL_PROMPT: "0"}]
+
+  # Merges the task branch into the story branch in a throwaway worktree under agents/worktrees, runs the test suite there, and moves the story
+  # branch only when it passes (see scripts/merge-task.ps1). Prints the merge commit; a refusal is recorded for merge-refusal and prints nothing.
+  # Runs from {repo} so a task cannot edit its own merge. The timeout covers the script's wait for the merge lock and then its suite run.
+  merge-task:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/merge-task.ps1", -Repo, "{repo}", -Task, "{branch}", -Story, "{story}", -Base, "{base}", -WorktreeRoot, "{repo}/agents/worktrees", {if: retry, args: [-Retry]}]
+    working-directory: "{repo}"
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      story: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      retry: {pattern: "yes", required: false}
+    timeout: 100m
+    env:
+      - PATH
+      - PATHEXT
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - TEMP
+      - TMP
+      - SystemRoot
+      - ProgramFiles
+      - ProgramFiles(x86)
+      - ProgramData
+      - DOTNET_ROOT
+      - DOTNET_NOLOGO: "1"
+      - MSBUILDDISABLENODEREUSE: "1"
+      - DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      - UseSharedCompilation: "false"
+      - TESTINGPLATFORM_EXITCODE_IGNORE: "8"
+      - DOTNET_CLI_UI_LANGUAGE: "en"
+      - GIT_TERMINAL_PROMPT: "0"
+
+  # Prints the finding of the refused merge of the task branch, or nothing (see scripts/merge-refusal.ps1).
+  merge-refusal:
+    read-only: true
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/merge-refusal.ps1", -Repo, "{repo}", -Task, "{branch}"]
+    working-directory: "{repo}"
+    timeout: 2m
+    env: [PATH, PATHEXT, HOME, USERPROFILE, APPDATA, LOCALAPPDATA, TEMP, TMP, SystemRoot, ProgramFiles, "ProgramFiles(x86)", ProgramData, {GIT_TERMINAL_PROMPT: "0"}]
+
+  # The claim step of a task: merges finished same-story dependencies into the story branch, then opens or updates the task worktree from it
+  # (see scripts/prepare-task-worktree.ps1).
+  prepare-task-worktree:
+    executable:
+      name: pwsh
+      args: [-NoProfile, -NonInteractive, -File, "{repo}/scripts/prepare-task-worktree.ps1", -Repo, "{repo}", -Branch, "{branch}", -Worktree, "{worktree}", -ParentBranch, "{item.parent.branch}", -Story, "{story}", -Base, "{base}", -Deps, "{links.depends-on.branch}"]
+    working-directory: "{repo}"
+    inputs:
+      base: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+      story: "(?!-)[A-Za-z0-9][A-Za-z0-9/_.-]*"
+    timeout: 100m
+    env:
+      - PATH
+      - PATHEXT
+      - HOME
+      - USERPROFILE
+      - APPDATA
+      - LOCALAPPDATA
+      - TEMP
+      - TMP
+      - SystemRoot
+      - ProgramFiles
+      - ProgramFiles(x86)
+      - ProgramData
+      - DOTNET_ROOT
+      - DOTNET_NOLOGO: "1"
+      - MSBUILDDISABLENODEREUSE: "1"
+      - DOTNET_CLI_USE_MSBUILD_SERVER: "0"
+      - UseSharedCompilation: "false"
+      - TESTINGPLATFORM_EXITCODE_IGNORE: "8"
+      - DOTNET_CLI_UI_LANGUAGE: "en"
+      - GIT_TERMINAL_PROMPT: "0"
 
   push:
     executable:

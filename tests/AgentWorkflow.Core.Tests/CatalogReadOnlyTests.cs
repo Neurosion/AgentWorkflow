@@ -35,8 +35,8 @@ public sealed class CatalogReadOnlyTests
         var specs = SampleRepo.Catalog(new HostLayout("")).Specs().ToDictionary(s => s.Name);
 
         specs.Where(s => !s.Value.SideEffects).Select(s => s.Key).Order().ShouldBe(
-            ["base-contained", "branch-exists", "build", "changed-files", "lint", "run-story-tests", "run-tests", "task-changed-files", "tree-matches", "worktree-clean"]);
-        foreach (var name in new[] { "attach-branch", "merge-clean", "merge-base-in", "merge-branch", "open-worktree", "prune-worktrees", "attach-worktree", "remove-worktree", "delete-branch", "push", "push-branch", "open-pr", "pack-local" })
+            ["base-contained", "branch-exists", "build", "changed-files", "lint", "merge-refusal", "run-story-tests", "run-tests", "task-changed-files", "tree-matches", "worktree-clean"]);
+        foreach (var name in new[] { "attach-branch", "merge-clean", "merge-base-in", "merge-branch", "open-worktree", "prune-worktrees", "attach-worktree", "remove-worktree", "delete-branch", "push", "push-branch", "open-pr", "pack-local", "merge-task", "prepare-task-worktree" })
             specs[name].SideEffects.ShouldBeTrue(name);
     }
 }

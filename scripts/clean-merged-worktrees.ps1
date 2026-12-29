@@ -30,6 +30,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 . (Join-Path $PSScriptRoot 'cleanup-flags.ps1')
+. (Join-Path $PSScriptRoot 'git-merged.ps1')
 $Id = $Id | ForEach-Object { $_ -split ',' } | Where-Object { $_ }   # -File passes 'a','b' as one comma string
 $ids = @($Id | ForEach-Object { $_.TrimEnd('.') } | Where-Object { $_ })
 $repo = (git -C $PSScriptRoot rev-parse --show-toplevel).Trim()
@@ -65,16 +66,6 @@ if ($Fetch) {
 }
 Say "merge target: $mergeTarget"
 
-$targetTree = (& $git rev-parse "$mergeTarget^{tree}" 2>$null | Select-Object -First 1)
-function Merged($ref) {
-    & $git merge-base --is-ancestor $ref $mergeTarget 2>$null
-    if ($LASTEXITCODE -eq 0) { return $true }
-    # Not an ancestor: merged when every commit has a patch-equivalent on the target and merging adds nothing.
-    $cherry = @(& $git cherry $mergeTarget $ref 2>$null)
-    if ($LASTEXITCODE -ne 0 -or @($cherry | Where-Object { $_ -like '+*' }).Count -gt 0) { return $false }
-    $tree = @(& $git merge-tree --write-tree $mergeTarget $ref 2>$null)
-    $LASTEXITCODE -eq 0 -and $tree.Count -gt 0 -and "$($tree[0])".Trim() -eq $targetTree
-}
 function Ahead($ref) { @(& $git rev-list "$mergeTarget..$ref" 2>$null).Count }
 # Under -Apply a kept or failed item goes to stderr so the engine's command-failed result carries it into unfired.
 function Note($message) { if ($Apply -or $EmitFlags) { [Console]::Error.WriteLine($message) } else { Write-Host $message } }
@@ -140,7 +131,7 @@ foreach ($e in $entries) {
         continue
     }
     $keepBranch = $false
-    if (-not (Merged $branch)) {
+    if (-not (Test-Merged $repo $branch $mergeTarget)) {
         if ($KeepUnmergedBranch) { $keepBranch = $true }
         else {
             Keep $copy "SKIP $name ($branch not merged into $mergeTarget)" "unmerged commits on $branch" 'unmerged-commits' "$(Ahead $branch) commit(s) on $branch are not on $mergeTarget."
@@ -170,7 +161,7 @@ foreach ($b in (& $git for-each-ref --format='%(refname:short)' refs/heads)) {
     $leaf = $b -replace '^(agents/worktrees|task|tmp|merge)/', ''
     if ($leaf -eq $b -or $b -eq $Into -or $checkedOut -contains $b) { continue }
     if (-not (& $isMine $leaf) -and -not (& $isMine ($leaf -replace '^US-', 'PROJ-'))) { continue }
-    if (-not (Merged $b)) {
+    if (-not (Test-Merged $repo $b $mergeTarget)) {
         if ($KeepUnmergedBranch) { Say "KEEP branch $b ($(Ahead $b) commit(s) not on $mergeTarget)"; continue }
         Keep "branch $b" "SKIP branch $b (not merged into $mergeTarget)" "unmerged commits on $b" 'unmerged-commits' "$(Ahead $b) commit(s) on $b are not on $mergeTarget."
         continue

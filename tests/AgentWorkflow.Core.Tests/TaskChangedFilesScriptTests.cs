@@ -24,9 +24,12 @@ public sealed class TaskChangedFilesScriptTests : IDisposable
         throw new DirectoryNotFoundException("scripts/task-changed-files.ps1 not found above the test binary");
     }
 
-    private static (int Exit, string Out, string Err) Run(string exe, string dir, params string[] args)
+    private static (int Exit, string Out, string Err) Run(string exe, string dir, params string[] args) => RunDated(exe, dir, null, args);
+
+    private static (int Exit, string Out, string Err) RunDated(string exe, string dir, string? committerDate, string[] args)
     {
         var psi = new ProcessStartInfo(exe) { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true };
+        if (committerDate is not null) psi.Environment["GIT_COMMITTER_DATE"] = committerDate;
         foreach (var a in args) psi.ArgumentList.Add(a);
         using var p = Process.Start(psi)!;
         var outputTask = p.StandardOutput.ReadToEndAsync();
@@ -370,5 +373,272 @@ public sealed class TaskChangedFilesScriptTests : IDisposable
 
         withDep.Exit.ShouldBe(0, withDep.Err);
         withDep.Out.ShouldBe(without.Out);
+    }
+
+    private const string StoryBranch = "agents/worktrees/S-1";
+
+    // Merges a new sibling branch, cut from main, into the story branch (created from main on first use).
+    private static void JoinStory(string repo, string sibling, Action change)
+    {
+        if (Run("git", repo, "rev-parse", "--verify", "--quiet", "refs/heads/" + StoryBranch).Exit != 0) Git(repo, "branch", StoryBranch, "main");
+        Branch(repo, sibling, "main");
+        change();
+        Git(repo, "checkout", "-q", StoryBranch);
+        Merge(repo, sibling);
+    }
+
+    private static void CommitAll(string repo, string message)
+    {
+        Git(repo, "add", "-A");
+        Git(repo, "commit", "-q", "-m", message);
+    }
+
+    private static void MergeConflicting(string repo, string other) =>
+        Run("git", repo, "-c", "user.name=aw-test", "-c", "user.email=aw-test@example.invalid", "merge", "--no-ff", "-m", "merge " + other, other).Exit.ShouldBe(1);
+
+    private void ExpectOwn(string repo, string? deps, params string[] paths)
+    {
+        Git(repo, "checkout", "-q", "task/T");
+        var r = Script(repo, ["-Story", StoryBranch, .. deps is null ? Array.Empty<string>() : ["-Deps", deps]]);
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBe(Lines(paths));
+    }
+
+    [Fact]
+    public void G1_an_inherited_sibling_file_is_not_own()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "S"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+
+        ExpectOwn(repo, null, "A");
+    }
+
+    [Fact]
+    public void G2_a_file_changed_by_a_sibling_and_main_and_merged_automatically_is_not_own()
+    {
+        var repo = NewRepo();
+        Commit(repo, "F", "1\n2\n3\n4\n5\n6\n7\n8\n9\n");
+        JoinStory(repo, "task/S", () => Commit(repo, "F", "sibling\n2\n3\n4\n5\n6\n7\n8\n9\n"));
+        Git(repo, "checkout", "-q", "main"); Commit(repo, "F", "1\n2\n3\n4\n5\n6\n7\n8\nmain\n");
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        Merge(repo, "main");
+
+        ExpectOwn(repo, null, "A");
+    }
+
+    [Fact]
+    public void G3_inherited_files_the_task_edits_deletes_or_renames_are_own()
+    {
+        var repo = NewRepo();
+        Commit(repo, "S", "s\n"); Commit(repo, "T", "t\n"); Commit(repo, "U", "u\n");
+        JoinStory(repo, "task/sib", () => { Commit(repo, "S", "s2\n"); Commit(repo, "T", "t2\n"); Commit(repo, "U", "u2\n"); });
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        Write(repo, "S", "s3\n");
+        Git(repo, "rm", "-q", "T");
+        Git(repo, "mv", "U", "V");
+        CommitAll(repo, "edit delete rename");
+
+        ExpectOwn(repo, null, "A", "S", "T", "U", "V");
+    }
+
+    [Fact]
+    public void G4_a_resolved_conflict_with_the_story_is_own()
+    {
+        var repo = NewRepo();
+        Commit(repo, "x.cs", "base");
+        JoinStory(repo, "task/S", () => { Commit(repo, "x.cs", "sibling"); Commit(repo, "s.txt"); });
+        Branch(repo, "task/T", "main"); Commit(repo, "A"); Commit(repo, "x.cs", "task");
+        MergeConflicting(repo, StoryBranch);
+        Write(repo, "x.cs", "resolved");
+        CommitAll(repo, "resolve");
+
+        ExpectOwn(repo, null, "A", "x.cs");
+    }
+
+    [Fact]
+    public void G5_a_resolved_conflict_between_main_and_story_is_own()
+    {
+        var repo = NewRepo();
+        Commit(repo, "x.cs", "base");
+        JoinStory(repo, "task/S", () => { Commit(repo, "x.cs", "sibling"); Commit(repo, "s.txt"); });
+        Git(repo, "checkout", "-q", "main"); Commit(repo, "x.cs", "main"); Commit(repo, "m.txt");
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        MergeConflicting(repo, "main");
+        Write(repo, "x.cs", "resolved");
+        CommitAll(repo, "resolve");
+        Run("git", repo, "merge-tree", "--write-tree", "main", StoryBranch).Exit.ShouldBe(1);
+
+        ExpectOwn(repo, null, "A", "x.cs");
+    }
+
+    [Theory]
+    [InlineData(null, null, new[] { "a/a.txt", "b/b.txt", "c/c.txt", "x/x.txt" })]
+    [InlineData(null, "task/A,task/B", new[] { "a/a.txt", "c/c.txt", "x/x.txt" })]
+    [InlineData("agents/worktrees/none", null, new[] { "a/a.txt", "b/b.txt", "c/c.txt", "x/x.txt" })]
+    [InlineData("agents/worktrees/none", "task/A,task/B", new[] { "a/a.txt", "c/c.txt", "x/x.txt" })]
+    public void G6_without_a_story_branch_the_output_is_unchanged(string? story, string? deps, string[] expected)
+    {
+        var repo = Fixture();
+        Git(repo, "checkout", "-q", "task/C");
+
+        var r = Script(repo, [.. story is null ? Array.Empty<string>() : ["-Story", story], .. deps is null ? Array.Empty<string>() : ["-Deps", deps]]);
+
+        r.Exit.ShouldBe(0, r.Err);
+        r.Out.ShouldBe(Lines(expected));
+    }
+
+    [Fact]
+    public void G7_story_commits_made_after_the_task_took_it_in_are_ignored()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "S"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A", "task");
+        JoinStory(repo, "task/later", () => { Commit(repo, "N"); Commit(repo, "A", "later"); });
+
+        ExpectOwn(repo, null, "A");
+    }
+
+    [Fact]
+    public void G8_the_story_branch_wins_over_a_tag_of_the_same_name()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "S"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        Git(repo, "tag", StoryBranch, "task/T");
+
+        ExpectOwn(repo, null, "A");
+    }
+
+    [Theory]
+    [InlineData("-x", false, "refused -Story")]
+    [InlineData("a..b", false, "refused -Story")]
+    [InlineData("a b", false, "refused -Story")]
+    [InlineData(StoryBranch, true, "git rev-parse")]
+    public void G9_bad_story_names_and_git_errors_refuse(string story, bool notARepo, string reason)
+    {
+        var repo = Fixture();
+        var dir = notARepo ? Path.Combine(_root, "notarepo") : repo;
+        Directory.CreateDirectory(dir);
+
+        var r = Script(dir, ["-Story:" + story]);
+
+        r.Exit.ShouldNotBe(0);
+        r.Err.ShouldContain(reason);
+        r.Out.ShouldBeEmpty();
+    }
+
+    // The sibling adds N, which main never has; the task inherits it through the story branch.
+    private string SiblingOnlyFile()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "N", "sibling file\n"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        return repo;
+    }
+
+    // R is on main and a sibling changes it; the task inherits the change through the story branch.
+    private string InheritedChange()
+    {
+        var repo = NewRepo();
+        Commit(repo, "R", "main content");
+        JoinStory(repo, "task/S", () => Commit(repo, "R", "sibling content"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        return repo;
+    }
+
+    private static void DeleteN(string repo)
+    {
+        Git(repo, "rm", "-q", "N");
+        CommitAll(repo, "delete N");
+    }
+
+    private static void SetRBack(string repo) => Commit(repo, "R", "main content");
+
+    [Fact]
+    public void G10_deleting_a_sibling_only_file_is_own()
+    {
+        var repo = SiblingOnlyFile();
+        DeleteN(repo);
+
+        ExpectOwn(repo, null, "A", "N");
+    }
+
+    [Fact]
+    public void G11_renaming_a_sibling_only_file_lists_both_paths()
+    {
+        var repo = SiblingOnlyFile();
+        Git(repo, "mv", "N", "N2");
+        CommitAll(repo, "rename N");
+
+        ExpectOwn(repo, null, "A", "N", "N2");
+    }
+
+    [Fact]
+    public void G12_an_inherited_change_set_back_to_main_is_own()
+    {
+        var repo = InheritedChange();
+        SetRBack(repo);
+
+        ExpectOwn(repo, null, "A", "R");
+    }
+
+    [Theory]
+    [InlineData(false, "N")]
+    [InlineData(true, "R")]
+    public void G13_deps_do_not_hide_own_changes(bool setBack, string path)
+    {
+        var repo = setBack ? InheritedChange() : SiblingOnlyFile();
+        JoinStory(repo, "task/dep", () => Commit(repo, "dep.txt"));
+        Git(repo, "checkout", "-q", "task/T");
+        Merge(repo, StoryBranch);
+        if (setBack) SetRBack(repo); else DeleteN(repo);
+
+        ExpectOwn(repo, "task/dep", "A", path);
+    }
+
+    [Fact]
+    public void G14_files_of_a_dependency_missing_from_the_story_branch_are_own()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "S"));
+        Branch(repo, "task/dep", "main"); Commit(repo, "D");
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        Merge(repo, "task/dep");
+
+        ExpectOwn(repo, "task/dep", "A", "D");
+    }
+
+    [Fact]
+    public void G15_a_sibling_file_is_not_own_when_head_and_story_have_two_merge_bases()
+    {
+        var repo = NewRepo();
+        JoinStory(repo, "task/S", () => Commit(repo, "S"));
+        Branch(repo, "task/T", StoryBranch); Commit(repo, "A");
+        Git(repo, "checkout", "-q", "main"); Write(repo, "M", "m");
+        Git(repo, "add", "-A");
+        // Dated after S, so that a single merge base is M and drops S.
+        RunDated("git", repo, "2090-01-01T00:00:00Z", ["-c", "user.name=aw-test", "-c", "user.email=aw-test@example.invalid", "-c", "commit.gpgsign=false", "commit", "-q", "-m", "M"]).Exit.ShouldBe(0);
+        Git(repo, "checkout", "-q", "task/T"); Merge(repo, "main");
+        JoinStory(repo, "task/U", () => Commit(repo, "U"));
+        Run("git", repo, "merge-base", "--all", StoryBranch, "task/T").Out.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length.ShouldBe(2);
+        // The script must not depend on the identity of its caller.
+        Git(repo, "config", "user.name", "");
+
+        ExpectOwn(repo, null, "A");
+    }
+
+    // The same criss-cross between main and HEAD: each merged P and Q itself.
+    [Fact]
+    public void G16_files_are_not_own_when_head_and_main_have_two_merge_bases()
+    {
+        var repo = NewRepo();
+        Git(repo, "branch", StoryBranch, "main");
+        Branch(repo, "task/P", "main"); Commit(repo, "p.txt");
+        Branch(repo, "task/Q", "main"); Commit(repo, "q.txt");
+        Branch(repo, "task/T", "task/P"); Merge(repo, "task/Q"); Commit(repo, "A");
+        Git(repo, "checkout", "-q", "main"); Merge(repo, "task/Q"); Merge(repo, "task/P");
+
+        ExpectOwn(repo, null, "A");
     }
 }

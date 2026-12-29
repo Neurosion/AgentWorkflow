@@ -21,7 +21,7 @@ public sealed class StoryAutoStartTests
     // The sample catalog with its worktree commands replaced: records each call (command, item) and can fail or run a hook.
     private sealed class Worktrees(IExpandsPlaceholders catalog) : IExpandsPlaceholders
     {
-        private static readonly string[] Names = ["open-worktree", "prune-worktrees", "attach-worktree"];
+        private static readonly string[] Names = ["open-worktree", "prepare-task-worktree", "prune-worktrees", "attach-worktree"];
 
         public bool Expands(string command) => catalog.Expands(command);
 
@@ -34,11 +34,13 @@ public sealed class StoryAutoStartTests
         private CommandSpec Spec(string name) => new(name, Effect.Reads, null, async (c, _) =>
         {
             Calls.Add((name, c.Item.Id));
-            if (name == "open-worktree" && Hook is { } hook) await hook(c.Item.Id);
+            if (Opens(name) && Hook is { } hook) await hook(c.Item.Id);
             return Fail ? Outcome<CommandResult>.Fail("command-failed", "git refused") : new Outcome<CommandResult>.Ok(new CommandResult(null));
         }, SideEffects: true);
 
-        public int Opened(string item) => Calls.Count(c => c is ("open-worktree", var i) && i == item);
+        public int Opened(string item) => Calls.Count(c => Opens(c.Command) && c.Item == item);
+
+        private static bool Opens(string command) => command is "open-worktree" or "prepare-task-worktree";
     }
 
     private static string SamplesDir()

@@ -18,6 +18,7 @@ Task Done:
 - Full suite green; build clean, no new warnings.
 - Diff inside `scope`; no stubs, TODOs or fake paths.
 - Commit message carries the work item ID.
+- Merged into the story branch by the workflow: the task waits in `merging` and is done only when the merged tree passes the full suite.
 
 ## Story by stage
 

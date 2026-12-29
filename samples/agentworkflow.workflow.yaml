@@ -8,7 +8,8 @@
 # Quick fix, a second way into a story: backlog -> fit-review -> quick-ready -> in-review -> merging -> done, built in agents/worktrees/<story id>
 # on task/<story id>. Such a story has no task. The submit and the landing each run the same checks (clean worktree, scope, lint, build, tests with the story's
 # `test-filter`), so a commit made after the submit is checked too. Too big for it: `escalated-to-story` returns the same story to backlog.
-# A task's submit refuses a branch whose own changes (`main...HEAD` minus files its `depends-on` sibling branches contain: task-changed-files; a quick fix uses changed-files) fall outside the declared scope (scope-offenders), then refuses a dirty worktree, a failing format check, build or full test run (worktree-clean, lint, build, run-tests; `submitted-light` runs none of them). `base-sha` stays declared only so older items that carry it load. Needs the catalog and Worktree:RepoRoot.
+# A task's submit refuses a branch whose own changes (what it changed since it forked from its story branch, or from main, minus what its `depends-on` sibling branches brought in: task-changed-files; a quick fix uses changed-files) fall outside the declared scope (scope-offenders), then refuses a dirty worktree or one that differs from the task branch (worktree-clean, tree-matches). `submitted` also refuses a failing format check, build or full test run (lint, build, run-tests); `submitted-light` runs none of those three. `base-sha` stays declared only so older items that carry it load. Needs the catalog and Worktree:RepoRoot.
+# A reviewed task (or a docs-only one at its submit) waits in `merging` while the server merges task/<id> into the story branch agents/worktrees/<story id> and runs the test suite on the merged tree. It is done once that passes (`merge-commit` names the merge); a refusal sends it back to backlog with a finding.
 # Output-schema paths are relative to this file.
 #
 # Leases are explicit. `claim` takes one and a move never touches it. Each type's first `shared` rule makes every
@@ -230,6 +231,8 @@ parts:
   test-plan: {type: string, contentMediaType: text/plain, title: Test Plan}
   answer: {type: string, contentMediaType: text/plain, title: Answer}
   commit: {type: string, contentMediaType: text/plain, title: Commit}
+  # The commit that put the task on its story branch.
+  merge-commit: {type: string, pattern: "^[0-9a-f]{40}$", title: Merge Commit, aw-history: true}
   # Free-form labels, case-sensitive. No whitespace, `#` or `,` so a tag stays valid in an Obsidian note. The move's history entry records the tags it added or removed.
   tags: {type: array, title: Tags, uniqueItems: true, items: {type: string, pattern: "^[^\\s#,]+$"}, aw-edit: {replace: set, add: union, remove: except}, aw-history: true}
 
@@ -481,7 +484,7 @@ types:
             to: test-planned
             when: {outcome: clean}
             if:
-              - {children: {type: task, all-in: [backlog, done, obsolete], min: 1}}
+              - {children: {type: task, all-in: [backlog, merging, done, obsolete], min: 1}}
               - {children: {type: code-review, all-in: [pending, passed, changes-requested, retired, obsolete], min: 1}}
               - {children: {type: security-review, all-in: [pending, passed, changes-requested, retired, obsolete], min: 1}}
             description: "Approves the test plan once tasks and reviews are filed; devs can start."
@@ -732,8 +735,8 @@ types:
         description: "Ready for a dev to build."
         context: {parent: [technical-direction, test-plan]}
         actions:
-          # The claim opens agents/worktrees/<id> on task/<id>, cut from `main` (an existing branch or worktree is reused). A submit is judged on the task's own changes: `main...HEAD` (commits since the branch forked from main, whatever the claim history) minus what its `depends-on` sibling branches already contain (`task-changed-files`).
-          claim: {roles: dev, if: {parent-in: [test-planned, in-progress]}, effects: [{target: parent, types: [story], states: test-planned, fire: started}], before: [{command: open-worktree, with: {base: main}}, prune-worktrees, attach-worktree]}
+          # The claim opens agents/worktrees/<id> on task/<id>, cut from `main` (an existing branch or worktree is reused). A submit is judged on the task's own changes: `main...HEAD` (commits since the branch forked from its story branch, or from main) minus what its `depends-on` sibling branches brought in (`task-changed-files`). A claim first merges finished dependencies the story branch lacks, then opens or updates the worktree from the story branch.
+          claim: {roles: dev, if: {parent-in: [test-planned, in-progress]}, effects: [{target: parent, types: [story], states: test-planned, fire: started}], before: [prune-worktrees, {command: prepare-task-worktree, with: {base: main, story: "agents/worktrees/{item.parent}"}}]}
           release: {roles: [dev, human]}
           ask: {roles: dev}
           submitted:
@@ -741,9 +744,10 @@ types:
             to: in-review
             if: {scope-outside: [docs]}
             before:
-              - {command: task-changed-files, with: {base: main}, as: changed}
+              - {command: task-changed-files, with: {base: main, story: "agents/worktrees/{item.parent}"}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
               - worktree-clean
+              - {command: tree-matches, with: {ref: "{branch}"}}
               - lint
               - build
               - run-tests
@@ -753,15 +757,20 @@ types:
             description: "The dev submits the built change for code review once the scope, lint, build and test checks pass."
           submitted-light:
             roles: dev
-            to: done
+            to: merging
             if: {scope-within: [docs]}
             before:
-              - {command: task-changed-files, with: {base: main}, as: changed}
+              - {command: task-changed-files, with: {base: main, story: "agents/worktrees/{item.parent}"}, as: changed}
               - {command: scope-offenders, with: {paths: "$changed"}}
+              - worktree-clean
+              - {command: tree-matches, with: {ref: "{branch}"}}
+            after:
+              - {command: merge-task, with: {base: main, story: "agents/worktrees/{item.parent}"}, fire: merged}
+              - {command: merge-refusal, fire: merge-refused}
             output:
               schema: schemas/task-backlog.json
               resolves: review-pass
-            description: "The dev submits a docs-only change straight to done after the scope check."
+            description: "The dev submits a docs-only change to merging after the scope and worktree checks."
       in-review:
         description: "A code reviewer checks the built change."
         satisfies-siblings: true
@@ -772,7 +781,15 @@ types:
           claim: {roles: code-reviewer}
           release: {roles: [code-reviewer, human]}
           ask: {roles: code-reviewer}
-          approved: {description: "Accepts the change; the task is done.", roles: code-reviewer, to: done, when: {outcome: clean}, after: [remove-review-checkouts]}
+          approved:
+            roles: code-reviewer
+            to: merging
+            when: {outcome: clean}
+            after:
+              - remove-review-checkouts
+              - {command: merge-task, with: {base: main, story: "agents/worktrees/{item.parent}"}, fire: merged}
+              - {command: merge-refusal, fire: merge-refused}
+            description: "Accepts the change and sends it to merging."
           escalated: {uses: escalated, roles: code-reviewer, return-to: backlog, if: {iterations: {of: in-review, at-least: 3, reset-on: [awaiting-decision]}}}
           changes-requested:
             roles: code-reviewer
@@ -781,6 +798,27 @@ types:
             if: {iterations: {of: in-review, fewer-than: 3, reset-on: [awaiting-decision]}}
             after: [remove-review-checkouts]
             description: "Sends the task back to the dev with findings."
+      # The server merges the task into its story branch. A step that could not run leaves the task here; `merge-retried` runs both again.
+      merging:
+        description: "Accepted; the server merges the task into its story branch."
+        satisfies-siblings: true
+        actions:
+          merged:
+            roles: system
+            to: done
+            output: {schema: schemas/task-merged.json}
+            description: "Records the commit that put the task on its story branch."
+          merge-refused:
+            roles: system
+            to: backlog
+            output: {schema: schemas/task-merge-refused.json, review: {findings: activity-records}}
+            description: "Sends the task back to the dev with the reason the merge was refused."
+          merge-retried:
+            roles: [dev, code-reviewer, human]
+            after:
+              - {command: merge-task, with: {base: main, story: "agents/worktrees/{item.parent}", retry: "yes"}, fire: merged}
+              - {command: merge-refusal, fire: merge-refused}
+            description: "Runs the merge of a task left in merging again."
       awaiting-decision:
         description: "Parked until a human answers the decisions filed under it."
         actions:

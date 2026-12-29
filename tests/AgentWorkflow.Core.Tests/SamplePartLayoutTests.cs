@@ -23,7 +23,7 @@ public sealed class SamplePartLayoutTests
         "depends-on=Inline",
         "description=Section",
         "evidence=Inline",
-        "links=Inline",
+        "links=Inline", "merge-commit=Inline",
         "reason=Section",
         "scope=Inline",
         "signature=Inline",

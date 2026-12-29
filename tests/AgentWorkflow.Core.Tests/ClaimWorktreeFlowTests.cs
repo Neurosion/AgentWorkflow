@@ -10,7 +10,8 @@ public sealed class ClaimWorktreeFlowTests : IDisposable
 
     private static Dictionary<string, object?> D(params (string, object?)[] kv) => kv.ToDictionary(p => p.Item1, p => p.Item2);
 
-    private static string Step(string baseValue) => "{command: open-worktree, with: {base: " + baseValue + "}}";
+    private static string Step(string baseValue) =>
+        "{command: prepare-task-worktree, with: {base: " + baseValue + ", story: \"agents/worktrees/{item.parent}\"}}";
 
     private sealed class TickClock : IClock
     {
@@ -142,14 +143,14 @@ public sealed class ClaimWorktreeFlowTests : IDisposable
     public async Task A_claim_step_without_a_base_fails_with_invalid_input_and_writes_nothing()
     {
         InitRepo();
-        var rig = Build(t => t.Replace(Step("main"), "open-worktree"));
+        var rig = Build(t => t.Replace(Step("main"), "prepare-task-worktree"));
         var before = await rig.Item();
 
         var r = await rig.Claim();
 
         r.IsOk.ShouldBeFalse();
         r.Violation!.Code.ShouldBe("invalid-input");
-        r.Violation.Message.ShouldContain("Missing input 'base' for 'open-worktree'.");
+        r.Violation.Message.ShouldContain("Missing input 'base' for 'prepare-task-worktree'.");
         Heads().ShouldBe("refs/heads/main");
         Directory.Exists(Worktree).ShouldBeFalse();
         (await rig.Item()).ShouldBe(before);
@@ -287,7 +288,7 @@ public sealed class ClaimWorktreeFlowTests : IDisposable
         named.Violation!.Code.ShouldBe("before-failed");
         named.Violation.Message.ShouldContain("T-1");
         unnamed.Violation!.Code.ShouldBe("no-ready-task");
-        unnamed.Violation.Message.ShouldContain("open-worktree");
+        unnamed.Violation.Message.ShouldContain("prepare-task-worktree");
         Heads().ShouldBe("refs/heads/main");
         Directory.Exists(Worktree).ShouldBeFalse();
         (await rig.Item()).ShouldBe(before);
@@ -393,9 +394,11 @@ public sealed class ClaimWorktreeFlowTests : IDisposable
     public void Every_sample_step_that_opens_a_worktree_names_main_as_the_base(string name)
     {
         var steps = File.ReadAllLines(Path.Combine(SamplesDir(), name))
-            .Where(l => !l.TrimStart().StartsWith('#') && l.Contains("open-worktree", StringComparison.Ordinal)).ToList();
+            .Where(l => !l.TrimStart().StartsWith('#')
+                && (l.Contains("open-worktree", StringComparison.Ordinal) || l.Contains("prepare-task-worktree", StringComparison.Ordinal))).ToList();
 
         steps.Count.ShouldBeGreaterThanOrEqualTo(1);
-        steps.ShouldAllBe(l => l.Contains("{command: open-worktree, with: {base: main}}", StringComparison.Ordinal));
+        steps.ShouldAllBe(l => l.Contains("{command: open-worktree, with: {base: main}}", StringComparison.Ordinal)
+            || l.Contains(Step("main"), StringComparison.Ordinal));
     }
 }

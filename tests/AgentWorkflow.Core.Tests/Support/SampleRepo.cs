@@ -119,17 +119,41 @@ internal static class SampleRepo
         return parsed.IsOk ? parsed.Value! : throw new InvalidOperationException($"The sample catalog does not load: {parsed.Violation!.Code}: {parsed.Violation.Message}");
     }
 
-    // `task-changed-files` runs `{repo}/scripts/task-changed-files.ps1`; a throwaway repo holds no copy, so the catalog points at the script of the checkout the suite runs from.
-    // The temp repo holds no copy the task under test could edit, as in production where the script lives in the main checkout.
+    // The sample commands run `{repo}/scripts/*.ps1`; a throwaway repo holds no copy, so the catalog points at the scripts of the checkout the suite runs from.
+    // The temp repo holds no copy the task under test could edit, as in production where the scripts live in the main checkout.
+    // The two commands that run a suite on a merge get a stand-in for dotnet that only prints a passing total; a test swaps in its own by replacing PassingSuite.
     internal static string WithSourceScripts(string catalog)
     {
-        const string Repo = "{repo}/scripts/task-changed-files.ps1";
-        var relative = Path.Combine("scripts", "task-changed-files.ps1");
-        var script = Ancestors(AppContext.BaseDirectory).Select(d => Path.Combine(d, relative)).FirstOrDefault(File.Exists)
-            ?? throw new FileNotFoundException(relative);
-        if (!catalog.Contains(Repo, StringComparison.Ordinal)) throw new InvalidOperationException("The sample catalog no longer runs the task-changed-files script from {repo}.");
-        return catalog.Replace(Repo, script.Replace('\\', '/'), StringComparison.Ordinal);
+        var result = catalog;
+        foreach (var (name, runsSuite) in new[]
+        {
+            ("task-changed-files.ps1", false), ("merge-task.ps1", true), ("merge-refusal.ps1", false), ("prepare-task-worktree.ps1", true),
+        })
+        {
+            var placeholder = $"\"{{repo}}/scripts/{name}\"";
+            var relative = Path.Combine("scripts", name);
+            var script = Ancestors(AppContext.BaseDirectory).Select(d => Path.Combine(d, relative)).FirstOrDefault(File.Exists)
+                ?? throw new FileNotFoundException(relative);
+            if (!result.Contains(placeholder, StringComparison.Ordinal)) throw new InvalidOperationException($"The sample catalog no longer runs the {name} script from {{repo}}.");
+            var source = $"\"{script.Replace('\\', '/')}\"";
+            result = result.Replace(placeholder, runsSuite ? $"{source}, -SuiteCommand, '{PassingSuite}'" : source, StringComparison.Ordinal);
+        }
+
+        return result;
     }
+
+    private static readonly Lazy<string> Suite = new(() =>
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "aw-sample-suite-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, OperatingSystem.IsWindows() ? "suite.cmd" : "suite");
+        File.WriteAllText(path, OperatingSystem.IsWindows() ? "@echo total: 1\r\n" : "#!/bin/sh\necho total: 1\n");
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => DeleteRoot(folder);
+        return path;
+    });
+
+    internal static string PassingSuite => Suite.Value;
 
     private static string SamplesCatalogPath()
     {

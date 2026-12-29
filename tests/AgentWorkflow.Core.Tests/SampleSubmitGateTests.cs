@@ -233,20 +233,21 @@ public sealed class SampleSubmitGateTests : IDisposable
     // TC27: the check list, its order and the absence of a test filter.
     [Theory]
     [MemberData(nameof(Names))]
-    public void The_task_submit_lists_scope_then_clean_lint_build_and_the_unfiltered_test_run_and_the_light_submit_lists_no_check(string name)
+    public void The_task_submit_lists_scope_then_clean_lint_build_and_the_unfiltered_test_run_and_the_light_submit_only_scope_and_tree_checks(string name)
     {
         var text = File.ReadAllText(Path.Combine(Samples(), name)).ReplaceLineEndings("\n");
 
         Before(text, "submitted:\n            roles: dev\n            to: in-review\n            if: {scope-outside: [docs]}").ShouldBe(
         [
-            "{command: task-changed-files, with: {base: main}, as: changed}",
+            "{command: task-changed-files, with: {base: main, story: \"agents/worktrees/{item.parent}\"}, as: changed}",
             "{command: scope-offenders, with: {paths: \"$changed\"}}",
-            "worktree-clean", "lint", "build", "run-tests",
+            "worktree-clean", "{command: tree-matches, with: {ref: \"{branch}\"}}", "lint", "build", "run-tests",
         ]);
-        Before(text, "submitted-light:\n            roles: dev\n            to: done\n            if: {scope-within: [docs]}").ShouldBe(
+        Before(text, "submitted-light:\n            roles: dev\n            to: merging\n            if: {scope-within: [docs]}").ShouldBe(
         [
-            "{command: task-changed-files, with: {base: main}, as: changed}",
+            "{command: task-changed-files, with: {base: main, story: \"agents/worktrees/{item.parent}\"}, as: changed}",
             "{command: scope-offenders, with: {paths: \"$changed\"}}",
+            "worktree-clean", "{command: tree-matches, with: {ref: \"{branch}\"}}",
         ]);
     }
 

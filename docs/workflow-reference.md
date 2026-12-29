@@ -936,7 +936,7 @@ submitted:
 submitted-light:
   uses: leave
   roles: dev
-  to: done
+  to: merging
   if:
     scope-within: [docs]
 ```
@@ -1003,7 +1003,7 @@ submitted:
 
 #### Own changes of a task that builds on siblings
 
-A task that depends on a sibling task usually merges or branches from the sibling's branch, so `changed-files` would list the sibling's files too. The sample task submits (`submitted`, `submitted-light`) use `task-changed-files` instead:
+A task that holds other tasks' code (from a sibling branch or the story branch) would have those files listed by `changed-files` too. The sample task submits (`submitted`, `submitted-light`) use `task-changed-files` instead:
 
 ```yaml actions
 submitted:
@@ -1011,11 +1011,12 @@ submitted:
   roles: dev
   to: in-review
   before:
-    - {command: task-changed-files, with: {base: main}, as: changed}
+    - {command: task-changed-files, with: {base: main, story: "agents/worktrees/{item.parent}"}, as: changed}
     - {command: scope-offenders, with: {paths: "$changed"}}
 ```
 
-- Own changes are the `main...HEAD` files that also differ from each `depends-on` sibling branch (`<dep>...HEAD`, measured from the sibling commit the task actually contains). A file the task edits again after taking it from a sibling is still its own.
+- When the `story` branch exists, own changes are the files that differ between `HEAD` and what the task inherited: the merge of its merge bases with `main` and with the story branch. `main...HEAD` and `depends-on` are not used, so a dependency missing from the story branch has its files listed as the task's own. An edit made on both `main` and the story branch and later reverted on `main` is also listed as own.
+- Without a story branch, own changes are the `main...HEAD` files that also differ from each `depends-on` sibling branch (`<dep>...HEAD`, measured from the sibling commit the task actually contains). A file the task edits again after taking it from a sibling is still its own.
 - The command passes `{links.depends-on.branch}` to `scripts/task-changed-files.ps1`, which runs from the main checkout, so a task cannot edit its own gate. Only `depends-on` targets are subtracted: a merged branch that is not a dependency stays the task's own.
 - A dependency branch that no longer exists is skipped, so its files count as the task's own (fail closed). A git error or an invalid branch name refuses the submit.
 - A task with no `depends-on` gets the same set as `changed-files`.

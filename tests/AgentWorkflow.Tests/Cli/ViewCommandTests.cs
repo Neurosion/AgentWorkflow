@@ -62,7 +62,7 @@ public sealed class ViewCommandTests : IDisposable
     public void Dispose()
     {
         _http.Dispose();
-        Directory.Delete(_dir, recursive: true);
+        ViewHarness.DeleteDirectory(_dir);
     }
 
     private string Write(string name, string text)
@@ -113,7 +113,7 @@ public sealed class ViewCommandTests : IDisposable
         var running = await ViewHarness.ServeAsync(["--file", Kanban]);
         var address = new Uri(running.Root, "?url=workflow.json");
 
-        running.Opened.ShouldBe([address]);
+        (await running.OpenedAsync()).ShouldBe([address]);
         address.AbsolutePath.ShouldBe("/");
         address.Query.ShouldBe("?url=workflow.json");
         running.Out.Lines().ShouldBe([$"Viewing {Kanban} on {address} (Ctrl+C to stop)"]);
@@ -126,6 +126,51 @@ public sealed class ViewCommandTests : IDisposable
         }
 
         (await running.StopAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task The_opened_viewer_is_waited_for_after_the_address_is_printed()
+    {
+        using var opening = new ManualResetEventSlim();
+        var running = await ViewHarness.ServeAsync(["--file", Kanban], open: _ => opening.Wait(Ct));
+
+        var opened = running.OpenedAsync();
+        var early = opened.IsCompleted;
+        opening.Set();
+
+        early.ShouldBeFalse();
+        (await opened).ShouldBe([new Uri(running.Root, "?url=workflow.json")]);
+        (await running.StopAsync()).ShouldBe(0);
+    }
+
+    [Fact]
+    public void Cleanup_waits_for_a_directory_that_is_in_use_for_a_short_time()
+    {
+        var held = Directory.CreateDirectory(Path.Combine(_dir, "held")).FullName;
+        Write("held/file.txt", "x");
+        var refusals = new Queue<Exception>([new IOException("in use"), new UnauthorizedAccessException("denied")]);
+
+        ViewHarness.DeleteDirectory(held, delete: path =>
+        {
+            if (refusals.TryDequeue(out var refusal))
+            {
+                throw refusal;
+            }
+
+            Directory.Delete(path, recursive: true);
+        });
+
+        refusals.ShouldBeEmpty();
+        Directory.Exists(held).ShouldBeFalse();
+    }
+
+    // The refusal is injected: an open handle stops a directory delete on Windows only.
+    [Fact]
+    public void Cleanup_names_the_directory_that_stays_in_use()
+    {
+        var error = Should.Throw<IOException>(() => ViewHarness.DeleteDirectory(_dir, TimeSpan.FromMilliseconds(250), _ => throw new IOException("in use")));
+
+        error.Message.ShouldBe($"The test directory '{_dir}' was still in use after 0.25 s: in use");
     }
 
     // V2
@@ -338,7 +383,24 @@ public sealed class ViewCommandTests : IDisposable
 
         await child.KillAsync();
 
-        Listing(work, temp, Path.GetDirectoryName(definition)!).ShouldBe(before);
+        ShouldBeUnchanged(before, work, temp, Path.GetDirectoryName(definition)!);
+    }
+
+    [Fact]
+    public void A_left_file_is_named()
+    {
+        var before = Listing(_dir);
+        Write("left.tmp", "x");
+
+        var error = Should.Throw<ShouldAssertException>(() => ShouldBeUnchanged(before, _dir));
+
+        error.Message.ShouldContain($"files left or changed: {Listing(_dir).Single()}");
+    }
+
+    private static void ShouldBeUnchanged(string[] before, params string[] folders)
+    {
+        var after = Listing(folders);
+        after.ShouldBe(before, $"files left or changed: {string.Join(", ", after.Except(before))}");
     }
 
     private static string[] Listing(params string[] folders) =>

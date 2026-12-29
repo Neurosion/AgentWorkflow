@@ -136,6 +136,7 @@ public sealed class ScopeBaseFlowTests
     public async Task A_reclaim_before_a_docs_task_submits_light_still_names_the_out_of_scope_file(string sample)
     {
         var rig = Make(sample);
+        Git(rig.Wt, "checkout", "-q", "task/T-2");
         await rig.Ok("claim", "T-2");
         Commit(rig.Wt, "elsewhere/y.txt");
         await rig.Ok("claim", "T-2");
@@ -382,14 +383,21 @@ public sealed class ScopeBaseFlowTests
     // A task that builds on depends-on siblings: T-3 (scope src/**) and T-2 (docs) depend on T-1, whose branch holds `dep/out.txt`, outside both scopes.
     private static readonly Dictionary<string, string[]> OnT1 = new() { ["T-2"] = ["T-1"], ["T-3"] = ["T-1"] };
 
-    // The dep branch task/T-1 gets the dep file; `task` is cut from main (merge) or from the dep tip (no merge) and checked out, claimed by dev.
+    // `task` is claimed while its dependency has no commits of its own (the claim refuses an unlanded dependency whose id does not name the story).
+    // Then task/T-1 gets the dep files and `task` either merges them or restarts from the dep tip (no merge).
     private static async Task<Rig> Stacked(string sample, string task, bool merge, params string[] depFiles)
     {
         var rig = Make(sample, OnT1);
-        foreach (var f in depFiles) Commit(rig.Wt, f);
-        Git(rig.Wt, "checkout", "-q", "-B", "task/" + task, merge ? "main" : "task/T-1");
-        if (merge) Git(rig.Wt, "merge", "-q", "--no-edit", "task/T-1");
+        Git(rig.Wt, "checkout", "-q", "-B", "task/" + task, "main");
         await rig.Ok("claim", task);
+        Git(rig.Wt, "checkout", "-q", "task/T-1");
+        foreach (var f in depFiles) Commit(rig.Wt, f);
+        if (merge)
+        {
+            Git(rig.Wt, "checkout", "-q", "task/" + task);
+            Git(rig.Wt, "merge", "-q", "--no-edit", "task/T-1");
+        }
+        else Git(rig.Wt, "checkout", "-q", "-B", "task/" + task, "task/T-1");
         return rig;
     }
 
@@ -456,12 +464,14 @@ public sealed class ScopeBaseFlowTests
     public async Task A_chain_of_dependencies_counts_only_the_last_tasks_own_files(string sample)
     {
         var rig = Make(sample, new() { ["T-3"] = ["T-2"], ["T-2"] = ["T-1"] });
+        Git(rig.Wt, "checkout", "-q", "-B", "task/T-3", "main");
+        await rig.Ok("claim", "T-3");
+        Git(rig.Wt, "checkout", "-q", "task/T-1");
         Commit(rig.Wt, "dep/one.txt");
         Git(rig.Wt, "checkout", "-q", "-B", "task/T-2", "main");
         Git(rig.Wt, "merge", "-q", "--no-edit", "task/T-1");
         Commit(rig.Wt, "dep/two.txt");
         Git(rig.Wt, "checkout", "-q", "-B", "task/T-3", "task/T-2");
-        await rig.Ok("claim", "T-3");
         Commit(rig.Wt, "src/a.cs");
 
         await rig.Accepted("submitted", "T-3");

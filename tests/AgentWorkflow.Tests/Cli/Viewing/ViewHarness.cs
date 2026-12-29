@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -26,7 +27,12 @@ internal static partial class ViewHarness
     public static Running Start(string[] options, int? port = null, Action<Uri>? open = null, Func<string[], IHost>? build = null, int attempts = 20)
     {
         var running = new Running();
-        running.Exit = Task.Run(() => ViewCommand.RunAsync(options, build ?? Build, running.Out, running.Err, open ?? running.Opened.Add, running.Stop.Token, port ?? FreePort(), attempts));
+        var opener = open is null ? running.Record : (Action<Uri>)(uri =>
+        {
+            open(uri);
+            running.Record(uri);
+        });
+        running.Exit = Task.Run(() => ViewCommand.RunAsync(options, build ?? Build, running.Out, running.Err, opener, running.Stop.Token, port ?? FreePort(), attempts));
         return running;
     }
 
@@ -38,6 +44,30 @@ internal static partial class ViewHarness
         running.Out.Announced.IsCompleted.ShouldBeTrue(running.Err.ToString());
         running.Root = new Uri(running.Out.Announced.Result);
         return running;
+    }
+
+    // Windows can keep a directory in use for a moment after the process that used it has ended.
+    public static void DeleteDirectory(string path, TimeSpan? limit = null, Action<string>? delete = null)
+    {
+        var wait = limit ?? TimeSpan.FromSeconds(30);
+        var waited = Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                (delete ?? (directory => Directory.Delete(directory, recursive: true)))(path);
+                return;
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                if (waited.Elapsed >= wait)
+                {
+                    throw new IOException($"The test directory '{path}' was still in use after {wait.TotalSeconds} s: {e.Message}", e);
+                }
+
+                Thread.Sleep(100);
+            }
+        }
     }
 
     // Sends exactly this request line and Host header; HttpClient would normalise the path and the method.
@@ -77,11 +107,25 @@ internal static partial class ViewHarness
         public Output Out { get; } = new();
         public Output Err { get; } = new();
         public List<Uri> Opened { get; } = [];
+        private readonly TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public CancellationTokenSource Stop { get; } = new();
         public Task<int> Exit { get; set; } = null!;
         public Uri Root { get; set; } = null!;
 
         public Uri At(string relative) => new(Root, relative);
+
+        public void Record(Uri uri)
+        {
+            Opened.Add(uri);
+            _opened.TrySetResult();
+        }
+
+        // The command prints the address before it opens the viewer.
+        public async Task<List<Uri>> OpenedAsync()
+        {
+            await _opened.Task.WaitAsync(Deadline, TestContext.Current.CancellationToken);
+            return Opened;
+        }
 
         public async Task<int> StopAsync()
         {

@@ -382,6 +382,36 @@ Options: [CLI reference](cli-reference.md#dashboard).
 
 Set `OTEL_EXPORTER_OTLP_ENDPOINT` (env file or process environment) and every host exports metrics, traces and logs. Unset, nothing is exported. The bundled Grafana dashboard `deploy/grafana/dashboards/agentworkflow.json` reads these series. Instruments, tags and span names: [configuration](configuration.md#telemetry).
 
+## Task branches and the story branch
+
+This applies to the sample workflow `samples/agentworkflow.workflow.yaml` and its commands in `samples/commands.yaml`. A story collects its tasks' code on the story branch `agents/worktrees/<story id>`. Nobody picks a base branch or merges task branches by hand.
+
+- A task approved by code review, or a docs-only task submitted with `submitted-light`, moves to `merging`. The server merges `task/<task id>` in a throwaway worktree and runs the full test suite there. A pass moves the story branch and the task is `done`, with the commit in `merge-commit`.
+- A conflict, a failed test or a run with no test results leaves the story branch unchanged. The task returns to `backlog` with a finding `Merge refused: <kind>` naming the files or tests. A story branch that is checked out, or that moved during the merge, is refused as branch-unavailable.
+- Claiming a task first merges its finished dependencies that the story branch lacks, then cuts the worktree from the story branch (from `main` while there is none). A task cannot be claimed while a dependency is unfinished, or while a dependency of another story is not on `main`.
+- Claiming a refused task again brings the story branch into its worktree (`main` when the story has no branch yet), with conflicts left marked. Resolve them, commit and submit.
+- A claim refused for uncommitted files names them. Commit them in the worktree and claim again.
+- The submit scope check counts only the task's own changes, not the files it inherited from `main` or the story branch. An edit made on both `main` and the story branch and later reverted on `main` can still be listed as the task's own.
+- `main` and the remote change only when the story lands.
+
+Example: tasks A and B both change `x.cs`.
+
+```mermaid
+flowchart LR
+  A[A approved] -->|suite passes| S[(story branch)]
+  B[B approved] -->|conflict in x.cs| R[B back to backlog]
+  R -->|dev claims B| M[x.cs marked in B's worktree]
+  M -->|resolve, commit, submit, approve| S
+```
+
+An approval, a `submitted-light` submit and a claim that merges older finished tasks each last as long as a full test run, plus the wait for another merge of the same story. A client may give up first:
+
+| What was lost | Do |
+|---|---|
+| A claim | Claim the same task again. It finds the merge done, or repeats it. |
+| An approval or submit, task still in `merging` | Submit `merge-retried` (dev, code reviewer or human). A merge already made is recorded without a second test run. |
+| `merge-retried` refused `plan-pending` | The merge is still running: wait. Otherwise it was interrupted: an operator [recovers the plan](#recover-a-crashed-plan), then submit `merge-retried` again. |
+
 ## Recover a crashed plan
 
 A submit that touches several items is logged, then applied. A crash mid-apply leaves the plan open. Writes to any item it covers are refused with `plan-pending` (the message names the plan id) until an operator clears it. A restart does not clear it. Use the operator connection ([day-to-day](#day-to-day)) or the `aw` verbs:
@@ -394,6 +424,8 @@ A submit that touches several items is logged, then applied. A crash mid-apply l
 
 - `adopt` finishes the plan, or rolls it back if it cannot finish. `discard` undoes every change and removes created items.
 - A plan whose lease is still held (`live: true`) is skipped as `plan-live`. Wait for the lease TTL and retry.
+- A call cancelled while its `after` commands run also leaves the plan open. Adopting it runs those commands again but does not submit the move a `fire` step would have made. In the sample workflow, submit `merge-retried` after adopting.
+- A plan whose commands run longer than 30 seconds can show `live: false` while it is still running. Check that the run has ended before you resolve it, and do not `discard` a merge that may still be running. An adopt can last as long as the commands, for a merge a full test run.
 - A plan that cannot be rolled back reports `unresolved` with the reason and stays listed.
 - Never delete plan-log files by hand. Agent connections cannot reach these tools: an agent refused `plan-pending` tells an operator.
 

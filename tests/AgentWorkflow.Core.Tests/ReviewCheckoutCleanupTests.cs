@@ -24,7 +24,7 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
         var source = RepoRoot();
         Directory.CreateDirectory(Path.Combine(repo, "scripts"));
         CopyKitFile(Path.Combine(source, ".gitignore"), Path.Combine(repo, ".gitignore"));
-        foreach (var script in new[] { "remove-review-checkouts.ps1", "clean-merged-worktrees.ps1", "cleanup-flags.ps1" })
+        foreach (var script in new[] { "remove-review-checkouts.ps1", "clean-merged-worktrees.ps1", "cleanup-flags.ps1", "git-merged.ps1" })
             CopyKitFile(Path.Combine(source, "scripts", script), Path.Combine(repo, "scripts", script));
         Run("git", repo, "add", "-A");
         Run("git", repo, "commit", "-q", "-m", "kit");
@@ -506,6 +506,44 @@ public sealed class ReviewCheckoutCleanupTests : IDisposable
         var items = Items(r.Out);
         items.Count.ShouldBe(1);
         Prop(items[0], "signature").ShouldBe("cleanup-skipped|system|unmerged-commits");
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, false)]
+    public void A_squashed_branch_is_removed_only_when_one_commit_on_main_matches_its_patch(int commits, bool removed)
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        for (var i = 1; i <= commits; i++) Commit(wt, $"u{i}.txt", $"{i}");
+        Commit(Repo, "other.txt", "other");
+        Git(Repo, "merge", "--squash", "-q", "task/S-1.a");
+        Git(Repo, "commit", "-q", "-m", "squashed");
+
+        var r = Clean(["S-1"], "-Apply");
+
+        r.Exit.ShouldBe(removed ? 0 : 1, r.Out + r.Err);
+        Directory.Exists(wt).ShouldBe(!removed);
+        BranchExists("task/S-1.a").ShouldBe(!removed);
+    }
+
+    [Fact]
+    public void A_branch_landed_on_main_and_then_reverted_there_is_kept_as_unmerged()
+    {
+        Init();
+        var wt = AddTask("S-1.a");
+        Commit(wt, "u.txt", "u");
+        Commit(Repo, "other.txt", "other");
+        Git(Repo, "cherry-pick", "task/S-1.a");
+        Git(Repo, "revert", "--no-edit", "HEAD");
+        Git(Repo, "cherry", "main", "task/S-1.a").ShouldStartWith("-");
+
+        var r = Clean(["S-1"], "-EmitFlags", "-Apply");
+
+        r.Exit.ShouldBe(0, r.Err);
+        Directory.Exists(wt).ShouldBeTrue();
+        BranchExists("task/S-1.a").ShouldBeTrue();
+        Items(r.Out).Select(i => Prop(i, "signature")).ShouldBe(["cleanup-skipped|system|unmerged-commits"]);
     }
 
     [Fact]
