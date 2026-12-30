@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using AgentWorkflow.Core.Planning;
 using Shouldly;
 namespace AgentWorkflow.Core.Tests;
 
@@ -32,7 +33,7 @@ public sealed class TaskMergeFlowTests : IDisposable
     public TaskMergeFlowTests()
     {
         ReviewCheckoutCleanupTests.CopyCleanupKit(_git.Repo);
-        _engine = new(NewEngine);
+        _engine = new(() => NewEngine());
         Rebaseline();
         SeedStory("S-1", "in-progress");
     }
@@ -52,7 +53,7 @@ public sealed class TaskMergeFlowTests : IDisposable
     }
 
     // One engine per catalog: a catalog runs its side-effecting commands one at a time, so a second server process is a second engine.
-    private PlanningEngine NewEngine()
+    private PlanningEngine NewEngine(IPlanLog? log = null)
     {
         var samples = SamplesDir();
         var catalog = SampleRepo.Catalog(new HostLayout(_git.Repo),
@@ -64,7 +65,7 @@ public sealed class TaskMergeFlowTests : IDisposable
             schemaRoot: samples).LoadCombined(File.ReadAllText(Path.Combine(samples, "agentworkflow.workflow.yaml")));
         loaded.IsOk.ShouldBeTrue(loaded.Violation?.Code + ": " + loaded.Violation?.Message);
         var def = loaded.Value!;
-        return EngineRig.Create(_store, def.Registry, def.Actions, def.ToEngineOptions(_clock), _log);
+        return EngineRig.Create(_store, def.Registry, def.Actions, def.ToEngineOptions(_clock), log ?? _log);
     }
 
     private PlanningEngine Engine => _engine.Value;
@@ -153,6 +154,33 @@ public sealed class TaskMergeFlowTests : IDisposable
     {
         await Claim(id, "code-reviewer", "in-review");
         return await Ok(id, "approved", "code-reviewer", Clean());
+    }
+
+    // Approves as a caller of the engine must: one attempt can lose to another writer of the same story, so a refused approval is
+    // fired again, and a merge report that lost is redone with `merge-retried`. Anything but a lost race is returned at once.
+    private async Task<Outcome<FireResult>> ApproveRetryingLostRaces(string id, PlanningEngine engine)
+    {
+        const int retries = 5;
+        var trigger = "approved";
+        var role = "code-reviewer";
+        var output = Clean();
+        var wait = TimeSpan.FromMilliseconds(10);
+        var result = await Fire(id, trigger, role, output, engine);
+        for (var retry = 0; retry < retries; retry++, wait *= 2)
+        {
+            if (result.IsOk)
+            {
+                var failures = result.Value!.AfterFailures;
+                if (failures.Count == 0 || !failures.All(f => PlanCodes.IsLostRace(f.Violation))) break;
+                (trigger, role, output) = ("merge-retried", "dev", D());
+            }
+            else if (!PlanCodes.IsLostRace(result.Violation!)) break;
+
+            await Task.Delay(wait, Ct);
+            result = await Fire(id, trigger, role, output, engine);
+        }
+
+        return result;
     }
 
     private string Wt(string id) => _git.WorktreeOf(id);
@@ -394,8 +422,8 @@ public sealed class TaskMergeFlowTests : IDisposable
         _git.SuiteRuns.ShouldBeEmpty();
     }
 
-    [Fact]
-    public async Task F8_two_approvals_at_once_both_land()
+    // Two tasks of one story with their reviews claimed, so both can be approved.
+    private async Task TwoTasksInReview()
     {
         SeedTask("S-1.a", "a.cs");
         SeedTask("S-1.b", "b.cs");
@@ -405,14 +433,10 @@ public sealed class TaskMergeFlowTests : IDisposable
             await Ok(id, "submitted");
             await Claim(id, "code-reviewer", "in-review");
         }
+    }
 
-        var second = NewEngine();
-
-        var results = await Task.WhenAll(
-            Task.Run(() => Fire("S-1.a", "approved", "code-reviewer", Clean()), Ct),
-            Task.Run(() => Fire("S-1.b", "approved", "code-reviewer", Clean(), second), Ct));
-
-        results.ShouldAllBe(r => r.IsOk && r.Value!.AfterFailures.Count == 0);
+    private async Task BothTasksLanded()
+    {
         var commits = new List<object?>();
         foreach (var id in new[] { "S-1.a", "S-1.b" })
         {
@@ -424,6 +448,85 @@ public sealed class TaskMergeFlowTests : IDisposable
 
         commits.Distinct().Count().ShouldBe(2);
         MainUntouched();
+    }
+
+    [Fact]
+    public async Task F8_two_approvals_at_once_both_land()
+    {
+        await TwoTasksInReview();
+        var second = NewEngine();
+
+        var results = await Task.WhenAll(
+            Task.Run(() => ApproveRetryingLostRaces("S-1.a", Engine), Ct),
+            Task.Run(() => ApproveRetryingLostRaces("S-1.b", second), Ct));
+
+        results.ShouldAllBe(r => r.IsOk && r.Value!.AfterFailures.Count == 0);
+        await BothTasksLanded();
+    }
+
+    // Runs `rival` after the engine has planned its `run`th run and before that run commits: the executor asks the log for the
+    // applied steps before it checks that the items it read are unchanged.
+    private sealed class RivalPlanLog(IPlanLog inner, int run, Func<Task> rival) : IPlanLog
+    {
+        private int _runs;
+
+        public async Task<Outcome<IReadOnlyList<LogApplied>>> AppliedSoFar(string planId, CancellationToken ct = default)
+        {
+            if (++_runs == run) await rival();
+            return await inner.AppliedSoFar(planId, ct);
+        }
+
+        public Task<Outcome<bool>> Begin(string planId, IPlanSteps steps, IUndoable undo, IHasEffects effects, CancellationToken ct = default) =>
+            inner.Begin(planId, steps, undo, effects, ct);
+
+        public Task<Outcome<bool>> Applied(string planId, LogApplied entry, CancellationToken ct = default) => inner.Applied(planId, entry, ct);
+
+        public Task<Outcome<bool>> Close(string planId, LogStatus status, CancellationToken ct = default) => inner.Close(planId, status, ct);
+
+        public Task<Outcome<IReadOnlyList<string>>> OpenPlanIds(CancellationToken ct = default) => inner.OpenPlanIds(ct);
+
+        public Task<Outcome<PlanLogRecord?>> Read(string planId, CancellationToken ct = default) => inner.Read(planId, ct);
+    }
+
+    // The engine of the second approval, whose `run`th run loses to the approval of the first task. Run 1 is the approval, run 2 the
+    // report of its merge.
+    private PlanningEngine EngineLosingToTheOtherApproval(int run) =>
+        NewEngine(new RivalPlanLog(_log, run, async () => (await Fire("S-1.a", "approved", "code-reviewer", Clean())).IsOk.ShouldBeTrue()));
+
+    [Fact]
+    public async Task F8_an_approval_that_loses_the_race_writes_nothing_and_succeeds_when_fired_again()
+    {
+        await TwoTasksInReview();
+        var losing = EngineLosingToTheOtherApproval(1);
+        var before = await Item("S-1.b");
+
+        var lost = await Fire("S-1.b", "approved", "code-reviewer", Clean(), losing);
+
+        lost.Violation!.Code.ShouldBe(PlanCodes.PlanStale);
+        var after = await Item("S-1.b");
+        after.State.ShouldBe("in-review");
+        after.Token.ShouldBe(before.Token);
+        _git.SuiteRuns.Count.ShouldBe(1);
+
+        var again = await Fire("S-1.b", "approved", "code-reviewer", Clean(), losing);
+
+        again.IsOk.ShouldBeTrue(again.Violation?.Message);
+        again.Value!.AfterFailures.ShouldBeEmpty();
+        await BothTasksLanded();
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task F8_retrying_a_lost_race_lands_the_task(int run)
+    {
+        await TwoTasksInReview();
+
+        var result = await ApproveRetryingLostRaces("S-1.b", EngineLosingToTheOtherApproval(run));
+
+        result.IsOk.ShouldBeTrue(result.Violation?.Message);
+        result.Value!.AfterFailures.ShouldBeEmpty();
+        await BothTasksLanded();
     }
 
     // F9
