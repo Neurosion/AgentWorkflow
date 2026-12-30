@@ -81,6 +81,7 @@ types:
           landed: {uses: leave, roles: dev, to: done, if: {fields-present: activities}, description: "The dev records the merge and the story is done."}
       done: {satisfies-dependencies: true, description: "The story is merged and finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

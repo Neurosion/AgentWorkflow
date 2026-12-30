@@ -89,6 +89,9 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .move-pick:hover .trigger { text-decoration: underline; }
 .trigger { font: 700 13px Consolas, monospace; }
 .dest { font-weight: 600; }
+.type-name small { margin-left: .2em; font-size: 11px; font-weight: 400; color: var(--muted); }
+.explain { margin: 2px 0; font-size: 13px; }
+.mark { font-size: 12px; }
 .kind { flex: none; font-size: 11px; font-weight: 600; color: #fff; background: var(--kc, #7c879d); padding: 1px 6px; white-space: nowrap; }
 .go { flex: none; }
 .mv dl { display: grid; grid-template-columns: auto 1fr; gap: 1px 0; margin: 3px 0 0; font-size: 12px; }
@@ -103,6 +106,15 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .code .src { flex: 1; white-space: pre-wrap; overflow-wrap: anywhere; padding-right: 10px; }
 .code .line.hl { background: #1f2a40; color: #e5e7eb; border-left-color: #fbbf24; }
 .code .line.more { padding: 4px 10px; color: #fbbf24; }
+.code .line.inh { background: #14302a; color: #e5e7eb; border-left: 4px dashed #34d399; }
+.code .line.pointed { background: #3b4a6b; color: #fff; }
+.code .src { cursor: pointer; }
+.t-key { color: #93c5fd; }
+.t-string { color: #a7f3d0; }
+.t-number { color: #fca5a5; }
+.t-comment { color: #6b7280; font-style: italic; }
+.t-state { color: #fbbf24; }
+.t-role { color: #c4b5fd; }
 
 @media (max-width: 1000px) {
   .panes { flex-direction: column; height: auto; gap: 6px; }
@@ -132,6 +144,7 @@ body.drop-target { outline: 3px dashed var(--accent); outline-offset: -6px; }
 .sheet .node:focus { outline: none; }
 .sheet .node.selected .box { stroke: #d99a00; stroke-width: 3; }
 .sheet .node .label { fill: currentColor; font-size: 13px; font-weight: 700; text-anchor: middle; }
+.sheet .node .does { fill: currentColor; font-size: 11px; opacity: 0.75; text-anchor: middle; }
 .sheet .node .tag { fill: currentColor; font-size: 10px; opacity: 0.65; text-anchor: end; }
 .sheet .node .glyph { font-size: 12px; }
 .sheet .edge { transition: opacity 150ms; }
@@ -205,3 +218,14 @@ svg.dimmed .sheet .region.lit.closed > .frame { stroke: #d99a00; stroke-width: 2
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* how page, key and opening explanation */
+.how { max-width: 760px; margin: 0 16px; }
+.how h2 { font-size: 15px; margin: 20px 0 6px; }
+.key-section { max-height: 50vh; overflow: auto; margin: 0 16px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.key-section h3 { font-size: 13px; margin: 8px 0 4px; }
+.key-section dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 0; }
+.key-section dt { font-weight: 600; }
+.key-section dd { margin: 0; }
+.opening { max-width: 860px; margin: 4px 16px 0; overflow-wrap: anywhere; }
+.opening p { margin: 4px 0; }

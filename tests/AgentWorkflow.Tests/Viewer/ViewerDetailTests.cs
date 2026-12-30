@@ -5,7 +5,7 @@ using Shouldly;
 
 namespace AgentWorkflow.Tests.Viewer;
 
-// viewer/viewer-detail.js run in Jint: type families, overview line, part chips and users, source spans, glossary terms, file names.
+// viewer/viewer-detail.js run in Jint: type families, overview line, part chips and users, glossary terms, file names.
 public sealed class ViewerDetailTests
 {
     private const string Hostile = "<img src=x onerror=alert(1)>";
@@ -16,9 +16,9 @@ public sealed class ViewerDetailTests
     private static string Fixture(string name) => File.ReadAllText(Path.Combine(Fixtures, name));
 
     // A raw export fixture, parsed the way the page parses it.
-    private static JsHost Loaded(string exportText)
+    private static JsHost Loaded(string exportText, params string[] more)
     {
-        var host = new JsHost("export-model.js", "viewer-detail.js");
+        var host = new JsHost(["export-model.js", "viewer-detail.js", .. more]);
         host.Run($"globalThis.r = AwExport.parse({JsHost.Literal(exportText)}, 'x.json'); if (!r.ok) throw new Error(r.error.problem); globalThis.w = r.workflow;");
         return host;
     }
@@ -27,7 +27,10 @@ public sealed class ViewerDetailTests
 
     private static string[] Sorted(JsonElement array) => [.. Strings(array).Order(StringComparer.Ordinal)];
 
-    private static string Joined(JsonElement pieces) => string.Concat(pieces.EnumerateArray().Select(p => p.GetProperty("text").GetString()));
+    private static string Joined(JsonElement pieces) => string.Concat(pieces.EnumerateArray().Select(Shown));
+
+    // A piece shows its text, or the type, role or state name it carries.
+    private static string Shown(JsonElement piece) => piece.EnumerateObject().First(p => p.Name is "text" or "type" or "role" or "state").Value.GetString()!;
 
     // D1
     [Fact]
@@ -75,7 +78,7 @@ public sealed class ViewerDetailTests
         var host = Loaded(Fixture("detail-overview.json"));
 
         Joined(host.Eval("AwDetail.overview(w, 'task')")).ShouldBe("Filed under story \u00B7 Starts in todo");
-        Joined(host.Eval("AwDetail.overview(w, 'story')")).ShouldBe("Created by x, y \u00B7 also filed under epic \u00B7 Starts in backlog");
+        Joined(host.Eval("AwDetail.overview(w, 'story')")).ShouldBe("Created by any role \u00B7 also filed under epic \u00B7 Starts in backlog");
         Joined(host.Eval("AwDetail.overview(w, 'epic')")).ShouldBe("Created by x \u00B7 Starts in open");
         Joined(host.Eval("AwDetail.overview(w, 'plain')")).ShouldBe("Starts in first");
         Strings(host.Eval("AwDetail.overview(w, 'story').filter(p => p.term).map(p => p.term)")).ShouldBe(["Created by", "Starts in"]);
@@ -110,41 +113,6 @@ public sealed class ViewerDetailTests
         host.Eval("[...AwDetail.partUsers(w, 'unused')]").GetArrayLength().ShouldBe(0);
     }
 
-    // D6
-    [Fact]
-    public void Spans_mark_the_trigger_block_or_the_shared_entry_and_nothing_for_flow_style_or_missing_moves()
-    {
-        var source = File.ReadAllText(DogfoodPath).ReplaceLineEndings("\n");
-        var lines = source.Split('\n');
-        var host = new JsHost("export-model.js", "viewer-detail.js");
-        host.Run($"globalThis.src = {JsHost.Literal(source)};");
-
-        var drafted = host.Eval("AwDetail.spans(src, 'story', 'backlog', 'drafted')");
-
-        drafted.GetArrayLength().ShouldBe(1);
-        var from = drafted[0].GetProperty("from").GetInt32();
-        var to = drafted[0].GetProperty("to").GetInt32();
-        lines[from].ShouldBe("          drafted:");
-        lines[to - 1].ShouldBe("            description: \"The business analyst submits the definition for review.\"");
-        lines[to].ShouldStartWith("          # Small work");
-        // the same trigger name in another type is another block
-        var other = host.Eval("AwDetail.spans(src, 'task', 'backlog', 'drafted')");
-        other.GetArrayLength().ShouldBe(0);
-
-        // only a shared entry of the type holds the trigger: the whole entry
-        var shared = host.Eval("AwDetail.spans(src, 'story', 'backlog', 'tags-added')");
-        shared.GetArrayLength().ShouldBe(1);
-        lines[shared[0].GetProperty("from").GetInt32()].ShouldBe("      - in: [non-terminal, terminal]");
-        lines[shared[0].GetProperty("to").GetInt32() - 1].ShouldBe("          tags-removed:");
-
-        host.Eval("AwDetail.spans(src, 'story', 'backlog', 'no-such-move')").GetArrayLength().ShouldBe(0);
-        host.Eval("AwDetail.spans(src, 'nope', 'backlog', 'drafted')").GetArrayLength().ShouldBe(0);
-        host.Eval("AwDetail.spans('', 'story', 'backlog', 'drafted')").GetArrayLength().ShouldBe(0);
-        host.Eval("AwDetail.spans('{types: {story: {states: {backlog: {actions: {drafted: {}}}}}}}', 'story', 'backlog', 'drafted')").GetArrayLength().ShouldBe(0);
-        // CRLF text finds the same lines
-        host.Eval("AwDetail.spans(src.split('\\n').join('\\r\\n'), 'story', 'backlog', 'drafted')").GetRawText().ShouldBe(drafted.GetRawText());
-    }
-
     // D7
     [Fact]
     public void Term_lookup_matches_the_label_exactly()
@@ -174,12 +142,22 @@ public sealed class ViewerDetailTests
     [Fact]
     public void Markup_in_names_and_source_comes_back_unchanged()
     {
-        var host = Loaded(Fixture("detail-hostile.json"));
+        var host = Loaded(Fixture("detail-hostile.json"), "viewer-source.js");
 
         Joined(host.Eval($"AwDetail.overview(w, {JsHost.Literal(Hostile)})")).ShouldBe($"Created by {Hostile} \u00B7 Starts in s");
         Strings(host.Eval("AwDetail.families(w).first")).ShouldBe([Hostile]);
-        host.Eval($"AwDetail.spans(w.source, {JsHost.Literal(Hostile)}, 's', {JsHost.Literal(Hostile)})").GetArrayLength().ShouldBe(0);
+        host.Eval($"AwSource.spans(w.source, {JsHost.Literal(Hostile)}, 's', {JsHost.Literal(Hostile)})").GetArrayLength().ShouldBe(0);
         host.Eval("AwDetail.sourceDownload(w.sourceFile, w.source).text").GetString().ShouldBe($"{Hostile}\n</script>\n{{{{x}}}}\n");
+    }
+
+    [Fact]
+    public void A_type_is_named_by_its_display_name_and_identifier_where_they_differ()
+    {
+        var host = new JsHost("export-model.js", "viewer-detail.js");
+        host.Run("globalThis.w = { types: [{ name: 'spike', display: 'Research' }, { name: 'task', display: 'task' }] };");
+
+        host.Eval("JSON.stringify(['spike', 'task', 'gone'].map(n => [AwDetail.typeLabel(w, n), AwDetail.typeText(w, n)]))").GetString()
+            .ShouldBe("""[[{"text":"Research","id":"spike"},"Research (spike)"],[{"text":"task"},"task"],[{"text":"gone"},"gone"]]""");
     }
 
     // D10

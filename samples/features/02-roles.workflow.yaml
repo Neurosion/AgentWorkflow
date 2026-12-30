@@ -39,6 +39,7 @@ types:
       done: {satisfies-dependencies: true, description: "The story is finished."}
       obsolete: {description: "The story was ended and is no longer worked."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

@@ -22,6 +22,7 @@ types:
           finish: {roles: dev, to: done, if: {lease-claimed-by: true}, do: [lease-release], description: "The dev finishes the story and gives up the lease."}
       done: {satisfies-dependencies: true, description: "The story is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

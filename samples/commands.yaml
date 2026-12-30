@@ -20,6 +20,7 @@
 #   a project with no selected test must pass: there the xunit diagnostics (xUnit.DiagnosticMessages) print `Discovered: <project> (<n> test cases`
 #   with n counted before the filter, and reject-output fails the run when n is 0 or a Microsoft.Testing.Platform test app reports `Zero tests ran`.
 #   Sample limits: only the xunit VSTest adapter is detected, and a filtered run containing a legitimately empty xunit project fails too.
+# - description: text for people, shown for the step in a workflow export (docs/workflow-export.md). Running the command ignores it.
 # - reject-output: {pattern, message}: a command fails when the pattern is found in its stdout, whatever the exit code; checked before the exit code.
 commands:
   lint:

@@ -166,6 +166,36 @@ public sealed class ExportModelTests
         moves.Where(m => m.Key != "file").Select(m => m.Value.GetProperty("files").GetArrayLength()).ShouldAllBe(n => n == 0);
     }
 
+    // AC9: the viewer words a fired move from the trigger it fires.
+    [Fact]
+    public void The_fired_trigger_is_kept_where_the_export_names_it()
+    {
+        var doc = Node("moves.json");
+        doc["types"]![0]!["states"]![0]!["moves"]![0]!["fires"] = "obsoleted";
+        var host = Loaded(doc.ToJsonString());
+
+        var moves = host.Eval("w.types[0].states[0].moves.map(m => 'fires' in m ? m.fires : null)").EnumerateArray().ToList();
+
+        moves[0].GetString().ShouldBe("obsoleted");
+        moves.Skip(1).ShouldNotBeEmpty();
+        moves.Skip(1).ShouldAllBe(m => m.ValueKind == JsonValueKind.Null);
+    }
+
+    // AC23-AC25: the source view finds an event move's lines by its action key.
+    [Fact]
+    public void The_action_key_is_kept_where_the_export_names_it()
+    {
+        var doc = Node("moves.json");
+        doc["types"]![0]!["states"]![0]!["moves"]![0]!["key"] = "expire";
+        var host = Loaded(doc.ToJsonString());
+
+        var moves = host.Eval("w.types[0].states[0].moves.map(m => 'key' in m ? m.key : null)").EnumerateArray().ToList();
+
+        moves[0].GetString().ShouldBe("expire");
+        moves.Skip(1).ShouldNotBeEmpty();
+        moves.Skip(1).ShouldAllBe(m => m.ValueKind == JsonValueKind.Null);
+    }
+
     // TC10
     [Fact]
     public void Unknown_keys_are_ignored()
@@ -768,5 +798,67 @@ public sealed class ExportModelTests
         move["claim"] = new JsonObject { ["reads"] = new JsonArray(new JsonObject { ["role"] = 5, ["parts"] = "x" }, "y") };
         host.Parse(doc.ToJsonString()).GetProperty("error").GetProperty("problem").GetString()
             .ShouldBe("types[0].states[1].moves[0].claim.reads[0].role: expected a non-empty string. (2 more problems)");
+    }
+
+    // MD-1
+    [Fact]
+    public void Model_normalizes_display()
+    {
+        var doc = Node("minimal.json");
+        Loaded(doc.ToJsonString()).Eval("w.types[0].display").GetString().ShouldBe("card");
+
+        doc["types"]![0]!["display"] = "Research (spike)";
+        Loaded(doc.ToJsonString()).Eval("w.types[0].display").GetString().ShouldBe("Research (spike)");
+
+        doc["types"]![0]!["display"] = 3;
+        ValidateProblems(doc).ShouldBe(["types[0].display: expected non-blank text."]);
+    }
+
+    // MD-2
+    [Fact]
+    public void Model_normalizes_derived_and_steps()
+    {
+        var host = Loaded(Fixture("model-facts.json"));
+
+        Same(host.Eval("w.types[0].derived"), Node("model-facts.json")["types"]![0]!["derived"]!).ShouldBeTrue();
+        host.Eval("w.steps['open-worktree']").GetString().ShouldBe("Creates the task's work copy on a new branch from main.");
+        host.Eval("Object.keys(w.steps).join()").GetString().ShouldBe("open-worktree,lint");
+
+        var bare = Loaded(Fixture("minimal.json"));
+        bare.Eval("w.types[0].derived").GetRawText().ShouldBe("[]");
+        bare.Eval("w.steps").GetRawText().ShouldBe("{}");
+        bare.Eval("w.steps.constructor === undefined").GetBoolean().ShouldBeTrue();
+    }
+
+    // extra: every bad shape of the two new keys names its path, as MD-2 asks for the three it lists
+    [Theory]
+    [InlineData("types/0", "derived", "{}", "types[0].derived: expected a list.")]
+    [InlineData("types/0/derived", "0", "5", "types[0].derived[0]: expected an object.")]
+    [InlineData("types/0/derived/0", "name", "5", "types[0].derived[0].name: expected a non-empty string.")]
+    [InlineData("types/0/derived/1", "state", "5", "types[0].derived[1].state: expected a non-empty string.")]
+    [InlineData("types/0/derived/0", "when", "{}", "types[0].derived[0].when: expected a list.")]
+    [InlineData("types/0/derived/0/when", "0", "5", "types[0].derived[0].when[0]: expected an object.")]
+    [InlineData("types/0/derived/0/when/0", "children", "\"flag\"", "types[0].derived[0].when[0].children: expected a list of names.")]
+    [InlineData("types/0/derived/0/when/0", "any-in", "5", "types[0].derived[0].when[0].any-in: expected a list of names.")]
+    [InlineData("types/0/derived/0/when/0", "all-in", "5", "types[0].derived[0].when[0].all-in: expected a list of names.")]
+    [InlineData("types/0/derived/0/when/0", "none-in", "5", "types[0].derived[0].when[0].none-in: expected a list of names.")]
+    [InlineData("types/0/derived/0/when/0", "min", "\"1\"", "types[0].derived[0].when[0].min: expected a whole number.")]
+    [InlineData("types/0/derived/1/when/0", "lease", "true", "types[0].derived[1].when[0].lease: expected a non-empty string.")]
+    [InlineData("types/0/derived/2/when/0", "activity", "5", "types[0].derived[2].when[0].activity: expected a non-empty string.")]
+    [InlineData("types/0/derived/2/when/0", "outcome", "5", "types[0].derived[2].when[0].outcome: expected a non-empty string.")]
+    [InlineData("types/0/derived/2/when/0", "unresolved", "5", "types[0].derived[2].when[0].unresolved: expected true or false.")]
+    [InlineData("", "steps", "{}", "steps: expected a list.")]
+    [InlineData("steps", "0", "5", "steps[0]: expected an object.")]
+    [InlineData("steps/0", "name", null, "steps[0].name: is required.")]
+    [InlineData("steps/0", "description", "5", "steps[0].description: expected non-blank text.")]
+    public void A_bad_derived_or_steps_shape_gives_one_problem_at_the_key(string path, string key, string? wrong, string expected)
+    {
+        var doc = Node("model-facts.json");
+        var parent = Walk(doc, path);
+        if (parent is JsonArray array) array[int.Parse(key)] = JsonNode.Parse(wrong!);
+        else if (wrong is null) parent.AsObject().Remove(key);
+        else parent[key] = JsonNode.Parse(wrong);
+
+        ValidateProblems(doc).ShouldBe([expected]);
     }
 }

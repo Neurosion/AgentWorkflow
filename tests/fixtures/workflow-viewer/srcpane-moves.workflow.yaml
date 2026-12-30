@@ -1,0 +1,54 @@
+# Source pane fixture: every kind of move the pane links to its lines.
+id: SrcPane
+roles: [dev, human]
+
+actions:
+  leave:
+    if: {lease-claimed-by: true}
+    do: [lease-release]
+
+types:
+  story:
+    initial: backlog
+    shared:
+      - {for: leaving, in: non-terminal, roles: [dev], do: [unassign]}
+    states:
+      backlog:
+        actions:
+          claim: {roles: dev, to: building, lease: PT1H}
+      building:
+        actions:
+          expire:
+            roles: system
+            on: lease-expired
+            to: backlog
+            do: [lease-release]
+          settle:
+            roles: system
+            on: child-settled
+            to: done
+            if: {children: {type: task, all-in: obsolete, min: 1}}
+          drop:
+            roles: human
+            to: done
+            effects: [{target: children, types: [task], states: {class: non-terminal}, fire: obsoleted}]
+          finish:
+            uses: leave
+            roles: dev
+            to: done   # hands the story over
+            description: "Hands the story over."
+      done: {satisfies-dependencies: true}
+  task:
+    initial: backlog
+    shared:
+      - in: non-terminal
+        actions:
+          annotate: {roles: dev}
+      - {in: non-terminal, actions: {tagged: {roles: dev}}}
+    states:
+      backlog:
+        actions:
+          obsoleted:
+            roles: system
+            to: obsolete
+      obsolete: {}

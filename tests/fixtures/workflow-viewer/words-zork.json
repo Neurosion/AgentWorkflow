@@ -1,0 +1,528 @@
+{
+ "id": "zorkflow",
+ "roles": [
+  "gnome",
+  "troll"
+ ],
+ "source": "# A made-up flow for the words tests.\n",
+ "parts": [
+  {
+   "name": "zorkpart",
+   "title": "Zork part"
+  }
+ ],
+ "steps": {
+  "zorkstep": "Stamps the Zork ledger."
+ },
+ "types": [
+  {
+   "name": "zork",
+   "display": "Zork job",
+   "initial": "alpha",
+   "derived": [
+    {
+     "name": "waiting",
+     "when": [
+      {
+       "children": [
+        "blip"
+       ],
+       "any-in": [
+        "beta"
+       ],
+       "min": 1
+      }
+     ]
+    },
+    {
+     "name": "held",
+     "state": "alpha",
+     "when": [
+      {
+       "lease": "held"
+      }
+     ]
+    },
+    {
+     "name": "seen",
+     "when": [
+      {
+       "activity": "remark",
+       "outcome": "seen"
+      },
+      {
+       "activity": "remark",
+       "unresolved": true
+      }
+     ]
+    }
+   ],
+   "states": [
+    {
+     "name": "alpha",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zap",
+       "to": "beta",
+       "returns": false,
+       "roles": [
+        "gnome"
+       ],
+       "binds": [],
+       "files": [
+        "zork"
+       ],
+       "reads": [],
+       "calls": {
+        "guards": [
+         {
+          "name": "lease-free",
+          "inputs": {
+           "actor": "$actor"
+          }
+         },
+         {
+          "name": "lease-claimed-by",
+          "inputs": {
+           "actor": "$actor"
+          }
+         },
+         {
+          "name": "lease-expired"
+         },
+         {
+          "name": "children-all-in",
+          "inputs": {
+           "types": [
+            "blip"
+           ],
+           "states": [
+            "beta"
+           ],
+           "min": 1
+          }
+         },
+         {
+          "name": "children-any-in",
+          "inputs": {
+           "types": [
+            "blip"
+           ],
+           "states": [
+            "beta"
+           ],
+           "min": 1
+          }
+         },
+         {
+          "name": "children-none-in",
+          "inputs": {
+           "types": [
+            "blip"
+           ],
+           "states": [
+            "beta"
+           ],
+           "min": 1
+          }
+         },
+         {
+          "name": "parent-in",
+          "inputs": {
+           "states": [
+            "alpha",
+            "beta"
+           ]
+          }
+         },
+         {
+          "name": "deps-satisfied",
+          "inputs": {
+           "link": "depends-on",
+           "ancestors": true,
+           "satisfying": {
+            "zork": [
+             "omega"
+            ],
+            "blip": [
+             "beta"
+            ]
+           }
+          }
+         },
+         {
+          "name": "compare",
+          "inputs": {
+           "left": "$output.outcome",
+           "op": "==",
+           "right": "clean"
+          }
+         },
+         {
+          "name": "output-requires",
+          "inputs": {
+           "keys": [
+            "activities"
+           ],
+           "output": "$output"
+          }
+         },
+         {
+          "name": "output-valid",
+          "inputs": {
+           "output": "$output",
+           "schema": {
+            "type": "object"
+           }
+          }
+         },
+         {
+          "name": "part-has",
+          "inputs": {
+           "part": "zorkpart"
+          }
+         },
+         {
+          "name": "part-holds",
+          "inputs": {
+           "constraints": [
+            {
+             "facet": "zorkpart",
+             "predicate": "holds",
+             "arg": {
+              "schema": {
+               "required": [
+                "zorkpart"
+               ],
+               "properties": {
+                "zorkpart": {
+                 "type": "array",
+                 "minItems": 2
+                }
+               }
+              },
+              "parts": {
+               "zorkpart": {
+                "title": "Zork part"
+               }
+              }
+             }
+            }
+           ]
+          }
+         },
+         {
+          "name": "no-unresolved",
+          "inputs": {
+           "kind": "remark"
+          }
+         },
+         {
+          "name": "ids-are-children",
+          "inputs": {
+           "output": "$output",
+           "name": "stale"
+          }
+         },
+         {
+          "name": "link-targets-valid",
+          "inputs": {
+           "property": "items",
+           "links": [
+            "depends-on"
+           ],
+           "same-parent": true,
+           "satisfiable": true,
+           "blocked": {
+            "blip": [
+             "omega"
+            ]
+           }
+          }
+         },
+         {
+          "name": "log-entered",
+          "inputs": {
+           "state": "beta",
+           "max": 3,
+           "reset-on": [
+            "alpha"
+           ]
+          }
+         },
+         {
+          "name": "log-reached",
+          "inputs": {
+           "state": "beta",
+           "min": 3,
+           "reset-on": [
+            "alpha"
+           ]
+          }
+         },
+         {
+          "name": "review-valid",
+          "inputs": {
+           "output": "$output",
+           "mode": "activity-records",
+           "covers": "zorkpart",
+           "key": "id",
+           "of": "item"
+          }
+         },
+         {
+          "name": "scope-within",
+          "inputs": {
+           "set": "manuals",
+           "patterns": [
+            "docs/*.md"
+           ],
+           "part": "zorkpart"
+          }
+         },
+         {
+          "name": "scope-outside",
+          "inputs": {
+           "set": "manuals",
+           "patterns": [
+            "docs/*.md"
+           ],
+           "part": "zorkpart"
+          }
+         },
+         {
+          "name": "scope-allows",
+          "inputs": {
+           "path": "src/a.cs",
+           "part": "zorkpart"
+          }
+         }
+        ],
+        "do": [
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "children",
+           "types": [
+            "blip"
+           ],
+           "states": [
+            "beta"
+           ],
+           "fire": "zap"
+          }
+         },
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "siblings",
+           "types": [
+            "zork"
+           ],
+           "states": [
+            "alpha"
+           ],
+           "set": {
+            "priority": 1
+           }
+          }
+         },
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "related",
+           "relation": "required-by",
+           "record": {
+            "kind": "remark",
+            "outcome": "seen"
+           }
+          }
+         },
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "self",
+           "set": {
+            "urgent": false
+           }
+          }
+         },
+         {
+          "name": "emit-effect",
+          "inputs": {
+           "target": "parent",
+           "types": [
+            "zork"
+           ],
+           "fire": "zip"
+          }
+         },
+         {
+          "name": "lease-release"
+         },
+         {
+          "name": "zorkstep"
+         },
+         {
+          "name": "zorkbare"
+         },
+         {
+          "name": "resolve-activities",
+          "inputs": {
+           "kind": "remark"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "zip",
+       "to": "omega",
+       "returns": false,
+       "roles": [
+        "troll"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "beta",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zip",
+       "to": "omega",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      },
+      {
+       "trigger": "effect-fire",
+       "to": "omega",
+       "on": "effect-fire",
+       "fires": "zip",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": [
+         {
+          "name": "apply-effect"
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "effect",
+       "on": "effect",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": [
+         {
+          "name": "apply-effect"
+         }
+        ]
+       }
+      },
+      {
+       "trigger": "expire",
+       "on": "lease-expired",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      },
+      {
+       "trigger": "settle",
+       "on": "child-settled",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "omega",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "blip",
+   "initial": "beta",
+   "derived": [],
+   "states": [
+    {
+     "name": "beta",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zap",
+       "to": "omega",
+       "returns": false,
+       "roles": [
+        "system"
+       ],
+       "binds": [],
+       "files": [],
+       "reads": [],
+       "calls": {
+        "guards": [],
+        "do": []
+       }
+      }
+     ]
+    },
+    {
+     "name": "omega",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ]
+}

@@ -58,6 +58,7 @@ types:
           resume:
       done: {satisfies-dependencies: true, description: "The story is finished."}
   decision:
+    display: Question
     initial: open
     description: "A question for a human."
     states:
@@ -68,6 +69,7 @@ types:
           answer: {roles: human, to: answered, output: {schema: schemas/answer.json}, description: "A human answers the question."}
       answered: {satisfies-dependencies: true, description: "The question has an answer."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

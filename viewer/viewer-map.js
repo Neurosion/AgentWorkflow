@@ -69,6 +69,12 @@
     return workflow.roles.filter((role) => found.has(role));
   }
 
+  // What each state box says it creates, runs and checks, as plain text; a line kind turned off takes its words with it.
+  function linkWords(workflow, hidden) {
+    const word = (piece) => (piece.type === undefined ? piece.text : globalThis.AwDetail.typeText(workflow, piece.type));
+    return (typeName, stateName) => globalThis.AwGuide.stateLinks(workflow, typeName, stateName, hidden).map((link) => link.pieces.map(word).join(''));
+  }
+
   // ---- lit state
 
   // The selection the map dims around, or null when nothing is dimmed.
@@ -121,9 +127,9 @@
     const classes = 'region ' + (region.open ? 'open' : 'closed') + (nav.type === region.type ? ' selected' : '');
     const group = make('g', { class: classes, 'data-type': region.type });
     group.append(make('rect', { class: 'frame', x: region.x, y: region.y, width: region.width, height: region.height }));
-    const head = make('g', { class: 'head', tabindex: 0, role: 'button', 'aria-expanded': region.open ? 'true' : 'false', 'aria-label': 'Type ' + region.type });
+    const head = make('g', { class: 'head', tabindex: 0, role: 'button', 'aria-expanded': region.open ? 'true' : 'false', 'aria-label': 'Type ' + globalThis.AwDetail.typeText(view.workflow, region.type) });
     head.append(make('rect', { class: 'bar', x: region.x, y: region.y, width: region.width, height: REGION_BAR }));
-    head.append(make('text', { class: 'name', x: region.x + 8, y: region.y + 18 }, (region.open ? '\u25BE ' : '\u25B8 ') + region.type));
+    head.append(make('text', { class: 'name', x: region.x + 8, y: region.y + 18 }, (region.open ? '\u25BE ' : '\u25B8 ') + globalThis.AwDetail.typeText(view.workflow, region.type)));
     const toggle = () => view.handlers.region && view.handlers.region(region.type);
     head.addEventListener('click', toggle);
     head.addEventListener('keydown', (event) => {
@@ -161,11 +167,13 @@
     const classes = 'node' + (state.terminal ? ' end' : '') + (type.initial === state.name ? ' start' : '') + (selected ? ' selected' : '');
     const group = make('g', { class: classes, 'data-key': key, tabindex: 0, role: 'button', 'aria-label': 'State ' + node.state });
     group.append(make('rect', { class: 'box', x: node.x, y: node.y, width: node.width, height: node.height, rx: 3 }));
-    group.append(make('text', { class: 'label', x: node.x + node.width / 2, y: node.y + node.height - 12 }, node.state));
+    group.append(make('text', { class: 'label', x: node.x + node.width / 2, y: node.y + node.nameDy }, node.state));
+    for (const row of node.rows) group.append(make('text', { class: 'does', x: node.x + node.width / 2, y: node.y + row.dy }, row.text));
     if (state.terminal || type.initial === state.name) {
       group.append(make('text', { class: 'tag', x: node.x + node.width - 6, y: node.y + 13 }, state.terminal ? 'end' : 'start'));
     }
-    actorsOf(view.workflow, analyses.get(type.name), state).forEach((role, i) => {
+    const acting = actorsOf(view.workflow, analyses.get(type.name), state);
+    globalThis.AwDetail.roleWords(view.workflow, type.name, { roles: acting }).roles.forEach((role, i) => {
       const look = globalThis.AwGraph.roleStyle(view.workflow, role);
       const glyph = make('text', { class: 'glyph role-c' + look.index, x: node.x + 7 + i * 13, y: node.y + 14 }, look.shape);
       glyph.append(make('title', {}, role));
@@ -207,7 +215,8 @@
       const first = group.members[0];
       const line = group.line;
       const wire = make('g', { class: 'wire line-' + group.kind, 'data-lines': group.members.join(','), 'data-kind': group.kind });
-      const tip = line.type + ' \u2192 ' + line.toType + '\n' + KIND_LABEL[group.kind].toLowerCase() + ': ' + group.triggers.join(', ');
+      const typeName = (name) => globalThis.AwDetail.typeText(view.workflow, name);
+      const tip = typeName(line.type) + ' \u2192 ' + typeName(line.toType) + '\n' + KIND_LABEL[group.kind].toLowerCase() + ': ' + group.triggers.join(', ');
       const route = make('path', { class: 'route', d: line.path, 'marker-end': 'url(#mk-' + group.kind + ')' });
       const touch = make('path', { class: 'touch', d: line.path });
       route.append(make('title', {}, tip));
@@ -441,7 +450,7 @@
     }
     const roles = document.createElement('div');
     roles.className = 'rolelist';
-    for (const role of rolesIn(workflow, nav.type)) {
+    for (const role of globalThis.AwDetail.roleWords(workflow, nav.type, { roles: rolesIn(workflow, nav.type) }).roles) {
       const look = globalThis.AwGraph.roleStyle(workflow, role);
       const picked = nav.roles.includes(role);
       const mode = picked ? ' on' : nav.roles.length > 0 ? ' off' : '';
@@ -517,7 +526,7 @@
     }
   }
 
-  function paintDrawing(ctx, drawing, hidden) {
+  function paintDrawing(ctx, drawing, hidden, workflow) {
     for (const region of drawing.regions) {
       ctx.fillStyle = '#fafbfd';
       ctx.fillRect(region.x, region.y, region.width, region.height);
@@ -526,7 +535,7 @@
       ctx.strokeRect(region.x, region.y, region.width, region.height);
       ctx.fillStyle = '#e4e8f2';
       ctx.fillRect(region.x, region.y, region.width, REGION_BAR);
-      text(ctx, (region.open ? '\u25BE ' : '\u25B8 ') + region.type, region.x + 8, region.y + 18, 'bold 13px "Segoe UI", system-ui, sans-serif', '#111827');
+      text(ctx, (region.open ? '\u25BE ' : '\u25B8 ') + globalThis.AwDetail.typeText(workflow, region.type), region.x + 8, region.y + 18, 'bold 13px "Segoe UI", system-ui, sans-serif', '#111827');
     }
     for (const edge of drawing.edges) {
       stroke(ctx, edge.path, '#7c879d', 1.2, []);
@@ -542,7 +551,8 @@
       ctx.strokeStyle = '#8892a6';
       ctx.lineWidth = 1.5;
       ctx.strokeRect(node.x, node.y, node.width, node.height);
-      text(ctx, node.state, node.x + node.width / 2, node.y + node.height - 12, 'bold 13px "Segoe UI", system-ui, sans-serif', '#111827', 'center');
+      text(ctx, node.state, node.x + node.width / 2, node.y + node.nameDy, 'bold 13px "Segoe UI", system-ui, sans-serif', '#111827', 'center');
+      for (const row of node.rows) text(ctx, row.text, node.x + node.width / 2, node.y + row.dy, '11px "Segoe UI", system-ui, sans-serif', '#3d4659', 'center');
     }
     const drawn = new Set();
     for (const line of drawing.lines) {
@@ -558,7 +568,7 @@
 
   // The map and the line key, with turned-off line kinds left out of the key and the lines.
   // -> Promise<Blob> (image/png). Nothing goes through an image element, so the page needs no data: or blob: image source.
-  function picture(drawing, hidden, sourceFile) {
+  function picture(drawing, hidden, sourceFile, workflow) {
     const width = Math.max(drawing.width, 520);
     const height = drawing.height + KEY_H;
     const scale = Math.min(IMAGE_SCALE_MAX, IMAGE_SIDE_MAX / width, IMAGE_SIDE_MAX / height, Math.sqrt(IMAGE_PIXELS_MAX / (width * height)));
@@ -571,11 +581,11 @@
     ctx.scale(scale, scale);
     ctx.translate(0, KEY_H);
     paintKey(ctx, width, hidden, sourceFile);
-    paintDrawing(ctx, drawing, hidden);
+    paintDrawing(ctx, drawing, hidden, workflow);
     return new Promise((resolve, reject) => {
       canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('image too large to capture'))), 'image/png');
     });
   }
 
-  globalThis.AwMap = { render, legend, fit, zoomBy, zoomTo, currentView, restoreView, picture, clear, clearLine, actorsOf, KIND_PAINT };
+  globalThis.AwMap = { linkWords, render, legend, fit, zoomBy, zoomTo, currentView, restoreView, picture, clear, clearLine, actorsOf, KIND_PAINT };
 })();

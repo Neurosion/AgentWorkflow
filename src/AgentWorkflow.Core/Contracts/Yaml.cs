@@ -33,6 +33,9 @@ public sealed record LoadedDefinition(
 
     // Text for people from `description:`; the engine never reads it. Keyed by DescriptionKey.
     public IReadOnlyDictionary<DescriptionKey, string> Descriptions { get; init; } = new Dictionary<DescriptionKey, string>();
+
+    // `display:` of the loaded type; null when the author wrote none.
+    public string? TypeDisplayName { get; init; }
 }
 
 // What the read tools need from a document beyond the actions. Stages: type -> state -> its `context:` projection (every state of the
@@ -114,6 +117,9 @@ public sealed record CombinedDefinition(
 
     // Text for people from `description:`; the engine never reads it. Keyed by DescriptionKey.
     public IReadOnlyDictionary<DescriptionKey, string> Descriptions { get; init; } = new Dictionary<DescriptionKey, string>();
+
+    // Name people read for a type, from `display:`; a type without one has no entry. The engine never reads it.
+    public IReadOnlyDictionary<string, string> TypeDisplayNames { get; init; } = new Dictionary<string, string>();
 
     public EngineOptions ToEngineOptions(IClock? logClock = null) => new(MaxSteps: CascadeMaxSteps, LogClock: logClock, Constraints: Constraints, Parts: Parts);
 }

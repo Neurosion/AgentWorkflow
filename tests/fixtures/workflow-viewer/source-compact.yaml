@@ -1,0 +1,39 @@
+# Source fixture: block lists written at their key's own column, and an empty value in a flow mapping.
+version: 1
+roles:
+- dev
+- human
+
+actions:
+  leave:
+    before:
+    - open-worktree
+    do:   # the claim ends here
+    - lease-release
+  obsoleted: {roles: human, to: gone}
+
+types:
+  ticket:
+    initial: open
+    shared:
+    - for: leaving
+      except:
+      - go
+      do:
+      - unassign
+    - {actions: {obsoleted: }, in: non-terminal}
+    - in: [open]
+      actions:
+        note: {roles: dev}
+    states:
+      open:
+        actions:
+          go: {roles: dev, to: done}
+          submit:
+            uses: leave
+            roles: dev
+            to: done
+      done:
+        description: "Finished."
+      gone:
+        description: "Dropped."

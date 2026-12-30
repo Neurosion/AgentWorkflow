@@ -185,6 +185,7 @@ types:
       cancelled: {description: "A human stopped the story."}
 
   slice-low:
+    display: Low-tier slice
     description: "A small mechanical slice of a story, built by a mechanical agent."
     id-format: "{parent}-T{n}"
     initial: backlog
@@ -210,6 +211,7 @@ types:
       obsolete: {description: "The slice is no longer needed."}
 
   slice-mid:
+    display: Mid-tier slice
     description: "A slice of a story that needs some design, built by a designer agent."
     id-format: "{parent}-T{n}"
     initial: backlog
@@ -235,6 +237,7 @@ types:
       obsolete: {description: "The slice is no longer needed."}
 
   slice-high:
+    display: High-tier slice
     description: "A hard slice of a story, built by an architect agent."
     id-format: "{parent}-T{n}"
     initial: backlog
@@ -260,6 +263,7 @@ types:
       obsolete: {description: "The slice is no longer needed."}
 
   decision:
+    display: Question
     description: "A question for a human that parks the item that asked it."
     initial: open
     states:

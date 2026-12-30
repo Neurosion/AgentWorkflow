@@ -29,6 +29,7 @@
     file: [isFileName, 'expected a file name without a path.'],
     string: [(v) => typeof v === 'string', 'expected text.'],
     object: [isObject, 'expected an object.'],
+    count: [(v) => Number.isInteger(v) && v >= 0, 'expected a whole number.'],
   };
 
   // Checks obj[key] against a kind; pushes one problem when it is missing (if required) or the wrong kind. Returns the value when it fits.
@@ -46,6 +47,37 @@
     return value;
   }
 
+  // Every entry of the list obj[key] must be an object; each one that is goes to checkEntry with its path.
+  function checkEntries(out, obj, key, base, required, checkEntry) {
+    const list = check(out, obj, key, base, 'list', required);
+    if (!list) return;
+    list.forEach((entry, i) => {
+      const path = at(field(base, key), i);
+      if (!isObject(entry)) out.push(path + ': expected an object.');
+      else checkEntry(entry, path);
+    });
+  }
+
+  // The keys a derived-state condition may hold, with the kind of each.
+  const CONDITION = { children: 'names', 'any-in': 'names', 'all-in': 'names', 'none-in': 'names', min: 'count', lease: 'name', activity: 'name', outcome: 'name', unresolved: 'flag' };
+
+  function checkDerived(out, type, base) {
+    checkEntries(out, type, 'derived', base, false, (rule, path) => {
+      check(out, rule, 'name', path, 'name', true);
+      check(out, rule, 'state', path, 'name', false);
+      checkEntries(out, rule, 'when', path, true, (condition, conditionPath) => {
+        for (const [key, kind] of Object.entries(CONDITION)) check(out, condition, key, conditionPath, kind, false);
+      });
+    });
+  }
+
+  function checkSteps(out, doc) {
+    checkEntries(out, doc, 'steps', '', false, (step, path) => {
+      check(out, step, 'name', path, 'name', true);
+      check(out, step, 'description', path, 'text', true);
+    });
+  }
+
   function checkCalls(out, obj, key, base) {
     const calls = check(out, obj, key, base, 'list', false);
     if (!calls) return;
@@ -55,6 +87,7 @@
       else {
         check(out, call, 'name', path, 'name', true);
         check(out, call, 'inputs', path, 'object', false);
+        check(out, call, 'fire', path, 'name', false);
       }
     });
   }
@@ -144,6 +177,8 @@
       });
     }
     check(out, type, 'description', base, 'text', false);
+    check(out, type, 'display', base, 'text', false);
+    checkDerived(out, type, base);
   }
 
   function checkPart(out, part, base) {
@@ -225,6 +260,7 @@
     checkGlossary(out, doc);
     checkTopTypes(out, doc, typeNames);
     checkCreators(out, doc, typeNames);
+    checkSteps(out, doc);
     return out;
   }
 
@@ -266,6 +302,8 @@
     optional(move, raw, 'to');
     move.returns = raw.returns === true;
     optional(move, raw, 'on');
+    optional(move, raw, 'fires');
+    optional(move, raw, 'key');
     move.roles = raw.roles.slice();
     optional(move, raw, 'description');
     if (raw.claim && has(raw.claim, 'lease')) move.lease = raw.claim.lease;
@@ -274,9 +312,32 @@
     move.binds = raw.output && raw.output.binds ? raw.output.binds.map((b) => b.part) : [];
     move.bindings = raw.output && raw.output.binds ? raw.output.binds.map((b) => ({ property: b.property, part: b.part })) : [];
     move.calls = { guards: calls(raw.guards), do: calls(raw.do) };
+    move.afterFires = (raw.after || []).filter((call) => has(call, 'fire')).map((call) => call.fire);
     move.reads = ((raw.claim && raw.claim.reads) || []).map((r) => ({ role: r.role, parts: (r.parts || []).slice(), parentParts: (r.parentParts || []).slice() }));
     move.files = raw.output && raw.output.files ? raw.output.files.slice() : [];
     return move;
+  }
+
+  function normalizeCondition(raw) {
+    const condition = {};
+    for (const key of Object.keys(CONDITION)) {
+      if (has(raw, key)) condition[key] = Array.isArray(raw[key]) ? raw[key].slice() : raw[key];
+    }
+    return condition;
+  }
+
+  function normalizeRule(raw) {
+    const rule = { name: raw.name };
+    optional(rule, raw, 'state');
+    rule.when = raw.when.map(normalizeCondition);
+    return rule;
+  }
+
+  // Step name -> description. No prototype: a step may be named like an Object member.
+  function stepDescriptions(steps) {
+    const out = Object.create(null);
+    for (const step of steps || []) out[step.name] = step.description;
+    return out;
   }
 
   function normalize(doc) {
@@ -294,9 +355,11 @@
         optional(part, p, 'description');
         return part;
       }),
+      steps: stepDescriptions(doc.steps),
       types: doc.types.map((t) => {
-        const type = { name: t.name, initial: t.initial };
+        const type = { name: t.name, display: has(t, 'display') ? t.display : t.name, initial: t.initial };
         optional(type, t, 'description');
+        type.derived = (t.derived || []).map(normalizeRule);
         type.states = t.states.map((s) => {
           const state = { name: s.name, terminal: s.terminal };
           optional(state, s, 'description');

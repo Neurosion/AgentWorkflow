@@ -67,6 +67,18 @@
                 }
             },
             "description": "For each type in `topTypes`, the roles that may file it."
+        },
+        "steps": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "required": ["name", "description"],
+                "properties": {
+                    "name": { "type": "string", "minLength": 1 },
+                    "description": { "type": "string", "pattern": "\\S" }
+                }
+            },
+            "description": "The command catalog's text for the commands the moves run; absent when none has text."
         }
     },
     "$defs": {
@@ -87,6 +99,7 @@
             "required": ["name", "initial", "fileScope", "states"],
             "properties": {
                 "name": { "type": "string", "minLength": 1 },
+                "display": { "type": "string", "pattern": "\\S", "description": "Name people read for the type: the author's `display:`, else `name`." },
                 "idPrefix": { "type": "string", "minLength": 1 },
                 "initial": { "type": "string", "minLength": 1 },
                 "fileScope": { "type": "boolean" },
@@ -110,6 +123,35 @@
                     }
                 },
                 "states": { "type": "array", "items": { "$ref": "#/$defs/state" } },
+                "derived": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["name", "when"],
+                        "properties": {
+                            "name": { "type": "string", "minLength": 1 },
+                            "state": { "type": "string", "minLength": 1 },
+                            "when": {
+                                "type": "array",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "children": { "$ref": "#/$defs/names" },
+                                        "any-in": { "$ref": "#/$defs/names" },
+                                        "all-in": { "$ref": "#/$defs/names" },
+                                        "none-in": { "$ref": "#/$defs/names" },
+                                        "min": { "type": "integer", "minimum": 0 },
+                                        "lease": { "enum": ["held", "free"] },
+                                        "activity": { "type": "string", "minLength": 1 },
+                                        "outcome": { "type": "string", "minLength": 1 },
+                                        "unresolved": { "const": true }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    "description": "The type's `derived:` rules in declared order; absent when it has none."
+                },
                 "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none." }
             }
         },
@@ -129,6 +171,8 @@
             "properties": {
                 "trigger": { "type": "string", "minLength": 1 },
                 "on": { "type": "string", "minLength": 1, "description": "Present only when the move answers an event other than a trigger call." },
+                "fires": { "type": "string", "minLength": 1, "description": "Only on an `effect-fire` move: the trigger an effect's `fire` runs here." },
+                "key": { "type": "string", "minLength": 1, "description": "Only on a move entered by an `on:` event: the action key it is written under in the definition." },
                 "to": { "type": "string", "minLength": 1, "description": "The state the first transition step moves to; absent when the move stays in its state." },
                 "returns": { "const": true, "description": "A return-to move." },
                 "roles": { "$ref": "#/$defs/names" },
@@ -155,7 +199,7 @@
                 "do": { "$ref": "#/$defs/calls" },
                 "after": { "$ref": "#/$defs/calls" },
                 "output": { "$ref": "#/$defs/output" },
-                "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none. Never on the engine-made `effect` handler move." }
+                "description": { "type": "string", "pattern": "\\S", "description": "Text for people from the definition; absent when the author wrote none. On the engine-made `effect` handler move it is a fixed engine sentence." }
             }
         },
         "calls": {
@@ -165,7 +209,8 @@
                 "required": ["name"],
                 "properties": {
                     "name": { "type": "string", "minLength": 1 },
-                    "inputs": { "type": "object" }
+                    "inputs": { "type": "object" },
+                    "fire": { "type": "string", "minLength": 1 }
                 }
             }
         },

@@ -320,7 +320,7 @@ public sealed class ViewerLabelTests
           AwMap.render(svg, wf, nav, drawing, {});
           const screen = walk(svg, []).filter((n) => n.tag === 'text' && (n.attrs['class'] === 'trigger' || n.attrs['class'] === 'act'))
             .map((n) => ({ text: n.textContent, x: Number(n.attrs.x), y: Number(n.attrs.y), cls: n.attrs['class'], title: n.kids.filter((k) => k.tag === 'title').map((k) => k.textContent) }));
-          return AwMap.picture(drawing, [], 'x.json').then(() => ({
+          return AwMap.picture(drawing, [], 'x.json', wf).then(() => ({
             screen: screen,
             image: rec.fills.filter((f) => f.font.indexOf('Consolas') >= 0),
           }));
@@ -344,7 +344,7 @@ public sealed class ViewerLabelTests
 
     private static JsHost MapHost(string exportJson)
     {
-        var host = new JsHost("vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-motion.js", "viewer-map.js");
+        var host = new JsHost("vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-detail.js", "viewer-motion.js", "viewer-map.js");
         host.Run(DumpScript);
         host.Run($"globalThis.wf = AwExport.parse({JsHost.Literal(exportJson)}, 'x.json').workflow;");
         host.Run(StubScript);

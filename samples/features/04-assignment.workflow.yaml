@@ -33,6 +33,7 @@ types:
           approved: {uses: leave, roles: reviewer, to: done, description: "The reviewer accepts the story and it is done."}
       done: {satisfies-dependencies: true, description: "The reviewer accepted the story."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

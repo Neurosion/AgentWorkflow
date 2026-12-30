@@ -40,7 +40,7 @@ internal static class YamlReads
         var at = Join(path, key);
         if (node is not YScalar s) throw YamlLoadException.At("invalid-value", at, "expected text");
         if (string.IsNullOrWhiteSpace(s.Text) || (s.Plain && s.Text is "~" or "null" or "Null" or "NULL"))
-            throw YamlLoadException.At("invalid-value", at, "description is blank");
+            throw YamlLoadException.At("invalid-value", at, $"{key} is blank");
         if (s.Plain && IsNumberOrBool(s.Text))
             throw YamlLoadException.At("invalid-value", at, "expected text; quote it to keep it as text");
         return s.Text;

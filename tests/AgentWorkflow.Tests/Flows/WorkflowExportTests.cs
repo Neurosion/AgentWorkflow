@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Json.Schema;
 using AgentWorkflow.Application.Flows;
 using AgentWorkflow.Core.Contracts;
+using AgentWorkflow.Core.Definitions;
 using AgentWorkflow.Tests.Architecture;
 using NSubstitute;
 using Shouldly;
@@ -151,6 +152,25 @@ public sealed class WorkflowExportTests
         move.GetProperty("do").EnumerateArray().Select(c => c.GetProperty("inputs").GetProperty("to").GetString()).ShouldBe(["x", "y"]);
     }
 
+    [Fact]
+    public void An_after_step_exports_the_trigger_it_fires()
+    {
+        var after = new CommandCall[] { new("merge", Fire: "merged"), new("prune") };
+        var action = new ActionDefinition("go", "a", new EventMatch("submit", new Dictionary<string, object?> { ["trigger"] = "go" }), ["dev"], After: after, Type: "t");
+        var stages = new Dictionary<string, IReadOnlyDictionary<string, StageContext>>
+        {
+            ["t"] = new Dictionary<string, StageContext> { ["a"] = new([], []) },
+        };
+        var def = new CombinedDefinition([action], new Dictionary<string, string> { ["t"] = "a" }, Substitute.For<ICommandRegistry>(), Reads: new DefinitionReads(stages, [], []));
+
+        var text = WorkflowExportJson.Serialize(WorkflowExport.Of(def, "hand", new ExportSource("hand.yaml", "")));
+
+        var json = JsonDocument.Parse(text).RootElement;
+        Move(json, "t", "a", "go").GetProperty("after").GetRawText().ReplaceLineEndings("").Replace(" ", "")
+            .ShouldBe("""[{"name":"merge","fire":"merged"},{"name":"prune"}]""");
+        Valid(text).ShouldBeTrue();
+    }
+
     // TC-C8
     [Fact]
     public void Empty_values_are_omitted_and_states_and_moves_arrays_stay()
@@ -233,6 +253,8 @@ public sealed class WorkflowExportTests
 
     private static bool Has(JsonElement element) => element.TryGetProperty("description", out _);
 
+    private static bool IsEffectMove(JsonElement element) => element.TryGetProperty("on", out var on) && on.GetString() == "effect";
+
     private static string? Text(JsonElement element) => element.TryGetProperty("description", out var text) ? text.GetString() : null;
 
     private static IEnumerable<JsonElement> Moves(JsonElement doc, string type) =>
@@ -313,7 +335,8 @@ public sealed class WorkflowExportTests
         Export(path).ShouldBe(File.ReadAllText(Path.Combine(Fixtures, golden)).ReplaceLineEndings("\n"));
         Export(path).ShouldBe(Export(path));
         Export(path).ShouldNotContain("\"description\": \"The");
-        Described(JsonDocument.Parse(Export(path)).RootElement).Any(Has).ShouldBeFalse();
+        // The engine's own sentence on its effect move is the one text a workflow without any carries.
+        Described(JsonDocument.Parse(Export(path)).RootElement).Where(e => Has(e) && !IsEffectMove(e)).ShouldBeEmpty();
     }
 
     // TC8
@@ -324,7 +347,7 @@ public sealed class WorkflowExportTests
 
         Moves(doc).Count(m => m.GetProperty("trigger").GetString() == "effect").ShouldBeGreaterThan(0);
         Moves(doc).Count(m => m.GetProperty("trigger").GetString() == "effect-fire").ShouldBeGreaterThan(0);
-        Described(doc).Any(Has).ShouldBeFalse();
+        Moves(doc).Where(Has).Select(m => m.GetProperty("trigger").GetString()).Distinct().ShouldBe(["effect"]);
     }
 
     // TC9
@@ -386,15 +409,15 @@ public sealed class WorkflowExportTests
             .Where(m => m.GetProperty("trigger").GetString() == "effect-fire").All(m => !Has(m)).ShouldBeTrue();
     }
 
-    // TC22
+    // TC22, FX-4
     [Fact]
-    public void An_effect_handler_never_carries_text()
+    public void An_effect_handler_carries_the_engine_sentence()
     {
         var doc = Described();
         var handlers = Moves(doc).Where(m => m.TryGetProperty("on", out var on) && on.GetString() == "effect").ToList();
 
         handlers.Count.ShouldBe(doc.GetProperty("types").EnumerateArray().Sum(t => t.GetProperty("states").GetArrayLength()));
-        handlers.Any(Has).ShouldBeFalse();
+        handlers.Select(Text).Distinct().ShouldBe(["Applies the changes that another move's effect makes to this item."]);
     }
 
     // TC23
@@ -471,6 +494,120 @@ public sealed class WorkflowExportTests
         doc.Creators.ShouldBeEmpty();
     }
 
+    private static JsonElement Exported(string yaml)
+    {
+        var dir = Directory.CreateTempSubdirectory("aw-export-facts").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "facts.workflow.yaml");
+            File.WriteAllText(path, yaml);
+            var text = Export(path);
+            Valid(text).ShouldBeTrue();
+            return JsonDocument.Parse(text).RootElement.Clone();
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    // FX-1
+    [Fact]
+    public void Derived_rules_are_exported_in_order_with_expanded_states()
+    {
+        var doc = Exported("""
+            roles: [dev]
+            types:
+              flag:
+                initial: open
+                states:
+                  open: {actions: {close: {roles: dev, to: closed}}}
+                  closed: {}
+              story:
+                initial: merging
+                derived:
+                  - {name: blocked, when: [{children: flag, any-in: open, min: 1}]}
+                  - {name: merging, state: merging, when: [{lease: held}]}
+                  - {name: landed, when: [{activity: merge, outcome: clean}]}
+                  - {name: stuck, when: [{activity: merge, unresolved: true}, {children: flag, none-in: {class: terminal}}]}
+                  - {name: parked, state: done}
+                states:
+                  merging: {actions: {finish: {roles: dev, to: done}}}
+                  done: {}
+            """);
+
+        Named(doc.GetProperty("types"), "story").GetProperty("derived").EnumerateArray().Select(r => JsonSerializer.Serialize(r)).ShouldBe(
+        [
+            """{"name":"blocked","when":[{"children":["flag"],"any-in":["open"],"min":1}]}""",
+            """{"name":"merging","state":"merging","when":[{"lease":"held"}]}""",
+            """{"name":"landed","when":[{"activity":"merge","outcome":"clean"}]}""",
+            """{"name":"stuck","when":[{"activity":"merge","unresolved":true},{"children":["flag"],"none-in":["closed"],"min":0}]}""",
+            """{"name":"parked","state":"done","when":[]}""",
+        ]);
+        Named(doc.GetProperty("types"), "flag").TryGetProperty("derived", out _).ShouldBeFalse();
+    }
+
+    private static string? Value(JsonElement move, string key) => move.TryGetProperty(key, out var value) ? value.GetString() : null;
+
+    // AC9: a fired route says which trigger it fires; no other move does.
+    [Fact]
+    public void Only_an_effect_fire_route_names_the_fired_trigger()
+    {
+        var doc = JsonDocument.Parse(Export(Path.Combine(Root, "samples", "features", "15-effects.workflow.yaml"))).RootElement;
+
+        var route = Named(Named(doc.GetProperty("types"), "task").GetProperty("states"), "backlog").GetProperty("moves").EnumerateArray()
+            .Single(m => Value(m, "on") == "effect-fire" && Value(m, "fires") == "obsoleted");
+        route.GetProperty("trigger").GetString().ShouldBe("effect-fire");
+        Moves(doc).Where(m => Value(m, "on") != "effect-fire").Select(m => Value(m, "fires")).Distinct().ShouldBe([null]);
+        Moves(doc).Any(m => Value(m, "on") == "effect").ShouldBeTrue();
+        Moves(doc).Where(m => Value(m, "on") == "effect-fire").Any(m => Value(m, "fires") is null).ShouldBeFalse();
+    }
+
+    // AC23-AC25: a move entered by an event says under which action key it is written.
+    [Fact]
+    public void A_move_entered_by_an_event_names_its_action_key()
+    {
+        var doc = Exported("""
+            roles: [dev]
+            types:
+              task:
+                initial: doing
+                states:
+                  doing:
+                    actions:
+                      expire: {roles: system, on: lease-expired, to: done}
+                      tasks-complete: {roles: system, on: child-settled, to: done}
+                      sweep: {roles: system, on: [child-settled, lease-expired], to: done}
+                      finish: {roles: dev, to: done}
+                  done: {}
+            """);
+
+        Moves(doc).Select(m => (m.GetProperty("trigger").GetString(), Value(m, "key"))).ShouldBe(
+        [
+            ("lease-expired", "expire"), ("child-settled", "tasks-complete"), ("child-settled", "sweep"), ("lease-expired", "sweep"), ("finish", null),
+        ]);
+    }
+
+    // AC23-AC25: fired routes and effect handlers are not entered by a written `on:`.
+    [Fact]
+    public void Effect_moves_name_no_action_key()
+    {
+        var doc = JsonDocument.Parse(Export(Path.Combine(Root, "samples", "features", "15-effects.workflow.yaml"))).RootElement;
+
+        Moves(doc).Where(m => Value(m, "on") is "effect" or "effect-fire").Select(m => Value(m, "key")).Distinct().ShouldBe([null]);
+    }
+
+    // Blank text is reported under the key it was written under. Called directly: `description` and `display` share this reader.
+    [Theory]
+    [InlineData("description")]
+    [InlineData("display")]
+    public void Blank_text_is_reported_with_its_key(string key)
+    {
+        var map = new YMap(new Dictionary<string, YNode> { [key] = new YScalar("  ", Plain: false) });
+
+        Should.Throw<YamlLoadException>(() => YamlReads.OptText(map, key, "types.spike")).Message.ShouldBe($"types.spike.{key}: {key} is blank");
+    }
+
     // TC24
     [Fact]
     public void Text_is_present_exactly_where_it_was_written()
@@ -516,5 +653,64 @@ public sealed class WorkflowExportTests
         Text(task).ShouldBe("One step of a story, with \"quotes\", a back\\slash, </script>, a tab\t, a newline\nand an emoji \U0001F600.");
         text.ShouldNotContain("</script>");
         text.Where(c => char.IsControl(c) && c != '\n').ShouldBeEmpty();
+    }
+
+    private static string Spikes(string taskDisplay) => $$"""
+        roles: [dev]
+        types:
+          spike:
+            display: Research (spike)
+            initial: todo
+            states:
+              todo: {}
+          task:
+            {{taskDisplay}}
+            initial: todo
+            states:
+              todo: {}
+        """;
+
+    private static string ExportOf(string yaml)
+    {
+        var dir = Directory.CreateTempSubdirectory("aw-export-display").FullName;
+        try
+        {
+            var path = Path.Combine(dir, "spikes.workflow.yaml");
+            File.WriteAllText(path, yaml);
+            return WorkflowExportJson.Serialize(WorkflowExport.Of(Load(path), "spikes", new ExportSource("spikes.workflow.yaml", "")));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void Every_type_carries_its_display_name_or_else_its_name()
+    {
+        var text = ExportOf(Spikes(""));
+
+        var doc = JsonDocument.Parse(text).RootElement;
+        doc.GetProperty("formatVersion").GetInt32().ShouldBe(2);
+        doc.GetProperty("types").EnumerateArray().Select(t => (t.GetProperty("name").GetString(), t.GetProperty("display").GetString()))
+            .ShouldBe([("spike", "Research (spike)"), ("task", "task")]);
+        Valid(text).ShouldBeTrue();
+    }
+
+    [Fact]
+    public void A_display_name_equal_to_the_type_name_exports_the_same_document_as_none() =>
+        ExportOf(Spikes("display: task")).ShouldBe(ExportOf(Spikes("")));
+
+    [Theory]
+    [InlineData("\"Research (spike)\"", true)]
+    [InlineData("3", false)]
+    public void The_workflow_schema_accepts_a_text_display_name_only(string display, bool accepted)
+    {
+        var schema = JsonSchema.FromText(
+            File.ReadAllText(Path.Combine(Root, "schemas", "agentworkflow-workflow.schema.json")), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        var workflow = """{"roles": ["dev"], "types": {"spike": {"display": DISPLAY, "initial": "todo", "states": {"todo": {}} } } }"""
+            .Replace("DISPLAY", display);
+
+        schema.Evaluate(JsonDocument.Parse(workflow).RootElement).IsValid.ShouldBe(accepted);
     }
 }

@@ -39,5 +39,12 @@ public static class WorkflowGlossary
         new("Created by", "The roles that may file new items of the type."),
         new("Filed under", "The types whose moves file items of this type."),
         new("Starts in", "The state a new item of the type begins in."),
+        new("Changes", "What a move does to other items."),
+        new("Labels", "Names the engine works out for an item from its own facts and those of related items. They are not states."),
+        new("Worked by", "The roles that can claim an item in this state."),
+        new("Closes", "The kinds of record that a move in this state marks as dealt with."),
+        new("End", "Marks a move that leads to a state an item does not leave."),
+        new("Edits", "The parts that a move stores while the item stays in the same state."),
+        new("Inherited", "Lines of the definition that add to a move from somewhere else in the file."),
     ];
 }

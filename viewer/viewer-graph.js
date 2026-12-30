@@ -26,6 +26,10 @@
   const NODE_MAX_W = 260;
   const NODE_CHAR_W = 8;
   const NODE_PAD_W = 28;
+  // What a box says under its state name: mirrors the `.sheet .node .does` font in viewer.css (11px).
+  const ROW_H = 14;
+  const ROW_PAD_W = 16;
+  const ROW_CHARS = Math.floor((NODE_MAX_W - ROW_PAD_W) / LABEL_CHAR_W);
   const SHUT_W = 230;
   const SHUT_H = 84;
   const REGION_PADDING = '[top=42,left=14,bottom=14,right=14]';
@@ -246,11 +250,12 @@
         const kinds = analysis.kinds.get(state.name);
         state.moves.forEach((move, index) => {
           const universal = kinds[index] === 'universal';
-          const add = (kind, toType, toState) => {
+          const add = (kind, toType, toState, fire) => {
             if (!known.has(toType) || toType === type.name) return;
             const line = { kind, type: type.name, state: universal ? null : state.name, trigger: move.trigger, move: index, toType };
             if (toState !== undefined) line.toState = toState;
-            const id = [kind, line.type, line.state, line.trigger, toType, toState].join('\u0000');
+            if (typeof fire === 'string') line.fire = fire;
+            const id = [kind, line.type, line.state, line.trigger, toType, toState, line.fire].join('\u0000');
             if (seen.has(id)) return;
             seen.add(id);
             result.push(line);
@@ -259,7 +264,7 @@
           for (const call of callsOf(move, 'do')) {
             if (call.name !== 'emit-effect') continue;
             const inputs = inputsOf(call);
-            for (const target of runTargets(inputs, type.name, related)) add('runs', target, leadsTo(workflow, target, inputs.fire));
+            for (const target of runTargets(inputs, type.name, related)) add('runs', target, leadsTo(workflow, target, inputs.fire), inputs.fire);
           }
           for (const call of callsOf(move, 'guards')) {
             if (!CHECK_GUARDS.has(call.name) && call.name !== 'parent-in') continue;
@@ -269,6 +274,35 @@
       }
     }
     return result;
+  }
+
+  // The types an effect of `typeName` reaches, its own type included.
+  function reached(inputs, typeName, related) {
+    if (inputs.target === 'self') return [typeName];
+    const targets = runTargets(inputs, typeName, related) || [];
+    if (targets.length > 0 || inputs.target !== 'related') return targets;
+    return [...related.children.keys()];
+  }
+
+  // The moves whose effects reach an item of `typeName` in `stateName` and satisfy `wanted(inputs)`, and, given `fired`, the moves of
+  // that type with an after-step that fires it once they have left the item there: {type, state, trigger, move}, one per type, state
+  // and trigger; `move` is the index of the first that matches. Unlike `lines`, this keeps effects within one type.
+  function senders(workflow, typeName, stateName, wanted, fired) {
+    const related = family(workflow);
+    const found = new Map();
+    const hits = (inputs, sender) =>
+      wanted(inputs) && (!Array.isArray(inputs.states) || inputs.states.includes(stateName)) && reached(inputs, sender, related).includes(typeName);
+    for (const type of workflow.types) {
+      for (const state of type.states) {
+        state.moves.forEach((move, index) => {
+          const after = type.name === typeName && (move.to || state.name) === stateName && (move.afterFires || []).includes(fired);
+          if (!after && !callsOf(move, 'do').some((call) => call.name === 'emit-effect' && hits(inputsOf(call), type.name))) return;
+          const key = JSON.stringify([type.name, state.name, move.trigger]);
+          if (!found.has(key)) found.set(key, { type: type.name, state: state.name, trigger: move.trigger, move: index });
+        });
+      }
+    }
+    return [...found.values()];
   }
 
   // ---- what is lit
@@ -426,10 +460,29 @@
     return { d, points };
   }
 
+  // Breaks a sentence between words into rows that fit the widest box.
+  function wrap(sentence) {
+    const rows = [];
+    for (const word of sentence.split(' ')) {
+      const joined = rows.length > 0 ? rows[rows.length - 1] + ' ' + word : word;
+      if (rows.length > 0 && joined.length <= ROW_CHARS) rows[rows.length - 1] = joined;
+      else rows.push(shorten(word, ROW_CHARS));
+    }
+    return rows;
+  }
+
+  // The size of a state's box and where its texts sit, measured down from its top.
+  function stateBox(name, sentences) {
+    const rows = sentences.flatMap(wrap).map((text, i) => ({ text, dy: NODE_H + i * ROW_H }));
+    const widest = Math.max(0, ...rows.map((row) => row.text.length * LABEL_CHAR_W + ROW_PAD_W));
+    return { width: Math.min(NODE_MAX_W, Math.max(nodeWidth(name), widest)), height: NODE_H + rows.length * ROW_H, nameDy: NODE_H - 12, rows };
+  }
+
   // One box per type. An open type holds its states, laid out top to bottom; closed types are a fixed box.
-  function typeNode(type, index, opened, analysis) {
+  function typeNode(type, index, opened, analysis, rowsOf) {
     if (!opened.has(type.name)) return { id: 'r' + index, width: SHUT_W, height: SHUT_H };
-    const children = type.states.map((state, i) => ({ id: 'r' + index + 's' + i, width: nodeWidth(state.name), height: NODE_H }));
+    const boxes = type.states.map((state) => stateBox(state.name, rowsOf(type.name, state.name)));
+    const children = boxes.map((box, i) => ({ id: 'r' + index + 's' + i, width: box.width, height: box.height }));
     const at = new Map(type.states.map((state, i) => [state.name, i]));
     const pairs = new Map();
     type.states.forEach((state, i) => {
@@ -454,6 +507,7 @@
       edges,
       layoutOptions: Object.assign({}, LAYOUT_OPTIONS, { 'elk.direction': 'DOWN', 'elk.padding': REGION_PADDING }),
       moves: [...pairs.values()],
+      boxes,
     };
   }
 
@@ -470,13 +524,13 @@
     return [...groups.values()];
   }
 
-  // opened: Set of type names; hidden: Set of line kinds; elk: an ELK instance.
+  // opened: Set of type names; hidden: Set of line kinds; elk: an ELK instance; rowsOf(type, state): sentences the state's box shows.
   // -> Promise<{ width, height, regions, nodes, edges, lines }>; coordinates are all absolute.
-  async function layout(workflow, opened, hidden, elk) {
+  async function layout(workflow, opened, hidden, elk, rowsOf = () => []) {
     const all = lines(workflow);
     const analyses = workflow.types.map((type) => analyze(type));
     const typeIndex = new Map(workflow.types.map((type, i) => [type.name, i]));
-    const boxes = workflow.types.map((type, i) => typeNode(type, i, opened, analyses[i]));
+    const boxes = workflow.types.map((type, i) => typeNode(type, i, opened, analyses[i], rowsOf));
     const groups = lineGroups(all, hidden);
     const root = {
       id: 'root',
@@ -486,7 +540,7 @@
         'elk.padding': '[top=12,left=12,bottom=12,right=12]',
       }),
       children: boxes.map((box) => {
-        const { moves, ...node } = box;
+        const { moves, boxes: states, ...node } = box;
         return node;
       }),
       edges: groups.map((group, g) => ({
@@ -505,7 +559,10 @@
       const open = opened.has(type.name);
       regions.push({ type: type.name, open, x: child.x, y: child.y, width: child.width, height: child.height });
       if (!open) return;
-      (child.children || []).forEach((n, s) => nodes.push({ type: type.name, state: type.states[s].name, x: child.x + n.x, y: child.y + n.y, width: n.width, height: n.height }));
+      (child.children || []).forEach((n, s) => {
+        const { nameDy, rows } = boxes[i].boxes[s];
+        nodes.push({ type: type.name, state: type.states[s].name, x: child.x + n.x, y: child.y + n.y, width: n.width, height: n.height, nameDy, rows });
+      });
       (child.edges || []).forEach((edge, e) => {
         const pair = boxes[i].moves[e];
         const drawn = pathOf(edge, child.x, child.y);
@@ -555,5 +612,5 @@
 
   const zoomStep = (current, direction) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, direction > 0 ? current * ZOOM_FACTOR : current / ZOOM_FACTOR));
 
-  globalThis.AwGraph = { analyze, lines, lit, roleStyle, nextForward, layout, focusBox, zoomStep, actingIn, labelAt, shorten, LABEL_MAX, ZOOM_MIN, ZOOM_MAX };
+  globalThis.AwGraph = { analyze, lines, senders, lit, roleStyle, nextForward, layout, focusBox, zoomStep, actingIn, labelAt, shorten, LABEL_MAX, ZOOM_MIN, ZOOM_MAX };
 })();

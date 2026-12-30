@@ -24,7 +24,7 @@ public static class ValidateHost
     // layout warnings (Store:Kind) join the definition's.
     public static (IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings) Validate(IHost host, string path)
     {
-        var loaded = Read(host, path);
+        var loaded = Read(host, path).Definition;
         if (!loaded.IsOk) return ([Line(loaded.Violation!)], []);
         var layout = StoreModules.LayoutWarnings(host.Services.GetRequiredService<IConfiguration>(), PartLayout.Of(loaded.Value!.Parts ?? PartSet.Empty));
         if (!layout.IsOk) return ([Line(layout.Violation!)], []);
@@ -34,7 +34,7 @@ public static class ValidateHost
     // One Mermaid block per item type (or the one named), from the same load the server does. Errors as in Validate.
     public static (IReadOnlyList<string> Errors, IReadOnlyList<(string Type, string Mermaid)> Diagrams) Diagrams(IHost host, string path, string? type, DiagramDetail detail, bool grouped)
     {
-        var loaded = Read(host, path);
+        var loaded = Read(host, path).Definition;
         if (!loaded.IsOk)
         {
             return ([Line(loaded.Violation!)], []);
@@ -55,7 +55,7 @@ public static class ValidateHost
     // The fallback workflow id is the file name up to its first dot, as the server names an unnamed workflow.
     public static (IReadOnlyList<string> Errors, IReadOnlyList<string> Warnings, string? Json) Export(IHost host, string path)
     {
-        var loaded = Read(host, path);
+        var (loaded, stepDescriptions) = Read(host, path);
         if (!loaded.IsOk)
         {
             return ([Line(loaded.Violation!)], [], null);
@@ -64,15 +64,15 @@ public static class ValidateHost
         var def = loaded.Value!;
         var name = Path.GetFileName(path);
         var text = File.ReadAllText(path).ReplaceLineEndings("\n");
-        var json = WorkflowExportJson.Serialize(WorkflowExport.Of(def, name.Split('.')[0], new ExportSource(name, text)));
+        var json = WorkflowExportJson.Serialize(WorkflowExport.Of(def, name.Split('.')[0], new ExportSource(name, text), stepDescriptions));
         return ([], [.. (def.Warnings ?? []).Select(w => "warning " + Line(w))], json);
     }
 
-    private static Outcome<CombinedDefinition> Read(IHost host, string path)
+    private static (Outcome<CombinedDefinition> Definition, IReadOnlyDictionary<string, string>? StepDescriptions) Read(IHost host, string path)
     {
         var config = host.Services.GetRequiredService<IConfiguration>();
         var catalog = EngineComposition.Catalog(config, config["commands"], config["repo-root"]);
-        return EngineWorld.Load(path, null, catalog);
+        return (EngineWorld.Load(path, null, catalog), catalog?.Descriptions);
     }
 
     private static string Line(Violation v) => v.Target is null ? $"{v.Code}: {v.Message}" : $"{v.Code} {v.Target}: {v.Message}";

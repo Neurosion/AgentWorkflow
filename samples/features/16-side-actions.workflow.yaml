@@ -41,6 +41,7 @@ types:
             description: "A human flags a problem under the story and leaves the story as it is."
       done: {satisfies-dependencies: true, description: "The story is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

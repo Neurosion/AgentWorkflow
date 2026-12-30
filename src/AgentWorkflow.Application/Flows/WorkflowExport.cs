@@ -1,3 +1,4 @@
+using AgentWorkflow.Core.Commands;
 using AgentWorkflow.Core.Contracts;
 using AgentWorkflow.Core.Planning;
 
@@ -14,8 +15,13 @@ public static class WorkflowExport
     private const string EffectHandler = "effect";
     private const string FileChildren = "file-children";
 
+    // The one exported text no author wrote: the move the engine adds to run effects has no action in the definition.
+    private const string EffectMoveDescription = "Applies the changes that another move's effect makes to this item.";
+
     // fallbackId names the workflow when the file has no `id:`. source is the definition file: its name (no path) and text, LF line ends.
-    public static WorkflowExportDocument Of(CombinedDefinition definition, string fallbackId, ExportSource source)
+    // stepDescriptions: command name -> the catalog's words for it.
+    public static WorkflowExportDocument Of(
+        CombinedDefinition definition, string fallbackId, ExportSource source, IReadOnlyDictionary<string, string>? stepDescriptions = null)
     {
         var parts = definition.Parts ?? PartSet.Empty;
         var reads = definition.Reads!;
@@ -24,7 +30,52 @@ public static class WorkflowExport
         var offered = types.Where(t => t.Create is not null).ToList();
         var result = new WorkflowExportDocument(
             Format, Version, new ExportWorkflow(definition.Id ?? fallbackId), Roles(definition, reads), [.. parts.Parts.Values.Select(PartOf)], types,
-            source.File, source.Text, WorkflowGlossary.Terms, [.. offered.Select(t => t.Name)], [.. offered.Select(t => new ExportCreators(t.Name, t.Create!.Roles))]);
+            source.File, source.Text, WorkflowGlossary.Terms, [.. offered.Select(t => t.Name)], [.. offered.Select(t => new ExportCreators(t.Name, t.Create!.Roles))],
+            StepsOf(types, stepDescriptions));
+        return result;
+    }
+
+    // The described commands some move runs, each once, in the order the export first names them.
+    private static IReadOnlyList<ExportStep>? StepsOf(IReadOnlyList<ExportType> types, IReadOnlyDictionary<string, string>? descriptions)
+    {
+        if (descriptions is null) return null;
+        var calls = types.SelectMany(t => t.States).SelectMany(s => s.Moves)
+            .SelectMany(m => new[] { m.Guards, m.Before, m.Do, m.After }).SelectMany(c => c ?? []);
+        List<ExportStep> steps =
+        [
+            .. calls.Select(c => c.Name).Distinct(StringComparer.Ordinal)
+                .Where(descriptions.ContainsKey).Select(name => new ExportStep(name, descriptions[name])),
+        ];
+        return steps.Count == 0 ? null : steps;
+    }
+
+    private static IReadOnlyList<ExportDerived>? DerivedOf(CombinedDefinition definition, string type) =>
+        definition.Derived?.GetValueOrDefault(type) is { Count: > 0 } rules
+            ? [.. rules.Select(r => new ExportDerived(r.Name, r.State, [.. r.When.Select(ConditionOf)]))]
+            : null;
+
+    private static IReadOnlyDictionary<string, object> ConditionOf(DerivedCondition condition)
+    {
+        var result = new Dictionary<string, object>(StringComparer.Ordinal);
+        switch (condition)
+        {
+            case DerivedChildren children:
+                result["children"] = children.Types;
+                result[children.Op] = children.States;
+                result["min"] = children.Min;
+                break;
+            case DerivedLease lease:
+                result["lease"] = lease.Held ? "held" : "free";
+                break;
+            case DerivedActivity activity:
+                result["activity"] = activity.Kind;
+                if (activity.Outcome is not null) result["outcome"] = activity.Outcome;
+                if (activity.UnresolvedOnly) result["unresolved"] = true;
+                break;
+            default:
+                throw new InvalidOperationException($"No export shape for {condition.GetType().Name}.");
+        }
+
         return result;
     }
 
@@ -44,12 +95,14 @@ public static class WorkflowExport
         var states = reads.Stages[type].Keys.Select(s => new ExportState(s, terminal.Contains(s), Moves(definition, reads, type, s), Described(definition, new(type, s)))).ToList();
         var result = new ExportType(
             type,
+            definition.TypeDisplayNames.GetValueOrDefault(type, type),
             definition.RootIds?.GetValueOrDefault(type)?.Prefix,
             definition.Initials.GetValueOrDefault(type, ""),
             reads.FileScopeTypes.Contains(type),
             create is null ? null : new ExportCreate(create.Roles, OutputOf(create.Requires, [])),
             refinements.Count == 0 ? null : refinements,
             states,
+            DerivedOf(definition, type),
             Described(definition, new(type)));
         return result;
     }
@@ -63,6 +116,8 @@ public static class WorkflowExport
         new(
             ActionFacts.Trigger(action),
             action.On.Data?.ContainsKey("trigger") == true ? null : action.On.Name,
+            FiredBy(action),
+            KeyOf(action),
             ActionFacts.Target(action),
             action.Do?.Any(c => c.Name == LogNames.Return) == true ? true : null,
             action.Roles,
@@ -72,7 +127,19 @@ public static class WorkflowExport
             Calls(action.Do),
             Calls(action.After),
             OutputOf(Requirements.Of(action), Files(action)),
-            action.On.Name == EffectHandler ? null : Described(definition, new(type, action.From, action.Name)));
+            action.On.Name == EffectHandler ? EffectMoveDescription : Described(definition, new(type, action.From, action.Name)));
+
+    private static string? FiredBy(ActionDefinition action) =>
+        action.On.Name == EffectCommands.FireEventName ? action.On.Data?.GetValueOrDefault("fire") as string : null;
+
+    // The action key of a move written with `on:`. Its name is `<state>/<key>`, plus `@<event>` when the action lists several events.
+    private static string? KeyOf(ActionDefinition action)
+    {
+        if (action.On.Name is not (WorkflowEvents.ChildSettled or WorkflowEvents.LeaseExpired)) return null;
+        var name = action.Name[(action.Name.IndexOf('/') + 1)..];
+        var suffix = "@" + action.On.Name;
+        return name.EndsWith(suffix, StringComparison.Ordinal) ? name[..^suffix.Length] : name;
+    }
 
     // Stage context only where the move takes a lease: the holder reads those parts there.
     private static ExportClaim ClaimOf(DefinitionReads reads, string type, ActionDefinition action)
@@ -86,7 +153,7 @@ public static class WorkflowExport
     private static IReadOnlyList<string>? Names(IReadOnlyList<string> names) => names.Count == 0 ? null : names;
 
     private static IReadOnlyList<ExportCall>? Calls(IReadOnlyList<CommandCall>? calls) =>
-        calls is { Count: > 0 } ? [.. calls.Select(c => new ExportCall(c.Name, c.Inputs is { Count: > 0 } ? c.Inputs : null))] : null;
+        calls is { Count: > 0 } ? [.. calls.Select(c => new ExportCall(c.Name, c.Inputs is { Count: > 0 } ? c.Inputs : null, c.Fire))] : null;
 
     private static IReadOnlyList<string> Files(ActionDefinition action) =>
         [.. (action.Do ?? []).Where(c => c.Name == FileChildren).SelectMany(c => c.Inputs?.GetValueOrDefault("types") switch
@@ -113,7 +180,13 @@ public static class WorkflowExport
 
 public sealed record WorkflowExportDocument(
     string Format, int FormatVersion, ExportWorkflow Workflow, IReadOnlyList<string> Roles, IReadOnlyList<ExportPart> Parts, IReadOnlyList<ExportType> Types,
-    string SourceFile, string Source, IReadOnlyList<ExportTerm> Glossary, IReadOnlyList<string> TopTypes, IReadOnlyList<ExportCreators> Creators);
+    string SourceFile, string Source, IReadOnlyList<ExportTerm> Glossary, IReadOnlyList<string> TopTypes, IReadOnlyList<ExportCreators> Creators,
+    IReadOnlyList<ExportStep>? Steps = null);
+
+public sealed record ExportStep(string Name, string Description);
+
+// When: one object per condition, keyed as the definition writes it.
+public sealed record ExportDerived(string Name, string? State, IReadOnlyList<IReadOnlyDictionary<string, object>> When);
 
 // The definition file as read: File is the name without any directory, Text has LF line ends and no byte order mark.
 public sealed record ExportSource(string File, string Text);
@@ -127,7 +200,8 @@ public sealed record ExportWorkflow(string Id);
 public sealed record ExportPart(string Name, string? Title, string? Description, IReadOnlyDictionary<string, object?> Schema);
 
 public sealed record ExportType(
-    string Name, string? IdPrefix, string Initial, bool FileScope, ExportCreate? Create, IReadOnlyList<ExportRefinement>? PartRefinements, IReadOnlyList<ExportState> States, string? Description = null);
+    string Name, string Display, string? IdPrefix, string Initial, bool FileScope, ExportCreate? Create, IReadOnlyList<ExportRefinement>? PartRefinements, IReadOnlyList<ExportState> States,
+    IReadOnlyList<ExportDerived>? Derived = null, string? Description = null);
 
 public sealed record ExportRefinement(string Part, IReadOnlyDictionary<string, object?> Schema);
 
@@ -136,14 +210,14 @@ public sealed record ExportCreate(IReadOnlyList<string> Roles, ExportOutput? Out
 public sealed record ExportState(string Name, bool Terminal, IReadOnlyList<ExportMove> Moves, string? Description = null);
 
 public sealed record ExportMove(
-    string Trigger, string? On, string? To, bool? Returns, IReadOnlyList<string> Roles, ExportClaim? Claim,
+    string Trigger, string? On, string? Fires, string? Key, string? To, bool? Returns, IReadOnlyList<string> Roles, ExportClaim? Claim,
     IReadOnlyList<ExportCall>? Guards, IReadOnlyList<ExportCall>? Before, IReadOnlyList<ExportCall>? Do, IReadOnlyList<ExportCall>? After, ExportOutput? Output, string? Description = null);
 
 public sealed record ExportClaim(string? Lease, IReadOnlyList<ExportRead>? Reads);
 
 public sealed record ExportRead(string Role, IReadOnlyList<string>? Parts, IReadOnlyList<string>? ParentParts);
 
-public sealed record ExportCall(string Name, IReadOnlyDictionary<string, object?>? Inputs);
+public sealed record ExportCall(string Name, IReadOnlyDictionary<string, object?>? Inputs, string? Fire = null);
 
 public sealed record ExportOutput(
     IReadOnlyDictionary<string, object?>? Schema, IReadOnlyList<string>? Fields, IReadOnlyList<ExportBind>? Binds, IReadOnlyList<string>? Files);

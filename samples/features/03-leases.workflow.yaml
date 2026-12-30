@@ -42,6 +42,7 @@ types:
       - {name: being-worked, state: building, when: [{lease: held}]}
       - {name: abandoned, state: building, when: [{lease: free}]}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

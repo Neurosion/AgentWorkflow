@@ -72,6 +72,7 @@ A page served over https cannot load an http address: the browser blocks it as m
 The page has a top bar, a row of type tabs and three panes side by side: the diagram, the details of the selected state and the definition source. Nothing is selected when a workflow first loads (`All types`), unless the link names a type and state (see [Share a view](#share-a-view)).
 
 - The workflow id and its roles.
+- The [opening explanation](#opening-explanation) of the definition, when it has one.
 - A tab for each item type, with the type's description under the tabs when the workflow has one.
 - The diagram, the details pane and the source pane described below.
 
@@ -82,6 +83,8 @@ All text comes from the export. The viewer shows it as plain text and never as H
 | Control | What it does |
 |---|---|
 | `Open file`, the address box, `Load` | Load an export. Not shown when the viewer address holds `url`, unless that load fails. See [Load a workflow](#load-a-workflow). |
+| `How workflows work` | Opens a page on how workflows work in general. See [How workflows work page](#how-workflows-work-page). |
+| `Key` | Shows or hides the list of terms and symbols. See [Key](#key). |
 | `Copy link` | Copies the viewer address with the export address, type and state. Disabled for a picked or dropped file. |
 | `All types` tab | Shows every type on the map and selects no state. |
 | Type tabs | Select a type and its initial state. Selecting a type clears the picked roles, the picked part, the back path and the picked move. |
@@ -114,12 +117,58 @@ Keys act when no text field has focus. While you type in the address box (or any
 
 Example: select a state, pick a part chip, press `Focus`. `Esc` restores the zoom but keeps the part lit. A second `Esc` clears the part and the dimming. A third `Esc` does nothing.
 
+## Display names
+
+A type can declare a `display:` name for readers, such as `display: Research (spike)` on the type `spike` ([workflow reference](workflow-reference.md#types)). Where the two differ, the page shows the display name with the identifier in small text: on the tabs, the details pane, the overview strip, the links and the sentences. Map region labels, the words on state boxes, map tooltips and the saved image show plain text, `Display name (identifier)`. A type without a display name shows its identifier alone. State and role names are always shown as written.
+
+## How workflows work page
+
+The header link `How workflows work` opens `how.html`. The page is the same for every workflow. It explains the parts of a workflow, the order of events in a move (guards, before, state change and do, effects, after) and what starts a move (a caller, an `on` event or an effect). The link opens in the same tab, and the page's `Workflow viewer` link returns to a viewer with nothing loaded. Use the browser's Back button to return to a view loaded by address.
+
+## Key
+
+`Key` in the header shows every glossary term and every diagram symbol with its meaning, as text on the page. Press it again to hide the list. It is disabled until a workflow has loaded.
+
+## Opening explanation
+
+A definition that begins with a `#` comment block, from its first line, has that whole block shown above the tabs. A line holding only `#` starts a new paragraph. A definition without such a block shows nothing there.
+
+## Type relations
+
+With no type selected, the details pane lists every type with its description and the types it `Creates`. `View →` opens a type. Select a type's name in this list to see its links instead:
+
+- `Creates`, `Runs` and `Checks`: what its moves do to other types.
+- `Created from`, `Run from` and `Checked from`: which moves of other types do that to it.
+
+Each entry names a type, a state and a trigger, and selecting it opens that move. A type with no links says `No links to other types.` Selecting the name again, or opening a type, closes the links.
+
+## State facts
+
+The top of the details pane, above the moves, holds:
+
+- An explanation of the state: the description in the definition, else a sentence the viewer writes from the state's moves. A move card does the same for its move. A type shows only a description from the definition.
+- `Worked by`: the roles that can claim an item in the state.
+- `Labels`: the derived names that can apply in the state, each with the conditions that all have to hold.
+- `Closes`: the kinds of record that the state's moves mark as dealt with.
+- `Reads`, `Parent reads`, `Writes` and `Comes from`.
+
+## Move order
+
+The cards of a state are listed in this order:
+
+1. Claim moves.
+2. The main forward move: the one that goes to the next state on the type's main path, else the first forward move in the definition.
+3. Other moves that change the state.
+4. Moves that stay in the state.
+
+Moves in the same group keep their definition order. The `From any open state` list follows, in the same order.
+
 ## The map
 
 One region for each type, all on one map, so the whole workflow is visible at once. A region shows `starts <state>` and `ends <states>` while closed.
 
 - **Open and close regions.** Select a region's bar (Enter or Space with the keyboard) to open or close it. The map lays itself out again with only the open regions. `Expand all` and `Collapse all` do every region at once.
-- **States.** One box for each state. The initial state is tagged `start`. A terminal state has a dashed border and the tag `end`. Role marks on a box show which roles act in that state. Select a box (Enter or Space), or double-click it to select and `Focus`.
+- **States.** One box for each state. The initial state is tagged `start`. A terminal state has a dashed border and the tag `end`. Role marks on a box show which roles act in that state. A box also says which types its state `Creates`, `Runs moves on` and `Checks`; hiding a line kind hides those words too. Select a box (Enter or Space), or double-click it to select and `Focus`.
 - **Pan.** Drag the background. A click on the background without a drag clears the dimming; a drag keeps it.
 - **Zoom.** `+`, `−` and `Fit`.
 - **Lines.** Moves between states are lines; several moves with the same route draw once. Each move name on a state line is labelled on its own, placed apart from the other labels, and the saved image puts every label where the screen does. See below.
@@ -155,14 +204,30 @@ The legend lists the roles that act in the shown type. Each role has its own col
 
 For the selected state: its name, a `Initial` or `Terminal` mark, the states it `Comes from` (each a link), and a card for each move. Select a card head to open it; open it again to close it.
 
-- **Move card.** Trigger, where it goes (`→ <state>`, `stays in <state>`, `stays here`, or `↩ returns to where it paused`), the move kind, the roles allowed, and the `On`, `When`, `If`, `Before`, `Do`, `After` and `Lease` rows when the move has them. An open card adds its description, the fields of its `Output`, the parts it `Writes`, the types it `Creates` (each a link), the parts it `Reads` and `Parent reads`, and where the source `Defined in` it (lines you can select to scroll the source pane).
+- **Move card.** Trigger, where it goes (`→ <state>`, `stays in <state>`, `stays here`, or `↩ returns to where it paused`), the move kind, the roles allowed, an explanation, and the `On`, `When`, `If`, `Before`, `Do`, `After`, `Changes` and `Lease` rows when the move has them. An open card adds the fields of its `Output`, the parts it `Writes`, the types it `Creates` (each a link), the parts it `Reads` and `Parent reads`, and where the source `Defined in` it (lines you can select to scroll the source pane).
+- **Roles in words.** A move open to every role says `any role`, and a move for the holder of the claim says `whoever holds the item`. Otherwise the card names each role with its own colour and shape, as the overview strip and the header do.
+- **Rows in words.** `When` holds the comparisons of a submitted value and `If` every other condition, including other tests of the submission. A condition the viewer has no words for is shown by its name. A step is shown by name, with the engine's wording for a built-in or the `description` the command catalog gives it ([workflow reference](workflow-reference.md#catalog)). `Changes` says what the move does to other items. `On` says what sets off a move that the engine makes or that another move fires, through an effect or a step that runs after it, with a link to each move that does.
+- **Closed card marks.** `End` marks a move to a terminal state. `Edits` names the parts that a move stores while the item stays in its state.
 - **State links.** `View →` on a card, a `Comes from` link and the right arrow key go to another state of the type and add the state you left to the back path. `Back` and the left arrow key return along that path, newest first. A type tab or `All types` resets the path.
 - **Part chips.** A part name in `Output`, `Writes`, `Reads` or `Parent reads` is a chip; a dashed chip is optional. Select a chip to light every state that reads or writes that part, with the message `Bright states use “<part>”. Esc clears.` Select it again, or press `Esc`, to clear.
 - **No moves.** A state with no moves says `No moves out of this state.`
 
 ## The source pane
 
-The pane shows the definition file (`sourceFile` in the export) with line numbers. Selecting a state or a move marks the lines that define it and scrolls the first one into view. A trigger that only a `shared:` entry holds marks that entry. Flow-style YAML is not marked.
+The pane shows the definition file (`sourceFile` in the export) with line numbers. Keys, quoted text, numbers, comments, state names and role names each look different.
+
+### Highlighted lines
+
+Selecting a state or a move marks the lines that define it and scrolls the first one into view. A trigger that only a `shared:` entry holds marks that entry. Flow-style YAML is not marked.
+
+A move can be built partly from rules elsewhere in the file: a template under the root `actions:`, the state's `output:` or a `shared:` entry. Selecting the move marks those lines differently from its own, and `Defined in` on its card names each source, for example `actions > leave` or `shared > in: non-terminal`.
+
+Pointing at a part of a move card, such as its destination, its roles or a row, highlights the lines that define it.
+
+### Linked lines
+
+Select a line inside a state to select that state, or a line inside a move to select that move. A line that belongs to neither, such as one under `shared:` or the root `actions:`, changes nothing.
+
 
 - The pane shows at most 20,000 lines, then `Showing the first 20000 of <n> lines. Download the source for the rest.`
 - `Download` saves the whole source under the file name of the definition, for example `default.workflow.yaml`, as plain text.
@@ -220,6 +285,13 @@ A label that is a glossary term shows its meaning in a tooltip when you hover it
 | `Created by` | The roles that may file new items of the type. |
 | `Filed under` | The types whose moves file items of this type. |
 | `Starts in` | The state a new item of the type begins in. |
+| `Changes` | What a move does to other items. |
+| `Labels` | Names the engine works out for an item from its own facts and those of related items. They are not states. |
+| `Worked by` | The roles that can claim an item in this state. |
+| `Closes` | The kinds of record that a move in this state marks as dealt with. |
+| `End` | Marks a move that leads to a state an item does not leave. |
+| `Edits` | The parts that a move stores while the item stays in the same state. |
+| `Inherited` | Lines of the definition that add to a move from somewhere else in the file. |
 
 
 ## Share a view

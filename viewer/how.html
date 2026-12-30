@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How workflows work</title>
+  <link rel="stylesheet" href="viewer.css">
+</head>
+<body>
+  <header class="topbar">
+    <h1>How workflows work</h1>
+    <a href="index.html">Workflow viewer</a>
+  </header>
+  <main class="how">
+    <h2>The parts of a workflow</h2>
+    <dl>
+      <dt>Type</dt>
+      <dd>A kind of work item. Each type has its own states.</dd>
+      <dt>State</dt>
+      <dd>Where an item is. An item starts in its type's initial state and is finished in a terminal state.</dd>
+      <dt>Move</dt>
+      <dd>A named action a state offers. It has a trigger, the roles that may make it and, usually, the state it leads to.</dd>
+      <dt>Role</dt>
+      <dd>Who may make a move. The engine itself acts as <code>system</code>.</dd>
+      <dt>Lease</dt>
+      <dd>The hold a role has on an item after claiming it. It passes if not renewed in time.</dd>
+      <dt>Part</dt>
+      <dd>A named value an item holds. Moves write parts and states read them.</dd>
+      <dt>Guard</dt>
+      <dd>A condition a move has to meet.</dd>
+      <dt>Effect</dt>
+      <dd>A change one move sends to other items.</dd>
+    </dl>
+
+    <h2>What happens in a move</h2>
+    <p>A move runs in this order.</p>
+    <ol>
+      <li><strong>Guards</strong> are checked, with the submitted values. A guard that fails stops the move and nothing is written.</li>
+      <li><strong>Before</strong> commands run. A failure here also stops the move.</li>
+      <li><strong>State change and do</strong>: the item moves to its new state, the lease is taken if the move says so, and the submitted values are stored.</li>
+      <li><strong>Effects</strong> reach other items. Steps the file lists under <code>do</code>, such as releasing a lease or clearing an assignment, run after them.</li>
+      <li><strong>After</strong> commands run once the change is applied.</li>
+    </ol>
+
+    <h2>What starts a move</h2>
+    <dl>
+      <dt><strong>A caller</strong></dt>
+      <dd>A role submits output for an item and fires a trigger that the item's state offers to that role.</dd>
+      <dt><strong>An <code>on</code> event</strong></dt>
+      <dd>The engine fires the move itself: <code>child-settled</code> when an item underneath settles, <code>lease-expired</code> when a lease runs out.</dd>
+      <dt><strong>An effect</strong></dt>
+      <dd>A move on one item fires a trigger on another. It runs as <code>system</code>, and the history names whoever caused it.</dd>
+    </dl>
+  </main>
+</body>
+</html>

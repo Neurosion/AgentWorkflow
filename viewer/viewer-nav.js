@@ -22,6 +22,7 @@
       expanded: s.expanded.slice(),
       dimming: s.dimming,
       initials: Object.assign({}, s.initials),
+      overviewType: s.overviewType,
     };
     return Object.assign(result, changes);
   }
@@ -48,13 +49,14 @@
       expanded: type === null ? [] : [type],
       dimming: false,
       initials,
+      overviewType: null,
     };
   }
 
   // null = All types: nothing selected.
   function selectType(s, typeName) {
     if (typeName === null || typeName === undefined) {
-      return next(s, { type: null, state: null, move: null, back: [], focus: null, roles: [], part: null, dimming: false });
+      return next(s, { type: null, state: null, move: null, back: [], focus: null, roles: [], part: null, dimming: false, overviewType: null });
     }
     return next(s, {
       type: typeName,
@@ -66,8 +68,12 @@
       part: null,
       dimming: false,
       expanded: [typeName],
+      overviewType: null,
     });
   }
+
+  // The type whose relations the All types details show; null shows none.
+  const pickOverviewType = (s, typeName) => next(s, { overviewType: typeName });
 
   // Selecting a state keeps the saved focus view: the shell decides whether to restore it.
   function select(s, stateName, back) {
@@ -160,7 +166,7 @@
   }
 
   globalThis.AwNav = {
-    initial, selectType, follow, back, focus, escape, key, pickMove, pickRole, showAllRoles,
+    initial, selectType, pickOverviewType, follow, back, focus, escape, key, pickMove, pickRole, showAllRoles,
     pickPart, toggleKind, expandAll, collapseAll, canCollapse, split,
   };
 })();

@@ -13,6 +13,8 @@ public sealed class ViewerPageTests
     private const string ShareText = "A picked file has no web address to share. Host the file and load it by address to share the view.";
     private const string Placeholder = "https://example.org/kanban.json";
 
+    private static readonly string[] Pages = ["how.html", "index.html"];
+
     private const string VendorPrefix = "viewer/vendor/";
     private const string ElkSha256 = "f17e0d78eb2b7262907c4503376399f75a4c6e78cfbc6ad677c94a3def5cd54c";
 
@@ -41,8 +43,9 @@ public sealed class ViewerPageTests
     private static IReadOnlyList<(string Name, string Text)> OwnScripts() =>
         [.. OwnFiles().Where(f => f.Name.EndsWith(".js", StringComparison.Ordinal))];
 
-    private static IEnumerable<string> PageRefs() =>
-        Regex.Matches(Viewer("index.html"), @"<(?:script[^>]*\ssrc|link[^>]*\shref)=""([^""]*)""").Select(m => "viewer/" + m.Groups[1].Value);
+    private static IEnumerable<string> Refs(string page) => Regex.Matches(Viewer(page), @"\s(?:src|href)\s*=\s*""([^""]*)""").Select(m => m.Groups[1].Value);
+
+    private static IEnumerable<string> PageRefs() => Pages.SelectMany(Refs).Select(r => "viewer/" + r);
 
     private static IEnumerable<string> Missing(IEnumerable<string> scanned, IEnumerable<string> expected) =>
         expected.Where(e => !scanned.Contains(e, StringComparer.Ordinal));
@@ -68,20 +71,24 @@ public sealed class ViewerPageTests
         Files().Where(f => HasSink(f.Text)).Select(f => f.Name).ShouldBeEmpty();
     }
 
-    // TC33
+    // TC33, PG-8
     [Fact]
     public void Page_declares_the_csp_and_holds_no_inline_code()
     {
-        var html = Viewer("index.html");
+        foreach (var page in Pages)
+        {
+            var html = Viewer(page);
 
-        Regex.Matches(html, @"<meta\s+http-equiv=""Content-Security-Policy""\s+content=""([^""]*)""").Select(m => m.Groups[1].Value).ShouldBe([Csp]);
-        Regex.Matches(html, @"<script\b[^>]*>(.*?)</script>", RegexOptions.Singleline).Select(m => m.Groups[1].Value.Trim()).ShouldAllBe(body => body.Length == 0);
-        html.ShouldNotContain("<style");
-        Regex.IsMatch(html, @"\sstyle\s*=").ShouldBeFalse();
-        Regex.IsMatch(html, @"\son[a-z]+\s*=").ShouldBeFalse();
-        var refs = Regex.Matches(html, @"<(?:script[^>]*\ssrc|link[^>]*\shref)=""([^""]*)""").Select(m => m.Groups[1].Value).ToList();
-        refs.ShouldNotBeEmpty();
-        refs.ShouldAllBe(r => !r.Contains(':') && !r.StartsWith('/') && File.Exists(Path.Combine(ViewerDir, r)));
+            Regex.Matches(html, @"<meta\s+http-equiv=""Content-Security-Policy""\s+content=""([^""]*)""").Select(m => m.Groups[1].Value).ShouldBe([Csp], page);
+            Regex.Matches(html, @"<script\b[^>]*>(.*?)</script>", RegexOptions.Singleline).Select(m => m.Groups[1].Value.Trim()).ShouldAllBe(body => body.Length == 0);
+            html.ShouldNotContain("<style");
+            Regex.IsMatch(html, @"\sstyle\s*=").ShouldBeFalse(page);
+            Regex.IsMatch(html, @"\son[a-z]+\s*=").ShouldBeFalse(page);
+            var refs = Refs(page).ToList();
+            refs.ShouldNotBeEmpty();
+            refs.ShouldAllBe(r => !r.Contains(':') && !r.StartsWith('/') && File.Exists(Path.Combine(ViewerDir, r)));
+        }
+
         Regex.IsMatch("<p style=\"x\">", @"\sstyle\s*=").ShouldBeTrue();
         Regex.IsMatch("<b onclick=\"f()\">", @"\son[a-z]+\s*=").ShouldBeTrue();
     }
@@ -91,7 +98,7 @@ public sealed class ViewerPageTests
     public void Csp_text_holds_no_data_address()
     {
         Csp.ShouldNotContain("data:");
-        Viewer("index.html").ShouldNotContain("data:", Case.Insensitive);
+        foreach (var page in Pages) Viewer(page).ShouldNotContain("data:", Case.Insensitive);
     }
 
     // TC66
@@ -103,7 +110,7 @@ public sealed class ViewerPageTests
 
         dataUse.IsMatch("a { background: url(\"data:image/png;base64,x\") }").ShouldBeTrue();
         dataUse.IsMatch("<img src='DATA:x'>").ShouldBeTrue();
-        files.Select(f => f.Name).ShouldBe(["viewer/index.html", "viewer/viewer.css"]);
+        files.Select(f => f.Name).ShouldBe(["viewer/how.html", "viewer/index.html", "viewer/viewer.css"]);
         files.ShouldNotBeEmpty();
         files.Where(f => dataUse.IsMatch(f.Text)).ShouldBeEmpty();
     }
@@ -139,7 +146,7 @@ public sealed class ViewerPageTests
         var scripts = Regex.Matches(html, @"<script\s+src=""([^""]*)""").Select(m => m.Groups[1].Value).ToList();
 
         scripts.Distinct().Count().ShouldBe(scripts.Count);
-        scripts.ShouldBe(["vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-detail.js", "viewer-nav.js", "viewer-load.js", "viewer-motion.js", "viewer-map.js", "viewer.js"]);
+        scripts.ShouldBe(["vendor/elk.bundled.js", "export-model.js", "viewer-graph.js", "viewer-detail.js", "viewer-words.js", "viewer-guide.js", "viewer-source.js", "viewer-nav.js", "viewer-load.js", "viewer-motion.js", "viewer-map.js", "viewer.js"]);
         html.ShouldNotContain("type=\"module\"");
         Viewer("viewer.js").ShouldContain("AwLoad.readQuery");
         Viewer("viewer.js").ShouldContain("AwLoad.writeQuery");
@@ -228,7 +235,7 @@ public sealed class ViewerPageTests
     public void Csp_text_is_pinned()
     {
         Csp.ShouldBe("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self' https: http:; base-uri 'none'; form-action 'none'");
-        Viewer("index.html").ShouldContain($"content=\"{Csp}\"");
+        foreach (var page in Pages) Viewer(page).ShouldContain($"content=\"{Csp}\"");
     }
 
     // E8
@@ -247,10 +254,10 @@ public sealed class ViewerPageTests
     {
         var html = Viewer("index.html");
         string[] ids = ["open", "file", "address", "copy", "load", "tabs", "family", "expand", "collapse", "zoom-in", "zoom-out", "fit", "focus", "image",
-            "legend", "back", "source-download", "fold-diagram", "fold-details", "fold-source", "rail-diagram", "rail-details", "rail-source"];
+            "legend", "back", "source-download", "fold-diagram", "fold-details", "fold-source", "rail-diagram", "rail-details", "rail-source", "key"];
 
         ids.Where(id => !Regex.IsMatch(html, $"id=\"{id}\"")).ShouldBeEmpty();
-        string[] buttons = ["open", "copy", "load", "expand", "collapse", "zoom-in", "zoom-out", "fit", "focus", "image", "back", "source-download", "fold-diagram", "fold-details", "fold-source"];
+        string[] buttons = ["open", "copy", "load", "expand", "collapse", "zoom-in", "zoom-out", "fit", "focus", "image", "back", "source-download", "fold-diagram", "fold-details", "fold-source", "key"];
         foreach (var id in buttons)
         {
             var tag = Regex.Match(html, $"<button[^>]*id=\"{id}\"[^>]*>(.*?)</button>", RegexOptions.Singleline);
@@ -290,7 +297,7 @@ public sealed class ViewerPageTests
 
     private static JsHost MapHost() => new("export-model.js", "viewer-graph.js", "viewer-map.js");
 
-    private static readonly string[] MapKeys = ["render", "legend", "fit", "zoomBy", "zoomTo", "currentView", "restoreView", "picture", "clear", "clearLine", "actorsOf", "KIND_PAINT"];
+    private static readonly string[] MapKeys = ["linkWords", "render", "legend", "fit", "zoomBy", "zoomTo", "currentView", "restoreView", "picture", "clear", "clearLine", "actorsOf", "KIND_PAINT"];
 
     // A key counts as used when `AwMap.<key>` appears, not followed by an identifier character, in a source other than viewer-map.js.
     private static List<string> UnusedKeys(IEnumerable<string> keys, IEnumerable<string> sources) =>

@@ -47,7 +47,7 @@ public sealed class ViewerShellTests
         span.Success.ShouldBeTrue("load-controls span");
 
         Regex.Matches(span.Groups["body"].Value, " id=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ShouldBe(["open", "file", "address", "load"]);
-        Regex.Matches(header.Remove(span.Index, span.Length), " id=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ShouldBe(["copy"]);
+        Regex.Matches(header.Remove(span.Index, span.Length), " id=\"([^\"]*)\"").Select(m => m.Groups[1].Value).ShouldBe(["key", "copy"]);
         Regex.IsMatch(html, "<[^>]* id=\"empty\"[^>]* hidden>").ShouldBeTrue("#empty hidden");
     }
 

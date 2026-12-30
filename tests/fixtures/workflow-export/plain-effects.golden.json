@@ -12,6 +12,7 @@
   "types": [
     {
       "name": "story",
+      "display": "story",
       "initial": "open",
       "fileScope": false,
       "states": [
@@ -63,7 +64,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         },
@@ -86,7 +88,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         }
@@ -94,6 +97,7 @@
     },
     {
       "name": "task",
+      "display": "task",
       "initial": "backlog",
       "fileScope": false,
       "states": [
@@ -122,6 +126,7 @@
             {
               "trigger": "effect-fire",
               "on": "effect-fire",
+              "fires": "obsoleted",
               "to": "obsolete",
               "roles": [
                 "system"
@@ -199,7 +204,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         },
@@ -228,6 +234,7 @@
             {
               "trigger": "effect-fire",
               "on": "effect-fire",
+              "fires": "obsoleted",
               "to": "obsolete",
               "roles": [
                 "system"
@@ -293,7 +300,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         },
@@ -316,7 +324,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         },
@@ -339,7 +348,8 @@
                     "ref": "$ref"
                   }
                 }
-              ]
+              ],
+              "description": "Applies the changes that another move\u0027s effect makes to this item."
             }
           ]
         }
@@ -480,6 +490,34 @@
     {
       "term": "Starts in",
       "text": "The state a new item of the type begins in."
+    },
+    {
+      "term": "Changes",
+      "text": "What a move does to other items."
+    },
+    {
+      "term": "Labels",
+      "text": "Names the engine works out for an item from its own facts and those of related items. They are not states."
+    },
+    {
+      "term": "Worked by",
+      "text": "The roles that can claim an item in this state."
+    },
+    {
+      "term": "Closes",
+      "text": "The kinds of record that a move in this state marks as dealt with."
+    },
+    {
+      "term": "End",
+      "text": "Marks a move that leads to a state an item does not leave."
+    },
+    {
+      "term": "Edits",
+      "text": "The parts that a move stores while the item stays in the same state."
+    },
+    {
+      "term": "Inherited",
+      "text": "Lines of the definition that add to a move from somewhere else in the file."
     }
   ],
   "topTypes": [],

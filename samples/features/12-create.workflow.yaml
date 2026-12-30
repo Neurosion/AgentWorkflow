@@ -47,6 +47,7 @@ types:
           finish: {uses: leave, roles: dev, to: done, description: "The dev finishes the idea."}
       done: {satisfies-dependencies: true, description: "The idea is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

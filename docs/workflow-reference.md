@@ -221,6 +221,7 @@ Any failure returns every reason and writes nothing. `submit(..., dryRun: true)`
 | Key | Meaning |
 |---|---|
 | `description` | Optional text for people: what the type is. The export carries it. The engine never reads it. See [Descriptions](#descriptions). |
+| `display` | Optional name people read for the type: `Research (spike)`. Blank and non-text values are refused as for `description`. The export carries it (the type name when absent). The engine never reads it. |
 | `initial` | State a new item starts in. Required. |
 | `states` | States and their actions ([States](#states)). Required. |
 | `id-format` | Id template for children of this type filed under a parent. See below. |
@@ -245,6 +246,7 @@ Child ids are `<parent>.<key>` for a keyed entry, else `<parent>.<n>`, unless th
 types:
   idea:
     description: A rough idea waiting to be worked.
+    display: Rough idea
     root:
       id-prefix: IDEA-
       id-width: 3
@@ -1323,6 +1325,7 @@ Catalog keys:
 - `inputs`: a bare pattern is required. `{pattern, required: false, default}` is optional. A value must match fully and not start with `-`. An unknown `{placeholder}` in args fails the catalog parse.
 - `env`: only these variables reach the child. `NAME` passes through, `NAME: value` is a literal, `NAME: {from: SERVER_VAR}` remaps and is skipped when unset.
 - `timeout` (`30s`, `2m`, `1h`; default `2m`), `max-output` (default 65536 bytes, else `output-too-large`), `working-directory` (template).
+- `description`: text for people, optional. A workflow export lists it under `steps`; running the command ignores it. Blank text fails the catalog parse.
 - `refusal-code: <kebab-case>`: the code a refusal carries when the command is an `if` guard that comes out false. Required for a catalog command named in an `if` (`missing-refusal-code`).
 - `read-only: true` (default false): see [Dry runs and guards](#dry-runs-and-guards).
 - `unless`, `expect-output`, `reject-output`, `report-lines`: see below.

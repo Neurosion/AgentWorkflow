@@ -1,0 +1,26 @@
+{
+  "format": "agentworkflow.workflow-export", "formatVersion": 2,
+  "workflow": { "id": "Facts" },
+  "roles": ["x"],
+  "parts": [],
+  "types": [
+    {
+      "name": "spike", "display": "Research (spike)", "initial": "a", "fileScope": false,
+      "derived": [
+        { "name": "blocked", "when": [{ "children": ["flag"], "any-in": ["open"], "min": 1 }] },
+        { "name": "merging", "state": "a", "when": [{ "lease": "held" }] },
+        { "name": "landed", "when": [{ "activity": "merge", "outcome": "clean" }] }
+      ],
+      "states": [{ "name": "a", "terminal": false, "moves": [] }]
+    }
+  ],
+  "steps": [
+    { "name": "open-worktree", "description": "Creates the task's work copy on a new branch from main." },
+    { "name": "lint", "description": "Checks the code." }
+  ],
+  "sourceFile": "facts.workflow.yaml",
+  "source": "id: facts\n",
+  "glossary": [],
+  "topTypes": [],
+  "creators": []
+}

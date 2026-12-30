@@ -38,6 +38,7 @@ types:
           reopened: {roles: human, to: backlog, description: "A human sends the task back to the backlog and the count starts again."}
       done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

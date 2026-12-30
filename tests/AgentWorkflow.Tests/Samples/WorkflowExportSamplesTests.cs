@@ -16,6 +16,8 @@ public sealed class WorkflowExportSamplesTests
     private static readonly JsonSchema Contract =
         JsonSchema.FromText(File.ReadAllText(Path.Combine(SourceTree.Root, "schemas", "agentworkflow-workflow-export.schema.json")));
 
+    private const string EngineText = "Applies the changes that another move's effect makes to this item.";
+
     public static TheoryData<string> Workflows() => new(Files().Order(StringComparer.Ordinal));
 
     private static IEnumerable<string> Files() =>
@@ -38,7 +40,8 @@ public sealed class WorkflowExportSamplesTests
                 {
                     var effectHandler = move.TryGetProperty("on", out var on) && on.GetString() == "effect";
                     var trigger = move.GetProperty("trigger").GetString();
-                    if (effectHandler && move.TryGetProperty("description", out _)) yield return $"{file}: effect handler {typeName}.{stateName}/{trigger} has text";
+                    var engineText = Has(move, "description") && move.GetProperty("description").GetString() == EngineText;
+                    if (effectHandler && !engineText) yield return $"{file}: effect handler {typeName}.{stateName}/{trigger} lacks the engine sentence";
                     if (!effectHandler && !Has(move, "description")) yield return $"{file}: move {typeName}.{stateName}/{trigger}";
                 }
             }
@@ -70,11 +73,22 @@ public sealed class WorkflowExportSamplesTests
     // TC28
     [Theory]
     [MemberData(nameof(Workflows))]
-    public void Every_type_state_and_move_of_a_sample_is_described_except_effect_handlers(string workflow)
+    public void Every_type_state_and_move_of_a_sample_is_described(string workflow)
     {
         using var doc = JsonDocument.Parse(WorkflowExportTests.Export(Path.Combine(Samples, workflow)));
 
         Undescribed(workflow, doc.RootElement).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(Workflows))]
+    public void Every_type_of_a_sample_export_has_a_display_name(string workflow)
+    {
+        using var doc = JsonDocument.Parse(WorkflowExportTests.Export(Path.Combine(Samples, workflow)));
+
+        doc.RootElement.GetProperty("types").EnumerateArray().Where(t => !Has(t, "display")).Select(t => t.GetProperty("name").GetString())
+            .ShouldBeEmpty();
+        Contract.Evaluate(doc.RootElement).IsValid.ShouldBeTrue();
     }
 
     // TC29
@@ -131,13 +145,13 @@ public sealed class WorkflowExportSamplesTests
 
     // F15
     [Fact]
-    public void The_glossary_holds_the_33_terms_in_order_and_names_no_sample_type_state_or_role()
+    public void The_glossary_holds_the_40_terms_in_order_and_names_no_sample_type_state_or_role()
     {
         string[] expected =
         [
             "Type", "State", "Move", "Role", "Claim", "system", "Initial", "Terminal", "Creates", "Runs", "Checks", "Forward", "Send back", "Pause",
             "Ending", "Stay", "From any open state", "When", "If", "Before", "Do", "After", "On", "Output", "Writes", "Lease", "Defined in", "Reads",
-            "Parent reads", "Comes from", "Created by", "Filed under", "Starts in",
+            "Parent reads", "Comes from", "Created by", "Filed under", "Starts in", "Changes", "Labels", "Worked by", "Closes", "End", "Edits", "Inherited",
         ];
         var terms = WorkflowGlossary.Terms;
         terms.Select(t => t.Term).ShouldBe(expected);

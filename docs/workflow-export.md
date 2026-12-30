@@ -151,17 +151,20 @@ The same definition always gives the same bytes.
 | `glossary[]` | `{term, text}`: a plain sentence for each word a viewer labels, the same list for every workflow. See the glossary table. |
 | `topTypes` | Names of the types a role can create at top level, in `types` order. Empty when no type has a top-level create. |
 | `creators[]` | `{type, roles}` for each name in `topTypes`: the roles that may create it. |
+| `steps[]` | `{name, description}` for each catalog command that a move runs and that has a `description` in the command catalog, in the order first run. Absent when there is none, or no catalog was given. |
 
 ### Type
 
 | Key | Meaning |
 |---|---|
 | `name`, `initial` | Type name; state a new item starts in. |
+| `display` | Always written: the text the author wrote under `display:` on the type, else `name`. It follows `name`. |
 | `idPrefix` | Item id prefix, when the workflow sets one. |
 | `fileScope` | `true` when items of this type carry a file scope. |
 | `create` | Present when a role can create the type at top level: `roles` and `output` (the create schema and `binds`). |
 | `partRefinements[]` | `{part, schema}`: the type's refinement of a part schema. |
 | `states[]` | `{name, terminal, moves[], description?}` in declared order. `terminal` is `true` for a state items never leave. A state's `description` is the text the author wrote under `description:` on that state, when there is any. |
+| `derived[]` | The type's `derived:` rules in declared order: `{name, state?, when[]}`. Each condition is one of `{children, any-in` or `all-in` or `none-in, min}` (state selectors expanded to state names), `{lease: held` or `free}`, `{activity, outcome?, unresolved?}`. Absent when the type has none. |
 | `description` | The text the author wrote under `description:` on the type, when there is any. It is the last key of the type. |
 
 ### Move
@@ -170,15 +173,17 @@ The same definition always gives the same bytes.
 |---|---|
 | `trigger` | The name a caller passes to fire the move. |
 | `on` | Only when the move answers an event other than a trigger call, such as `lease-expired`. A move run by the server carries `"roles": ["system"]`. |
+| `fires` | Only on an `effect-fire` move: the trigger an effect's `fire` runs here. |
+| `key` | Only on a move entered by an `on:` event: the action key it is written under in the definition. |
 | `to` | The target of the first `transition` step. Absent when the move stays in its state. A move with two `transition` steps shows the first here; `do` lists both in order. |
 | `returns` | `true` for a move that returns to the state it came from. |
 | `roles` | Roles allowed to fire the move, as loaded. |
 | `claim` | Only on moves that take a lease: `lease` (duration, e.g. `7200s`) and `reads`. |
-| `guards`, `before`, `do`, `after` | Steps as `[{name, inputs?}]`: the checks, the steps before and after the state change, and the steps of the change. `inputs` keeps placeholders such as `$actor` as written. |
+| `guards`, `before`, `do`, `after` | Steps as `[{name, inputs?, fire?}]`: the checks, the steps before and after the state change, and the steps of the change. `inputs` keeps placeholders such as `$actor` as written. `fire`, on an `after` step, is the trigger the server submits on the same item with the step's output. |
 | `output` | What the caller submits: `schema` (the output schema), `fields`, `binds` (`{property, part, mode}`) and `files` (item types the move files as children). |
-| `description` | The text the author wrote under `description:` on the action, when there is any. |
+| `description` | The text the author wrote under `description:` on the action, when there is any. On the engine-made `effect` move, a fixed engine sentence. |
 
-A move shares the text of the action it comes from: the variants made by `as:`, the moves of a multi-event `on:` list and the `effect-fire` route of an action that is fired all carry that action's text. The move the engine adds to each state to run effects (`"trigger": "effect"`, `"on": "effect"`, role `system`) has no action in the definition, so it never has a `description`.
+A move shares the text of the action it comes from: the variants made by `as:`, the moves of a multi-event `on:` list and the `effect-fire` route of an action that is fired all carry that action's text. The move the engine adds to each state to run effects (`"trigger": "effect"`, `"on": "effect"`, role `system`) has no action in the definition, so no author can describe it. Its `description` is the engine's own sentence, `Applies the changes that another move's effect makes to this item.`: the one exported text the definition does not carry.
 
 `claim.reads` is `[{role, parts?, parentParts?}]`: for each role that can fire the move, the parts that role reads of the item and of its parent after the claim. It appears on lease-taking moves only; no other state or move carries stage reads.
 
@@ -221,12 +226,20 @@ The `glossary` list is fixed by the tool, not by the workflow: no entry names a 
 | `Created by` | The roles that may file new items of the type. |
 | `Filed under` | The types whose moves file items of this type. |
 | `Starts in` | The state a new item of the type begins in. |
+| `Changes` | What a move does to other items. |
+| `Labels` | Names the engine works out for an item from its own facts and those of related items. They are not states. |
+| `Worked by` | The roles that can claim an item in this state. |
+| `Closes` | The kinds of record that a move in this state marks as dealt with. |
+| `End` | Marks a move that leads to a state an item does not leave. |
+| `Edits` | The parts that a move stores while the item stays in the same state. |
+| `Inherited` | Lines of the definition that add to a move from somewhere else in the file. |
 
 ### Explanation text
 
 All text the definition carries for people is exported:
 
 - `workflow.id`.
+- `steps[].description`, from the command catalog.
 - `parts[].title`, `parts[].description` and the whole `parts[].schema`, including `aw-message`.
 - Every `title` and `description` inside `types[].create.output.schema`, `types[].partRefinements[].schema` and `moves[].output.schema`.
 

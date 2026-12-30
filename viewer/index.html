@@ -16,13 +16,17 @@
       <input type="text" id="address" class="address" placeholder="https://example.org/kanban.json" aria-label="Export address" spellcheck="false" autocomplete="off">
       <button type="button" id="load" class="btn">Load</button>
     </span>
+    <a href="how.html">How workflows work</a>
+    <button type="button" id="key" class="btn" aria-expanded="false" disabled>Key</button>
     <button type="button" id="copy" class="btn">Copy link</button>
   </header>
   <p id="share" class="note" role="status" hidden></p>
   <p id="notice" class="notice" role="status" hidden></p>
   <section id="error" class="error" role="alert" hidden></section>
+  <section id="key-section" class="key-section" aria-label="Key" hidden></section>
   <main id="view" hidden>
     <div class="summary"><strong id="wf-id"></strong> <span id="wf-roles"></span></div>
+    <div id="opening" class="opening" hidden></div>
     <nav id="tabs" class="tabs" aria-label="Item types"></nav>
     <nav id="family" class="subtabs" aria-label="Types filed under the selected type" hidden></nav>
     <div id="overview" class="overview" hidden></div>
@@ -78,6 +82,9 @@
   <script src="export-model.js"></script>
   <script src="viewer-graph.js"></script>
   <script src="viewer-detail.js"></script>
+  <script src="viewer-words.js"></script>
+  <script src="viewer-guide.js"></script>
+  <script src="viewer-source.js"></script>
   <script src="viewer-nav.js"></script>
   <script src="viewer-load.js"></script>
   <script src="viewer-motion.js"></script>

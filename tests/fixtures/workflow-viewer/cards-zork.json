@@ -1,0 +1,339 @@
+{
+ "format": "agentworkflow.workflow-export",
+ "formatVersion": 2,
+ "workflow": {
+  "id": "zorkflow"
+ },
+ "roles": [
+  "gnome",
+  "troll"
+ ],
+ "parts": [
+  {
+   "name": "zorkpart",
+   "title": "Zork part",
+   "schema": {}
+  },
+  {
+   "name": "title",
+   "schema": {}
+  },
+  {
+   "name": "notes",
+   "schema": {}
+  }
+ ],
+ "steps": [
+  {
+   "name": "zorkstep",
+   "description": "Stamps the ledger."
+  }
+ ],
+ "types": [
+  {
+   "name": "zork",
+   "display": "Zork job",
+   "description": "A made-up job.",
+   "initial": "alpha",
+   "fileScope": false,
+   "derived": [
+    {
+     "name": "waiting",
+     "when": [
+      {
+       "children": [
+        "blip"
+       ],
+       "any-in": [
+        "beta"
+       ],
+       "min": 1
+      }
+     ]
+    },
+    {
+     "name": "held",
+     "state": "alpha",
+     "when": [
+      {
+       "lease": "held"
+      }
+     ]
+    }
+   ],
+   "states": [
+    {
+     "name": "alpha",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "claim",
+       "roles": [
+        "gnome"
+       ],
+       "claim": {
+        "lease": "PT1H"
+       },
+       "do": [
+        {
+         "name": "lease-take"
+        }
+       ]
+      },
+      {
+       "trigger": "zap",
+       "roles": [
+        "gnome"
+       ],
+       "to": "beta",
+       "guards": [
+        {
+         "name": "children-any-in",
+         "inputs": {
+          "types": [
+           "blip"
+          ],
+          "states": [
+           "beta"
+          ],
+          "min": 1
+         }
+        },
+        {
+         "name": "parent-in",
+         "inputs": {
+          "states": [
+           "alpha",
+           "beta"
+          ]
+         }
+        },
+        {
+         "name": "part-has",
+         "inputs": {
+          "part": "zorkpart"
+         }
+        },
+        {
+         "name": "compare",
+         "inputs": {
+          "left": "$output.outcome",
+          "op": "==",
+          "right": "clean"
+         }
+        }
+       ],
+       "before": [
+        {
+         "name": "zorkstep"
+        }
+       ],
+       "do": [
+        {
+         "name": "emit-effect",
+         "inputs": {
+          "target": "self",
+          "fire": "zip"
+         }
+        },
+        {
+         "name": "emit-effect",
+         "inputs": {
+          "target": "self",
+          "set": {
+           "urgent": false
+          }
+         }
+        },
+        {
+         "name": "transition",
+         "inputs": {
+          "to": "beta"
+         }
+        },
+        {
+         "name": "lease-release"
+        },
+        {
+         "name": "zorkbare"
+        },
+        {
+         "name": "resolve-activities",
+         "inputs": {
+          "kind": "remark"
+         }
+        }
+       ],
+       "after": [
+        {
+         "name": "zorkstep"
+        }
+       ],
+       "output": {
+        "files": [
+         "zork"
+        ]
+       }
+      },
+      {
+       "trigger": "close",
+       "roles": [
+        "gnome",
+        "troll"
+       ],
+       "to": "omega"
+      },
+      {
+       "trigger": "hand",
+       "roles": [
+        "gnome"
+       ],
+       "to": "beta",
+       "guards": [
+        {
+         "name": "lease-claimed-by"
+        }
+       ]
+      },
+      {
+       "trigger": "note",
+       "roles": [
+        "troll"
+       ],
+       "output": {
+        "binds": [
+         {
+          "property": "heading",
+          "part": "title",
+          "mode": "replace"
+         },
+         {
+          "property": "notes",
+          "part": "notes",
+          "mode": "replace"
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "name": "beta",
+     "terminal": false,
+     "description": "Waits for word.",
+     "moves": [
+      {
+       "trigger": "zip",
+       "roles": [
+        "system"
+       ],
+       "to": "omega"
+      },
+      {
+       "trigger": "sweep",
+       "roles": [
+        "system"
+       ],
+       "to": "omega"
+      },
+      {
+       "trigger": "effect",
+       "roles": [
+        "system"
+       ],
+       "on": "effect",
+       "do": [
+        {
+         "name": "apply-effect"
+        }
+       ]
+      },
+      {
+       "trigger": "expire",
+       "roles": [
+        "system"
+       ],
+       "on": "lease-expired"
+      },
+      {
+       "trigger": "settle",
+       "roles": [
+        "system"
+       ],
+       "on": "child-settled"
+      },
+      {
+       "trigger": "drop",
+       "roles": [
+        "troll"
+       ],
+       "to": "omega",
+       "description": "Gives the job up."
+      }
+     ]
+    },
+    {
+     "name": "omega",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  },
+  {
+   "name": "blip",
+   "initial": "beta",
+   "fileScope": false,
+   "states": [
+    {
+     "name": "beta",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zap",
+       "roles": [
+        "gnome"
+       ],
+       "to": "omega",
+       "guards": [
+        {
+         "name": "parent-in",
+         "inputs": {
+          "states": [
+           "alpha"
+          ]
+         }
+        }
+       ]
+      }
+     ]
+    },
+    {
+     "name": "omega",
+     "terminal": true,
+     "moves": []
+    }
+   ]
+  }
+ ],
+ "sourceFile": "zork.workflow.yaml",
+ "source": "# A made-up flow for the card tests.\n",
+ "glossary": [],
+ "topTypes": [
+  "zork"
+ ],
+ "creators": [
+  {
+   "type": "zork",
+   "roles": [
+    "gnome"
+   ]
+  },
+  {
+   "type": "blip",
+   "roles": [
+    "gnome",
+    "troll"
+   ]
+  }
+ ]
+}

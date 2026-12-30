@@ -630,6 +630,7 @@ types:
   # spike:  backlog -> in-review -> done          (research or investigation: nothing to land)
   # A human or the architect files the question as the Description; the architect answers; the spec-reviewer checks it.
   spike:
+    display: Research (spike)
     create:
       roles: [architect, human]
       output:
@@ -889,6 +890,7 @@ types:
   # terminal; a passed review stays passed. The cap counts send-backs: `pending` is the
   # initial state, so the first round logs no entry into it.
   code-review:
+    display: Code review
     initial: pending
     description: "The code reviewer's check of a story's finished work."
     shared:
@@ -960,6 +962,7 @@ types:
       obsolete: {description: "Ended without being done."}
 
   security-review:
+    display: Security review
     initial: pending
     description: "The security reviewer's check of a story's finished work."
     shared:
@@ -1030,6 +1033,7 @@ types:
       obsolete: {description: "Ended without being done."}
 
   decision:
+    display: Question
     initial: open
     description: "A question a human must answer before the parked item can resume."
     shared:
@@ -1051,6 +1055,7 @@ types:
       obsolete: {description: "Dropped before it was answered."}
 
   flag:                    # no claim: not claimable
+    display: Problem report
     initial: open
     description: "A problem any role reports along the way, settled by a person."
     shared:
@@ -1069,6 +1074,7 @@ types:
 
   # The one item improvements hang under: create it once (`create_item`, type improvements), then name its id in Improve:Intake:Anchor:Item.
   improvements:
+    display: Improvement list
     create:
       roles: [human]
       output: {schema: schemas/improvements-create.json}

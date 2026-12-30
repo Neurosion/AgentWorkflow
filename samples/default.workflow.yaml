@@ -325,6 +325,7 @@ types:
       wont-fix: {description: "The problem will not be fixed."}
 
   decision:
+    display: Question
     description: "A question for a human that parks the item that asked it."
     initial: open
     shared:
@@ -341,6 +342,7 @@ types:
       obsolete: {description: "The question is no longer needed."}
 
   flag:
+    display: Problem report
     description: "A problem someone reported while working, for a human to resolve."
     initial: open
     states:
@@ -354,6 +356,7 @@ types:
 
   # The one item improvements hang under: create it once (`create_item`, type improvements), then name its id in Improve:Intake:Anchor:Item.
   improvements:
+    display: Improvement list
     description: "The one item that improvements are filed under."
     create:
       roles: [human]

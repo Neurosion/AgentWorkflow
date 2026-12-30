@@ -154,13 +154,13 @@ public sealed class ViewerGraphTests
             [
              {"kind":"creates","type":"parent","state":"p1","trigger":"file","move":0,"toType":"child","toState":"c1"},
              {"kind":"creates","type":"parent","state":null,"trigger":"abort","move":1,"toType":"child","toState":"c1"},
-             {"kind":"runs","type":"parent","state":"p2","trigger":"start","move":0,"toType":"child","toState":"c2"},
-             {"kind":"runs","type":"parent","state":"p2","trigger":"fan","move":1,"toType":"child","toState":"c2"},
+             {"kind":"runs","type":"parent","state":"p2","trigger":"start","move":0,"toType":"child","toState":"c2","fire":"go"},
+             {"kind":"runs","type":"parent","state":"p2","trigger":"fan","move":1,"toType":"child","toState":"c2","fire":"go"},
              {"kind":"checks","type":"parent","state":"p3","trigger":"finish-all","move":0,"toType":"child"},
              {"kind":"checks","type":"parent","state":"p3","trigger":"finish-any","move":1,"toType":"child"},
              {"kind":"checks","type":"parent","state":"p3","trigger":"finish-none","move":2,"toType":"child"},
              {"kind":"checks","type":"child","state":"c1","trigger":"go","move":0,"toType":"parent"},
-             {"kind":"runs","type":"child","state":"c1","trigger":"up","move":1,"toType":"parent","toState":"p4"}
+             {"kind":"runs","type":"child","state":"c1","trigger":"up","move":1,"toType":"parent","toState":"p4","fire":"finish"}
             ]
             """)).ShouldBeTrue(lines.GetRawText());
     }
@@ -386,6 +386,20 @@ public sealed class ViewerGraphTests
         rank.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetInt32()).ShouldBe(new Dictionary<string, int> { ["a"] = 0, ["b"] = 1, ["c"] = 2, ["d"] = 3 });
     }
 
+    // GR-1: a runs line says which trigger it fires; a set-only effect fires none.
+    [Fact]
+    public void A_runs_line_carries_the_trigger_it_fires()
+    {
+        var host = new JsHost("export-model.js", "viewer-graph.js");
+        var sample = Path.Combine(SourceTree.Root, "samples", "features", "15-effects.workflow.yaml");
+        host.Run($"globalThis.wf = AwExport.parse({JsHost.Literal(AgentWorkflow.Tests.Flows.WorkflowExportTests.Export(sample))}, 'x.json').workflow;");
+
+        var runs = host.Eval("AwGraph.lines(wf).filter(l => l.kind === 'runs').map(l => [l.type, l.trigger, l.toType, l.fire || '-'].join(' '))");
+
+        Strings(runs).ShouldBe(["story cancelled task obsoleted", "story pruned task obsoleted", "story started task -"], ignoreOrder: true);
+        host.Eval("AwGraph.lines(wf).filter(l => l.kind !== 'runs' && 'fire' in l).length").GetInt32().ShouldBe(0);
+    }
+
     // G17
     [Fact]
     public void The_graph_module_names_no_sample_type_state_or_role()
@@ -403,7 +417,7 @@ public sealed class ViewerGraphTests
         }
 
         var literals = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var script in new[] { "viewer-graph.js", "viewer-detail.js", "viewer-nav.js" }.Select(f => Path.Combine(SourceTree.Root, "viewer", f)).Where(File.Exists))
+        foreach (var script in new[] { "viewer-graph.js", "viewer-detail.js", "viewer-nav.js", "viewer-source.js", "viewer-words.js" }.Select(f => Path.Combine(SourceTree.Root, "viewer", f)).Where(File.Exists))
         {
             foreach (Match m in Regex.Matches(File.ReadAllText(script), """'([^'\\\n]*)'|"([^"\\\n]*)"|`([^`\\\n]*)`""")) literals.Add(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Success ? m.Groups[2].Value : m.Groups[3].Value);
         }

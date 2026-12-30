@@ -230,6 +230,11 @@
                     "type": "string",
                     "pattern": "\\S"
                 },
+                "display": {
+                    "description": "Name people read for the type. Optional; the engine never reads it.",
+                    "type": "string",
+                    "pattern": "\\S"
+                },
                 "id-format": {
                     "description": "Child id format, e.g. \"{parent}-T{n}\"."
                 },

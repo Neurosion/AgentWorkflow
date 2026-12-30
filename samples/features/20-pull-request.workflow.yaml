@@ -43,6 +43,7 @@ types:
           changes-requested: {roles: human, to: backlog, description: "A human asks for changes and the task goes back to the backlog."}
       done: {satisfies-dependencies: true, description: "The pull request was approved."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

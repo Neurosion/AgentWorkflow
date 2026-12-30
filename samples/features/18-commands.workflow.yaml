@@ -37,6 +37,7 @@ types:
             description: "The reviewer accepts the story, its branch is merged and the worktree removed."
       done: {satisfies-dependencies: true, description: "The story is merged and finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

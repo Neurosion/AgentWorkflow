@@ -85,6 +85,7 @@ types:
       # satisfies-siblings: sibling tasks that depend on it can start.
       done: {satisfies-dependencies: true, satisfies-siblings: true, description: "The task is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

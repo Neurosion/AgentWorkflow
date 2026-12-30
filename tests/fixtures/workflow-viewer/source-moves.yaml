@@ -1,0 +1,73 @@
+# Source fixture: one ticket
+# from open to done.
+#
+# Moves borrow rules from two places.
+version: 1
+roles: [dev, qa, human]
+role-sets:
+  people: [human]
+
+actions:
+  leave:
+    description: "Frees the claim."
+    roles: human
+    if: {lease-claimed-by: true}
+    do: [lease-release]
+    before:
+      - open-worktree
+  checked:
+    uses: leave
+    after: [lint]
+  drop: {roles: people, to: dropped}
+
+types:
+  ticket:
+    initial: open
+    shared:
+      - {for: leaving, roles: [dev], except: [ask], if: {lease-free: true}}
+      # every open state can be dropped
+      - in: non-terminal
+        actions:
+          drop:
+          note: {roles: everyone}
+      - for: moves
+        in: [review]
+        do:
+          - unassign
+      - {for: actions, in: [open], roles: [qa], do: [unassign]}
+      - in: {class: satisfies-dependencies}
+        actions:
+          reopen: {roles: human}
+    states:
+      open:
+        actions:
+          claim: {roles: dev, lease: PT1H}
+          # hand over
+          submit:
+            uses: leave
+            roles: dev
+            to: review
+            if:
+              lease-free: true
+            do: [assign]
+          peek:
+            roles: qa
+            side: true
+      review:
+        actions:
+          approve: {uses: checked, roles: qa, to: done}
+          ask:
+            roles: dev
+            to: open
+          poke: {roles: dev}
+      done:
+        description: "Finished."
+        satisfies-dependencies: true
+      dropped: {description: "Not done."}
+  chore:
+    initial: todo
+    states:
+      todo:
+        actions:
+          finish: {roles: dev, to: finished}
+      finished: {description: "Done."}

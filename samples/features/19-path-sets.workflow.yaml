@@ -67,6 +67,7 @@ types:
           changes-requested: {uses: leave, roles: reviewer, to: backlog, description: "The reviewer sends the task back to the backlog."}
       done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

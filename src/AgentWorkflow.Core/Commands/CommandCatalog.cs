@@ -22,7 +22,7 @@ public sealed record HostLayout(string RepoRoot, string BranchPattern = "task/{i
 }
 
 // The command catalog: a YAML allowlist of the processes a workflow `before:`, `after:` or `do:` step may run (see samples/commands.yaml).
-//   commands: {<name>: {executable, inputs?, env?, working-directory?, timeout?, max-output?, unless?, records?, read-only?, hint?, expect-output?, reject-output?, report-lines?, refusal-code?}}
+//   commands: {<name>: {executable, inputs?, env?, working-directory?, timeout?, max-output?, unless?, records?, read-only?, hint?, expect-output?, reject-output?, report-lines?, refusal-code?, description?}}
 // executable: a bare name, or {name, args}. An arg is a string or a group {if: <input>, args} / {unless: <input>, args} / {if: {input, equals}, args}.
 // inputs: a bare pattern (required) or {pattern, required?: false, default?}. A value must match the pattern in full and may not start with '-'.
 // env: NAME passes the server's value through; NAME: value is fixed; NAME: {from: VAR} copies VAR under another name. Nothing else is visible.
@@ -43,7 +43,7 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
     private static readonly TimeSpan RegexTimeout = TimeSpan.FromSeconds(2);
     private static readonly Regex Placeholder = new(@"\{([A-Za-z][\w.\-]*)\}", RegexOptions.CultureInvariant, RegexTimeout);
     private static readonly Regex Duration = new(@"\A(\d{1,4})(s|m|h)\z", RegexOptions.CultureInvariant, RegexTimeout);
-    private static readonly string[] CommandKeys = ["executable", "inputs", "env", "working-directory", "timeout", "max-output", "unless", "records", "read-only", "hint", "expect-output", "reject-output", "report-lines", "refusal-code"];
+    private static readonly string[] CommandKeys = ["executable", "inputs", "env", "working-directory", "timeout", "max-output", "unless", "records", "read-only", "hint", "expect-output", "reject-output", "report-lines", "refusal-code", "description"];
     private static readonly string[] Standard = ["item.id", "item.type", "item.state", "item.parent", "item.parent.branch", "item.parent.worktree", "actor", "branch", "repo", "worktree"];
 
     private readonly Dictionary<string, Entry> _commands;
@@ -57,7 +57,7 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
     private sealed record ArgGroup(string? Literal, string? If, string? Unless, string? EqualsValue, List<string>? Args);
 
     private sealed record Entry(string Executable, List<ArgGroup> Args, Dictionary<string, Input> Inputs, List<string> EnvPass,
-        Dictionary<string, string> EnvSet, Dictionary<string, string> EnvFrom, string? WorkingDirectory, TimeSpan Timeout, int MaxOutput, UnlessProbe? Unless, bool ReadOnly, string? RefusalCode, string? Hint = null, string? ExpectOutput = null, OutputRejection? RejectOutput = null, string? ReportLines = null);
+        Dictionary<string, string> EnvSet, Dictionary<string, string> EnvFrom, string? WorkingDirectory, TimeSpan Timeout, int MaxOutput, UnlessProbe? Unless, bool ReadOnly, string? RefusalCode, string? Hint = null, string? ExpectOutput = null, OutputRejection? RejectOutput = null, string? ReportLines = null, string? Description = null);
 
     private CatalogCommandSource(Dictionary<string, Entry> commands, HostLayout host)
     {
@@ -68,6 +68,10 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
     public bool Expands(string command) => _commands.ContainsKey(command);
 
     public IEnumerable<string> Names => _commands.Keys;
+
+    // Command name -> the author's `description`, for the commands that have one.
+    public IReadOnlyDictionary<string, string> Descriptions =>
+        _commands.Where(c => c.Value.Description is not null).ToDictionary(c => c.Key, c => c.Value.Description!, StringComparer.Ordinal);
 
     public IEnumerable<CommandSpec> Specs() =>
         _commands.Select(kv => new CommandSpec(kv.Key, Effect.Reads, kv.Value.Timeout, (c, ct) => Run(kv.Key, kv.Value, c, ct), SideEffects: !kv.Value.ReadOnly, RefusalCode: kv.Value.RefusalCode, External: true));
@@ -219,13 +223,18 @@ public sealed class CatalogCommandSource : IExpandsPlaceholders
         string? refusalCode = null;
         if (body.Items.GetValueOrDefault("refusal-code") is { } cnode
             && !Regex.IsMatch(refusalCode = (cnode as YScalar)?.Text ?? "", "^[a-z]+(-[a-z]+)+$", RegexOptions.CultureInvariant, RegexTimeout)) throw Bad($"{p}.refusal-code", "expected a kebab-case code such as lint-failed");
-        string? hint = null;
-        if (body.Items.GetValueOrDefault("hint") is { } hnode)
-            hint = hnode is YScalar { Text: var ht } && !string.IsNullOrWhiteSpace(ht) ? ht : throw Bad($"{p}.hint", "expected text");
+        var hint = ParseText(body, $"{p}.hint", "hint");
+        var description = ParseText(body, $"{p}.description", "description");
         var expectOutput = ParseExpectOutput(body, $"{p}.expect-output", "expect-output");
         var rejectOutput = ParseRejectOutput(body, $"{p}.reject-output");
         var reportLines = ParseExpectOutput(body, $"{p}.report-lines", "report-lines");
-        return new Entry(executable, args, inputs, pass, fixedEnv, from, wd, timeout, max, unless, readOnly, refusalCode, hint, expectOutput, rejectOutput, reportLines);
+        return new Entry(executable, args, inputs, pass, fixedEnv, from, wd, timeout, max, unless, readOnly, refusalCode, hint, expectOutput, rejectOutput, reportLines, description);
+    }
+
+    private static string? ParseText(YMap body, string path, string key)
+    {
+        if (body.Items.GetValueOrDefault(key) is not { } node) return null;
+        return node is YScalar { Text: var text } && !string.IsNullOrWhiteSpace(text) ? text : throw Bad(path, "expected text");
     }
 
     private static string? ParseExpectOutput(YMap body, string path, string key)

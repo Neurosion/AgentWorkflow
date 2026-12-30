@@ -94,6 +94,41 @@ public sealed class WorkflowViewerDocsTests
         Read("docs/getting-started.md").ShouldContain("```sh\naw view --file workflows/default.workflow.yaml\n```");
     }
 
+    // US-519 DOC-1
+    [Fact]
+    public void Guide_describes_display_names_the_how_page_key_opening_explanation_relations_state_facts_move_order_and_source_links()
+    {
+        (string Heading, string[] Texts)[] sections =
+        [
+            ("Display names", ["`display:`", "identifier in small text", "`Display name (identifier)`", "identifier alone", "(workflow-reference.md#types)"]),
+            ("How workflows work page", ["`How workflows work`", "`how.html`", "same for every workflow", "guards, before, state change and do, effects, after"]),
+            ("Key", ["`Key`", "every glossary term and every diagram symbol"]),
+            ("Opening explanation", ["`#` comment block", "shown above the tabs", "shows nothing there"]),
+            ("Type relations", ["`Creates`, `Runs` and `Checks`", "`Created from`, `Run from` and `Checked from`", "opens that move", "`No links to other types.`"]),
+            ("State facts", ["description in the definition", "`Worked by`", "`Labels`", "`Closes`"]),
+            ("Move order", ["1. Claim moves.", "2. The main forward move", "3. Other moves that change the state.", "4. Moves that stay in the state."]),
+            ("The details pane", ["`any role`", "`whoever holds the item`", "`Changes`", "`End`", "`Edits`", "(workflow-reference.md#catalog)"]),
+            ("The source pane", ["### Highlighted lines", "`actions > leave`", "`shared > in: non-terminal`", "Pointing at a part of a move card", "### Linked lines", "changes nothing"]),
+            ("The map", ["`Runs moves on`", "hiding a line kind hides those words too"]),
+        ];
+
+        foreach (var (heading, texts) in sections)
+        {
+            var section = Section(Guide, heading);
+            foreach (var text in texts) section.ShouldContain(text, customMessage: heading);
+        }
+
+        // The labels the guide quotes are the ones the page shows.
+        var page = Read("viewer/index.html") + Read("viewer/viewer.js");
+        foreach (var text in new[]
+        {
+            ">How workflows work<", ">Key<", "'No links to other types.'", "'Created from'", "'Run from'", "'Checked from'", "'Worked by'", "'Labels'", "'Closes'",
+        })
+        {
+            page.ShouldContain(text);
+        }
+    }
+
     // US-528 TC1, TC3
     [Fact]
     public void Table_follows_example_yaml()
@@ -301,7 +336,7 @@ public sealed class WorkflowViewerDocsTests
         var rows = guide.Split('\n').Where(l => l.StartsWith("| `", StringComparison.Ordinal)).ToList();
         foreach (var term in AgentWorkflow.Application.Flows.WorkflowGlossary.Terms)
         {
-            rows.ShouldContain(l => l.StartsWith($"| `{term.Term}` | {term.Text} |", StringComparison.Ordinal), term.Term);
+            rows.Count(l => l.StartsWith($"| `{term.Term}` | {term.Text} |", StringComparison.Ordinal)).ShouldBe(1, term.Term);
         }
 
         // The control tables: key order, and the Esc no-op.

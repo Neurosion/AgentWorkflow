@@ -195,7 +195,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
                 CheckWrites(compiled, world);
                 result[name] = compiled
                     with
-                { Id = id, Descriptions = DescriptionsOf(name, shape), Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
+                { Id = id, Descriptions = DescriptionsOf(name, shape), TypeDisplayName = shape.DisplayName, Deprecations = scope.Deprecations, RootId = shape.RootId, Derived = ParseDerived(name, shape, world), CascadeMaxSteps = maxSteps, Constraints = shape.Constraints, Reads = ReadsOf(name, shape, world, access), Parts = world.Parts, Warnings = world.Warnings };
             }
             return new Outcome<IReadOnlyDictionary<string, LoadedDefinition>>.Ok(result);
         }
@@ -241,11 +241,12 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         var constraints = new ConstraintSet(types.Where(t => t.Value.Constraints is { Count: > 0 }).ToDictionary(t => t.Key, t => t.Value.Constraints!, StringComparer.Ordinal), OutputSchema.Failures);
         var first = types.Values.First();
         var descriptions = types.SelectMany(t => t.Value.Descriptions).ToDictionary(d => d.Key.Action is null ? d.Key : d.Key with { Action = $"{d.Key.Type}:{d.Key.Action}" }, d => d.Value);
+        var displayNames = types.Where(t => t.Value.TypeDisplayName is not null).ToDictionary(t => t.Key, t => t.Value.TypeDisplayName!, StringComparer.Ordinal);
         var reads = new DefinitionReads(
             types.ToDictionary(t => t.Key, t => t.Value.Reads!.Stages[t.Key], StringComparer.Ordinal), first.Reads!.Links, first.Reads.Fields,
             first.Reads.Access, types.Where(t => t.Value.Reads!.FileScopePart(t.Key) is not null).ToDictionary(t => t.Key, t => t.Value.Reads!.FileScopePart(t.Key)!, StringComparer.Ordinal),
             first.Reads.Displays, first.Reads.Label);
-        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations, Id = first.Id, Descriptions = descriptions };
+        var combined = new CombinedDefinition(actions, initials, first.Registry, terminal, rootIds, derived, first.CascadeMaxSteps, constraints, reads, first.Parts, first.Warnings) { Deprecations = first.Deprecations, Id = first.Id, Descriptions = descriptions, TypeDisplayNames = displayNames };
         // A rule added in a newer package: the first break fails the load with the rule's id, version and fix.
         var broken = options.Rules.SelectMany(r => r.Check(combined).Take(1).Select(b => DefinitionRules.Violation(r.Rule, b.Path, b.Detail))).FirstOrDefault();
         Outcome<CombinedDefinition> result = broken is null ? new Outcome<CombinedDefinition>.Ok(combined) : Outcome<CombinedDefinition>.Fail(broken);
@@ -258,6 +259,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         public List<(string Name, string Path)> MissingExcepts { get; init; } = [];
         // `description:` texts: the type's, each state's, and each lowered move's by (state, action name); the last is filled by Lower.
         public string? TypeText { get; init; }
+        public string? DisplayName { get; init; }
         public Dictionary<string, string> StateTexts { get; } = [];
         public Dictionary<(string State, string Action), string> MoveTexts { get; } = [];
         // `create:` and `root:` (set when the type can be created), and the states flagged `satisfies-dependencies` / `satisfies-siblings`.
@@ -554,7 +556,7 @@ public sealed class ProductYamlLoader(IEnumerable<ICommandSource>? extraSources 
         if (sharedEntries.Count > 0)
             resolved = ApplyShared(sharedEntries, sets, resolved, roleMap, missingExcepts);
         var rootId = AddCreate(type, path, initial, names, resolved);
-        var shape = new Shape(initial, names, terminal, resolved) { RootId = rootId, IdFormat = ParseIdFormat(type, path), SatisfiesDependencies = satisfiesDeps, SatisfiesSiblings = satisfiesSiblings, DerivedNode = Opt(type, "derived"), FileScopeNode = Opt(type, "file-scope"), MissingExcepts = missingExcepts, TypeText = OptText(type, "description", path), HoldsNode = Opt(type, "holds"), HoldsPath = Join(path, "holds"), PartsNode = Opt(type, "parts"), PartsPath = Join(path, "parts"), Stages = stages, ContextNames = contextNames };
+        var shape = new Shape(initial, names, terminal, resolved) { RootId = rootId, IdFormat = ParseIdFormat(type, path), SatisfiesDependencies = satisfiesDeps, SatisfiesSiblings = satisfiesSiblings, DerivedNode = Opt(type, "derived"), FileScopeNode = Opt(type, "file-scope"), MissingExcepts = missingExcepts, TypeText = OptText(type, "description", path), DisplayName = OptText(type, "display", path), HoldsNode = Opt(type, "holds"), HoldsPath = Join(path, "holds"), PartsNode = Opt(type, "parts"), PartsPath = Join(path, "parts"), Stages = stages, ContextNames = contextNames };
         foreach (var (state, text) in stateTexts) shape.StateTexts[state] = text;
         return shape;
     }

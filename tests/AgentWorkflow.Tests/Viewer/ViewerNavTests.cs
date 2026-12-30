@@ -50,6 +50,18 @@ public sealed class ViewerNavTests
         host.Eval("JSON.stringify(twice) === JSON.stringify(s0)").GetBoolean().ShouldBeTrue();
     }
 
+    // NV-1
+    [Fact]
+    public void Picking_a_type_in_the_overview_leaves_the_input_alone_and_selecting_a_type_clears_it()
+    {
+        var host = Host();
+        host.Run("var all = N.selectType(s0, null); var before = JSON.stringify(all); var a = N.pickOverviewType(all, 'story'); var b = N.pickOverviewType(a, null); var c = N.selectType(a, 'task'); var d = N.selectType(a, null);");
+
+        host.Eval("a.overviewType").GetString().ShouldBe("story");
+        host.Eval("JSON.stringify(all) === before").GetBoolean().ShouldBeTrue();
+        host.Eval("JSON.stringify([all.overviewType, b.overviewType, c.overviewType, d.overviewType])").GetString().ShouldBe("[null,null,null,null]");
+    }
+
     [Fact]
     public void N5_Line_kinds_toggle_independently()
     {

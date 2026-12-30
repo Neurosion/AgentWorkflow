@@ -1,0 +1,94 @@
+{
+ "id": "zorkflow",
+ "roles": ["gnome", "troll"],
+ "types": [
+  {
+   "name": "zork",
+   "display": "Zork job",
+   "description": "A made-up job.",
+   "initial": "alpha",
+   "states": [
+    {
+     "name": "alpha",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zap",
+       "to": "beta",
+       "returns": false,
+       "roles": ["gnome"],
+       "binds": [],
+       "files": ["zork", "blip"],
+       "calls": { "guards": [], "do": [{ "name": "lease-take" }] }
+      },
+      {
+       "trigger": "zip",
+       "returns": false,
+       "roles": ["gnome", "troll"],
+       "binds": ["zorkpart"],
+       "files": [],
+       "calls": { "guards": [], "do": [] }
+      }
+     ]
+    },
+    {
+     "name": "beta",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zap",
+       "to": "omega",
+       "returns": false,
+       "roles": ["troll"],
+       "binds": [],
+       "files": [],
+       "calls": {
+        "guards": [{ "name": "children-all-in", "inputs": { "types": ["blip"], "states": ["omega"] } }, { "name": "lease-claimed-by" }],
+        "do": [{ "name": "emit-effect", "inputs": { "target": "children", "types": ["blip"], "fire": "zip" } }]
+       }
+      },
+      {
+       "trigger": "zip",
+       "returns": false,
+       "roles": ["system"],
+       "binds": [],
+       "files": [],
+       "calls": { "guards": [], "do": [] }
+      }
+     ]
+    },
+    { "name": "omega", "terminal": true, "description": "Nothing left to do.", "moves": [] }
+   ]
+  },
+  {
+   "name": "blip",
+   "initial": "alpha",
+   "states": [
+    {
+     "name": "alpha",
+     "terminal": false,
+     "moves": [
+      {
+       "trigger": "zip",
+       "to": "omega",
+       "returns": false,
+       "roles": ["system"],
+       "binds": [],
+       "files": [],
+       "calls": { "guards": [], "do": [] }
+      },
+      {
+       "trigger": "zap",
+       "returns": true,
+       "roles": ["troll"],
+       "binds": [],
+       "files": [],
+       "calls": { "guards": [], "do": [] }
+      }
+     ]
+    },
+    { "name": "omega", "terminal": true, "moves": [] }
+   ]
+  }
+ ]
+}

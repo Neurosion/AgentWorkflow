@@ -14,7 +14,7 @@ public static class ProductYamlKeywords
 
     /// <summary>Keys of <c>types.&lt;type&gt;</c>.</summary>
     public static IReadOnlyList<string> Type { get; } =
-        ["description", "id-format", "root", "file-scope", "initial", "states", "shared", "create", "derived", "holds", "parts"];
+        ["description", "display", "id-format", "root", "file-scope", "initial", "states", "shared", "create", "derived", "holds", "parts"];
 
     /// <summary>Keys of a state.</summary>
     public static IReadOnlyList<string> State { get; } = ["description", "satisfies-dependencies", "satisfies-siblings", "context", "output", "as", "actions"];

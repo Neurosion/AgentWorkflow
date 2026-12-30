@@ -1,4 +1,4 @@
-// Detail logic for the viewer: type families and tab rows, the overview line, part chips and part users, source line spans,
+// Detail logic for the viewer: type and role naming, type families and tab rows, the overview line, part chips and part users,
 // glossary lookup, and the file names the downloads use. No DOM, no network. Classic script: file:// blocks ES modules, so it
 // publishes one global.
 //
@@ -13,6 +13,33 @@
     const type = workflow.types.find((t) => t.name === typeName);
     return type ? type.states.find((s) => s.name === stateName) : undefined;
   };
+
+  // ---- names: every place that names a type or a role asks here
+
+  // The display name of a type, with its identifier where the two differ.
+  function typeLabel(workflow, name) {
+    const type = list(workflow.types).find((t) => t.name === name);
+    const display = type && type.display;
+    const result = display && display !== name ? { text: display, id: name } : { text: name };
+    return result;
+  }
+
+  // For places that can only show plain text.
+  function typeText(workflow, name) {
+    const { text, id } = typeLabel(workflow, name);
+    return id === undefined ? text : `${text} (${id})`;
+  }
+
+  // Who may make a move: `phrase` stands in for the names where one says it better. `roles` still lists every given role, in
+  // order, because the map also passes role lists that belong to no single move.
+  function roleWords(workflow, typeName, move) {
+    const all = list(workflow.roles);
+    const result = { roles: move.roles };
+    const guards = list(move.calls && move.calls.guards);
+    if (all.length > 0 && all.every((role) => move.roles.includes(role))) result.phrase = 'any role';
+    else if (guards.some((call) => call.name === 'lease-claimed-by')) result.phrase = 'whoever holds the item';
+    return result;
+  }
 
   // ---- families
 
@@ -74,22 +101,26 @@
 
   // ---- overview line
 
-  // Text pieces whose texts join into `Created by <roles> · also filed under <types> · Starts in <state>`; a piece with `term`
-  // is a label that may carry a glossary tooltip. Parts without data are left out.
+  // Pieces `{text}`, `{type}`, `{role}` or `{state}` that read `Created by <roles> · also filed under <types> · Starts in <state>`; a piece
+  // with `term` is a label that may carry a glossary tooltip. Parts without data are left out.
   function overview(workflow, typeName) {
     const type = workflow.types.find((t) => t.name === typeName);
     if (!type) return [];
     const creators = workflow.creators.find((c) => c.type === typeName);
     const roles = creators ? creators.roles : [];
     const parents = parentsOf(workflow).get(typeName) || [];
+    const commas = (names) => names.flatMap((name, i) => (i > 0 ? [{ text: ', ' }, name] : [name]));
+    const who = roleWords(workflow, typeName, { roles });
+    const creatorPieces = who.phrase === undefined ? commas(roles.map((role) => ({ role }))) : [{ text: who.phrase }];
+    const parentPieces = commas(parents.map((parent) => ({ type: parent })));
     const line = [];
-    if (roles.length > 0) line.push({ text: 'Created by', term: 'Created by' }, { text: ' ' + roles.join(', ') });
+    if (roles.length > 0) line.push({ text: 'Created by', term: 'Created by' }, { text: ' ' }, ...creatorPieces);
     if (parents.length > 0) {
-      if (roles.length > 0) line.push({ text: ' \u00B7 also filed under ' + parents.join(', ') });
-      else line.push({ text: 'Filed under', term: 'Filed under' }, { text: ' ' + parents.join(', ') });
+      if (roles.length > 0) line.push({ text: ' \u00B7 also filed under ' }, ...parentPieces);
+      else line.push({ text: 'Filed under', term: 'Filed under' }, { text: ' ' }, ...parentPieces);
     }
     if (line.length > 0) line.push({ text: ' \u00B7 ' });
-    line.push({ text: 'Starts in', term: 'Starts in' }, { text: ' ' + type.initial });
+    line.push({ text: 'Starts in', term: 'Starts in' }, { text: ' ' }, { state: type.initial });
     return line;
   }
 
@@ -139,102 +170,6 @@
     return users;
   }
 
-  // ---- source spans
-
-  const isSkipped = (line) => {
-    const text = line.trim();
-    return text === '' || text.charAt(0) === '#';
-  };
-  const indentOf = (line) => line.length - line.replace(/^ +/, '').length;
-
-  // Key of a block mapping line, or null: `name:`, `"name":` or `'name':` followed by a space or the line end.
-  function keyOf(line) {
-    const match = /^(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^\s:#'"][^:#]*?))\s*:(?:\s|$)/.exec(line.trim());
-    if (!match) return null;
-    return match[1] !== undefined ? match[1] : match[2] !== undefined ? match[2] : match[3];
-  }
-
-  // Index after the last line nested under lines[start]; blanks and comments never end a block. Never past `limit`.
-  function blockEnd(lines, start, limit) {
-    const depth = start < 0 ? -1 : indentOf(lines[start]);
-    let last = start;
-    for (let i = start + 1; i < limit; i++) {
-      if (isSkipped(lines[i])) continue;
-      if (indentOf(lines[i]) <= depth) break;
-      last = i;
-    }
-    return last + 1;
-  }
-
-  // Line of the key `name` among the direct children of the block that starts at `start` (-1 = the document) and ends before `limit`.
-  function childKey(lines, name, start, limit) {
-    const depth = start < 0 ? -1 : indentOf(lines[start]);
-    let childDepth = -1;
-    for (let i = start + 1; i < limit; i++) {
-      if (isSkipped(lines[i])) continue;
-      const here = indentOf(lines[i]);
-      if (here <= depth) return -1;
-      if (childDepth < 0) childDepth = here;
-      if (here === childDepth && keyOf(lines[i]) === name) return i;
-    }
-    return -1;
-  }
-
-  function descend(lines, path) {
-    let start = -1;
-    let limit = lines.length;
-    for (const name of path) {
-      const at = childKey(lines, name, start, limit);
-      if (at < 0) return null;
-      limit = blockEnd(lines, at, limit);
-      start = at;
-    }
-    return { start, limit };
-  }
-
-  // A `shared:` list entry of the type that holds the trigger as a key; the entry runs from its `- ` line to the next one.
-  function sharedEntry(lines, typeName, trigger) {
-    const type = descend(lines, ['types', typeName]);
-    if (!type) return null;
-    const shared = childKey(lines, 'shared', type.start, type.limit);
-    if (shared < 0) return null;
-    const end = blockEnd(lines, shared, type.limit);
-    let depth = -1;
-    const starts = [];
-    for (let i = shared + 1; i < end; i++) {
-      if (isSkipped(lines[i]) || !/^\s*- /.test(lines[i])) continue;
-      if (depth < 0) depth = indentOf(lines[i]);
-      if (indentOf(lines[i]) === depth) starts.push(i);
-    }
-    for (let n = 0; n < starts.length; n++) {
-      const from = starts[n];
-      const limit = n + 1 < starts.length ? starts[n + 1] : end;
-      let last = from;
-      let holds = false;
-      for (let i = from; i < limit; i++) {
-        if (isSkipped(lines[i])) continue;
-        last = i;
-        if (keyOf(lines[i].replace(/^(\s*)- +/, '$1')) === trigger) holds = true;
-      }
-      if (holds) return { from, to: last + 1 };
-    }
-    return null;
-  }
-
-  // Lines of a move in the definition text, 0-based, `to` exclusive: the trigger's block under types > type > states > state >
-  // actions, else the `shared:` entry of the type that holds the trigger. Block YAML only; anything else gives [].
-  function spans(source, typeName, stateName, trigger) {
-    if (typeof source !== 'string' || source === '') return [];
-    const lines = source.split('\n').map((line) => line.replace(/\r$/, ''));
-    const actions = descend(lines, ['types', typeName, 'states', stateName, 'actions']);
-    if (actions) {
-      const at = childKey(lines, trigger, actions.start, actions.limit);
-      if (at >= 0) return [{ from: at, to: blockEnd(lines, at, actions.limit) }];
-    }
-    const entry = sharedEntry(lines, typeName, trigger);
-    return entry ? [entry] : [];
-  }
-
   // ---- terms and file names
 
   // Glossary text for a label; the label must equal a term exactly.
@@ -262,5 +197,5 @@
     return { name: baseName(sourceFile), text: source };
   }
 
-  globalThis.AwDetail = { families, overview, chips, partUsers, spans, termOf, imageName, sourceDownload };
+  globalThis.AwDetail = { typeLabel, typeText, roleWords, families, overview, chips, partUsers, termOf, imageName, sourceDownload };
 })();

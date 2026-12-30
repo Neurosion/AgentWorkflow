@@ -62,6 +62,7 @@ types:
             description: "The dev finishes the task and marks it not urgent."
       done: {satisfies-dependencies: true, description: "The task is finished."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

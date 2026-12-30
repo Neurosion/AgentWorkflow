@@ -98,6 +98,7 @@ types:
       fixed: {satisfies-dependencies: true, description: "The problem was fixed."}
       wont-fix: {description: "The problem will not be fixed."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:

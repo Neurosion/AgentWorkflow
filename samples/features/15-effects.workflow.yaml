@@ -76,6 +76,7 @@ types:
       done: {satisfies-dependencies: true, description: "The task is finished."}
       obsolete: {description: "The task was ended."}
   flag:
+    display: Problem report
     initial: open
     description: "A problem that stays open until a human closes it."
     states:
