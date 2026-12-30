@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Shouldly;
 namespace AgentWorkflow.Stores.Tests;
 
@@ -95,7 +96,9 @@ public sealed class ObsidianReservedSectionE2ETests : IDisposable
         var note = runner.Note(NotePath(made.Value!.Id))!;
         note.ShouldContain("## Brief\n\nthe ask\n");
         note.ShouldContain("## Acceptance Criteria\n\n- AC1: one\n- AC2: two\n");
-        note.Split("---\n")[1].ShouldNotContain("AC1");
+        // The whole frontmatter is compared so a criterion written there in any form fails, while the random origin id cannot.
+        var frontmatter = Regex.Replace(note.Split("---\n")[1], "\"[0-9a-fA-F]{32}:US-001\"", "<origin>");
+        frontmatter.ShouldBe("state: design\ntype: story\ntitle: t\nminted:\n  criteria: 2\ncreated-at: 1893456000000\norigin-op: <origin>\n");
         var item = (await store.Get(made.Value.Id, Ct))!;
         CriteriaField.Read(item).ShouldBe([("AC1", "one"), ("AC2", "two")]);
         item.Fields["brief"].ShouldBe("the ask");
